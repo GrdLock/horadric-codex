@@ -1,0 +1,255 @@
+import { useRef, useState } from 'react';
+import {
+  Badge,
+  Body1,
+  Button,
+  Caption1,
+  Card,
+  CardHeader,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  makeStyles,
+  Menu,
+  MenuItem,
+  MenuList,
+  MenuPopover,
+  MenuTrigger,
+  ProgressBar,
+  Subtitle2,
+  tokens,
+} from '@fluentui/react-components';
+import {
+  ArrowSyncRegular,
+  DatabaseRegular,
+  DeleteRegular,
+  DismissRegular,
+  DocumentTextRegular,
+  MoreHorizontalRegular,
+  PlayRegular,
+} from '@fluentui/react-icons';
+import { cancelIndex, reindexBuild, removeBuild, type BuildRow, type IndexProgress } from '../../api';
+import { useBuildProgress, useBuilds } from '../../builds';
+import { formatAgo, formatBytes, formatCount, formatDuration } from '../../format';
+import { LogDialog } from './LogDialog';
+
+const useStyles = makeStyles({
+  card: { padding: '20px', gap: '12px' },
+  icon: { fontSize: '28px', color: tokens.colorBrandForeground1 },
+  badges: { display: 'flex', gap: '6px', flexWrap: 'wrap' },
+  facts: {
+    display: 'grid',
+    gridTemplateColumns: 'max-content 1fr',
+    columnGap: '16px',
+    rowGap: '2px',
+    color: tokens.colorNeutralForeground2,
+  },
+  path: { fontFamily: tokens.fontFamilyMonospace, wordBreak: 'break-all' },
+  progress: { display: 'flex', flexDirection: 'column', gap: '6px' },
+  actions: { display: 'flex', gap: '8px', alignItems: 'center' },
+  error: { color: tokens.colorPaletteRedForeground1 },
+});
+
+const STEP_TEXT: Record<string, string> = {
+  cleanup: 'Removing old entries',
+  indexes: 'Building lookup indexes',
+  toc: 'Reading the table of contents',
+  references: 'Checking reference targets',
+  strings: 'Linking strings to their files',
+  degrees: 'Counting references',
+  search: 'Building the search index',
+  stats: 'Saving statistics',
+  checks: "Comparing with d4data's reference lists",
+};
+
+function StateBadges({ build, running }: { build: BuildRow; running: boolean }) {
+  const styles = useStyles();
+  let badge;
+  if (running) badge = <Badge appearance="tint" color="brand">Indexing</Badge>;
+  else if (build.state === 'ready') badge = <Badge appearance="tint" color="success">Ready</Badge>;
+  else if (build.state === 'cancelled') badge = <Badge appearance="tint" color="warning">Paused</Badge>;
+  else if (build.state === 'outdated') badge = <Badge appearance="tint" color="warning">Needs re-indexing</Badge>;
+  else badge = <Badge appearance="tint" color="warning">Interrupted</Badge>;
+  return (
+    <div className={styles.badges}>
+      {badge}
+      {build.partial && (
+        <Badge appearance="outline" color="informative">
+          Partial export
+        </Badge>
+      )}
+    </div>
+  );
+}
+
+/** Rate and time left, measured from the first progress sample seen while reading files. */
+function useRate(progress: IndexProgress | null) {
+  const start = useRef<{ at: number; bytes: number; files: number } | null>(null);
+  if (!progress || progress.phase !== 'parsing') {
+    if (progress?.phase !== 'finalizing') start.current = null;
+    return null;
+  }
+  const now = Date.now();
+  if (!start.current) start.current = { at: now, bytes: progress.bytesDone, files: progress.filesDone };
+  const seconds = (now - start.current.at) / 1000;
+  if (seconds < 2) return null;
+  const filesPerSec = (progress.filesDone - start.current.files) / seconds;
+  const bytesPerSec = (progress.bytesDone - start.current.bytes) / seconds;
+  const left = bytesPerSec > 0 ? ((progress.bytesTotal - progress.bytesDone) / bytesPerSec) * 1000 : null;
+  return { filesPerSec, left };
+}
+
+function ProgressView({ progress }: { progress: IndexProgress }) {
+  const styles = useStyles();
+  const rate = useRate(progress);
+  let text: string;
+  let value: number | undefined;
+  if (progress.phase === 'scanning') {
+    text = 'Scanning folders…';
+  } else if (progress.phase === 'parsing') {
+    value = progress.bytesTotal > 0 ? progress.bytesDone / progress.bytesTotal : 0;
+    text = `Reading files: ${formatCount(progress.filesDone)} of ${formatCount(progress.filesTotal)} (${Math.floor(value * 100)}%)`;
+    if (rate) {
+      text += ` · ${formatCount(Math.round(rate.filesPerSec))} files/s`;
+      if (rate.left !== null) text += ` · about ${formatDuration(rate.left)} left`;
+    }
+  } else if (progress.phase === 'finalizing') {
+    text = `Finishing: ${STEP_TEXT[progress.step ?? ''] ?? progress.step ?? ''}…`;
+  } else {
+    text = progress.phase === 'done' ? 'Done' : 'Cancelled';
+    value = 1;
+  }
+  return (
+    <div className={styles.progress}>
+      <ProgressBar value={value} thickness="large" aria-label="Indexing progress" />
+      <Caption1>
+        {text}
+        {progress.errors > 0 && <span className={styles.error}> · {formatCount(progress.errors)} errors</span>}
+      </Caption1>
+    </div>
+  );
+}
+
+export function BuildCard({ build }: { build: BuildRow }) {
+  const styles = useStyles();
+  const { refresh, lastEvent } = useBuilds();
+  const progress = useBuildProgress(build);
+  const running = build.running || progress !== null;
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const failed = lastEvent[build.id]?.kind === 'failed' ? lastEvent[build.id] : null;
+
+  const act = (fn: () => Promise<unknown>) => {
+    setError(null);
+    fn()
+      .then(refresh)
+      .catch((e: unknown) => setError(String(e)));
+  };
+
+  return (
+    <Card className={styles.card}>
+      <CardHeader
+        image={<DatabaseRegular className={styles.icon} />}
+        header={<Subtitle2>{build.label}</Subtitle2>}
+        description={<Caption1>{build.version ? `Version ${build.version}` : 'Version unknown'}</Caption1>}
+        action={<StateBadges build={build} running={running} />}
+      />
+
+      <div className={styles.facts}>
+        <Caption1>Files</Caption1>
+        <Caption1>
+          {build.files > 0 ? `${formatCount(build.files)} (${formatBytes(build.bytes)} of JSON)` : '—'}
+        </Caption1>
+        <Caption1>Index</Caption1>
+        <Caption1>
+          {formatBytes(build.indexBytes)}
+          {build.indexedAt !== null && ` · updated ${formatAgo(build.indexedAt)}`}
+          {build.indexMs !== null && ` in ${formatDuration(build.indexMs)}`}
+        </Caption1>
+        {build.encrypted > 0 && (
+          <>
+            <Caption1>Encrypted</Caption1>
+            <Caption1>{formatCount(build.encrypted)} files can't be read (encrypted in this build)</Caption1>
+          </>
+        )}
+        <Caption1>Folder</Caption1>
+        <Caption1 className={styles.path}>{build.root}</Caption1>
+      </div>
+
+      {running && progress && <ProgressView progress={progress} />}
+      {!running && build.state === 'cancelled' && (
+        <Body1>Indexing was paused. Resume to finish; files already read are kept.</Body1>
+      )}
+      {!running && build.state === 'indexing' && (
+        <Body1>Indexing stopped unexpectedly. Resume to finish; files already read are kept.</Body1>
+      )}
+      {!running && build.state === 'outdated' && (
+        <Body1>This index was made by an older version of the app. Re-index to use it.</Body1>
+      )}
+      {failed?.kind === 'failed' && !running && <Caption1 className={styles.error}>{failed.error}</Caption1>}
+      {error && <Caption1 className={styles.error}>{error}</Caption1>}
+
+      <div className={styles.actions}>
+        {running ? (
+          <Button icon={<DismissRegular />} onClick={() => act(() => cancelIndex(build.id))}>
+            Cancel
+          </Button>
+        ) : build.state === 'ready' ? (
+          <Button icon={<ArrowSyncRegular />} onClick={() => act(() => reindexBuild(build.id))}>
+            Update
+          </Button>
+        ) : (
+          <Button appearance="primary" icon={<PlayRegular />} onClick={() => act(() => reindexBuild(build.id))}>
+            {build.state === 'outdated' ? 'Re-index' : 'Resume'}
+          </Button>
+        )}
+        <Menu>
+          <MenuTrigger disableButtonEnhancement>
+            <Button appearance="subtle" icon={<MoreHorizontalRegular />} aria-label="More actions" />
+          </MenuTrigger>
+          <MenuPopover>
+            <MenuList>
+              <MenuItem icon={<DocumentTextRegular />} onClick={() => setLogOpen(true)}>
+                Show log
+              </MenuItem>
+              <MenuItem icon={<DeleteRegular />} disabled={running} onClick={() => setConfirmRemove(true)}>
+                Remove index…
+              </MenuItem>
+            </MenuList>
+          </MenuPopover>
+        </Menu>
+      </div>
+
+      <Dialog open={confirmRemove} onOpenChange={(_, d) => setConfirmRemove(d.open)}>
+        <DialogSurface>
+          <DialogBody>
+            <DialogTitle>Remove the index for {build.label}?</DialogTitle>
+            <DialogContent>
+              This deletes {formatBytes(build.indexBytes)} from the app data folder. Your export folder isn't touched,
+              and you can index it again at any time.
+            </DialogContent>
+            <DialogActions>
+              <Button appearance="secondary" onClick={() => setConfirmRemove(false)}>
+                Keep it
+              </Button>
+              <Button
+                appearance="primary"
+                onClick={() => {
+                  setConfirmRemove(false);
+                  act(() => removeBuild(build.id));
+                }}
+              >
+                Remove index
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </DialogSurface>
+      </Dialog>
+      <LogDialog build={build} open={logOpen} onOpenChange={setLogOpen} />
+    </Card>
+  );
+}

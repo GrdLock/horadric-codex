@@ -1,0 +1,41 @@
+{
+ "__fileName__": "base/meta/GameBalance/TestBalance.gam",
+ "__snoID__": 9004,
+ "__type__": "GameBalanceDefinition",
+ "__typeHash__": 180,
+ "__synthetic__": true,
+ "eGameBalanceType": 7,
+ "ptData": [
+  {
+   "__type__": "TestRow_Table",
+   "__typeHash__": 7,
+   "dwType": 7,
+   "tEntries": [
+    {
+     "__type__": "TestRow",
+     "__typeHash__": 8,
+     "tHeader": {
+      "__type__": "GBIDHeader",
+      "__typeHash__": 9,
+      "szName": "Alpha_Row",
+      "gbid": null,
+      "szNameGBIDHash": 1980828349
+     },
+     "nValue": 11
+    },
+    {
+     "__type__": "TestRow",
+     "__typeHash__": 8,
+     "tHeader": {
+      "__type__": "GBIDHeader",
+      "__typeHash__": 9,
+      "szName": "Beta_Row",
+      "gbid": null,
+      "szNameGBIDHash": 3851760595
+     },
+     "nValue": 12
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,111 @@
+// Shared state for indexed builds: the list (refreshed on index events), live progress, and the build
+// currently selected in the top bar.
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { listBuilds, onIndexEvent, type BuildRow, type IndexEvent, type IndexProgress } from './api';
+
+const SELECTED_KEY = 'hc.build';
+
+interface BuildsState {
+  builds: BuildRow[];
+  loading: boolean;
+  /** Live progress by build id (from events; falls back to the snapshot in the list). */
+  progress: Record<string, IndexProgress>;
+  /** The last finished/failed event per build, for one-off notices. */
+  lastEvent: Record<string, IndexEvent>;
+  selected: BuildRow | null;
+  select: (id: string) => void;
+  refresh: () => void;
+}
+
+const BuildsContext = createContext<BuildsState | null>(null);
+
+/** A build can be searched once one index run has finished (an update keeps the previous index usable). */
+export function isSearchable(build: BuildRow): boolean {
+  return build.indexedAt !== null && build.state !== 'outdated';
+}
+
+function readSelected(): string | null {
+  try {
+    return localStorage.getItem(SELECTED_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function BuildsProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
+  const { data, isLoading } = useQuery({ queryKey: ['builds'], queryFn: listBuilds });
+  const [progress, setProgress] = useState<Record<string, IndexProgress>>({});
+  const [lastEvent, setLastEvent] = useState<Record<string, IndexEvent>>({});
+  const [selectedId, setSelectedId] = useState<string | null>(readSelected);
+
+  const refresh = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['builds'] });
+  }, [queryClient]);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    let sawNewBuild = false;
+    void onIndexEvent((event) => {
+      if (event.kind === 'progress') {
+        setProgress((prev) => ({ ...prev, [event.buildId]: event.progress }));
+        // A brand-new build appears in the list once its index file exists.
+        if (!sawNewBuild) {
+          sawNewBuild = true;
+          refresh();
+        }
+      } else {
+        setProgress((prev) => {
+          const next = { ...prev };
+          delete next[event.buildId];
+          return next;
+        });
+        setLastEvent((prev) => ({ ...prev, [event.buildId]: event }));
+        void queryClient.invalidateQueries({ queryKey: ['search'] });
+        refresh();
+      }
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [queryClient, refresh]);
+
+  const builds = useMemo(() => data ?? [], [data]);
+  const selected = useMemo(() => {
+    const usable = builds.filter(isSearchable);
+    return usable.find((b) => b.id === selectedId) ?? usable[0] ?? null;
+  }, [builds, selectedId]);
+
+  const select = useCallback((id: string) => {
+    setSelectedId(id);
+    try {
+      localStorage.setItem(SELECTED_KEY, id);
+    } catch {
+      // Storage can be unavailable; the choice then lasts for this session only.
+    }
+  }, []);
+
+  const value = useMemo<BuildsState>(
+    () => ({ builds, loading: isLoading, progress, lastEvent, selected, select, refresh }),
+    [builds, isLoading, progress, lastEvent, selected, select, refresh],
+  );
+  return <BuildsContext.Provider value={value}>{children}</BuildsContext.Provider>;
+}
+
+export function useBuilds(): BuildsState {
+  const ctx = useContext(BuildsContext);
+  if (!ctx) throw new Error('useBuilds must be used inside BuildsProvider');
+  return ctx;
+}
+
+/** Live progress for a build: from events if any, else the snapshot in the list. */
+export function useBuildProgress(build: BuildRow): IndexProgress | null {
+  const { progress } = useBuilds();
+  return progress[build.id] ?? (build.running ? build.progress : null);
+}

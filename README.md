@@ -30,8 +30,8 @@ Cross-file detective work that's impractical in a file browser:
 | Milestone | Scope | State |
 |---|---|---|
 | M0 | Repo, app shell (Fluent UI, Mica, light/dark), CLI stub, CI, data guard | ✅ done |
-| M1 | Indexer (per-build SQLite + full-text search), search | next |
-| M2 | Entity view, references, basic graph | |
+| M1 | Indexer (per-build SQLite + full-text search), search | ✅ done |
+| M2 | Entity view, references, basic graph | next |
 | M3 | Two-build compare | |
 | M4 | Plain-English conditions and quests | |
 | M5 | Compare+ and detective tools | |
@@ -57,12 +57,24 @@ cargo fmt --all --check; cargo clippy --workspace --all-targets -- -D warnings; 
 npm run guard; pwsh scripts/guard.tests.ps1
 ```
 
-Command-line tool:
+Command-line tool (`hcodex`, JSON on stdout):
 
 ```powershell
-cargo run -p codex-cli -- info
-cargo run -p codex-cli -- hash WorldCellar
+cargo build --release -p codex-cli
+target
+elease\hcodex.exe index D:\exports\json --label "3.3.0 live"   # first run reads every file; later runs only changed ones
+target
+elease\hcodex.exe search "humming lantern" --build "3.3.0 live"
+target
+elease\hcodex.exe validate --build "3.3.0 live"                 # compare references with d4data's own list
+target
+elease\hcodex.exe hash Alpha_Row                                 # the ×33 hash used for GBIDs and labels
 ```
+
+Indexing a full export (about 880,000 files, 20 GB) takes around 10 minutes the first time. Most of that is
+Windows Defender scanning each file as it is opened; re-indexing after an update only reads files whose size or
+timestamp changed. Ctrl+C (or Cancel in the app) stops after the current batch, and the next run resumes.
+`scripts/bench.ps1` times a run and reports peak memory and index size.
 
 ## Where things live
 

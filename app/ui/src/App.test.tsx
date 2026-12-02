@@ -37,10 +37,10 @@ describe('app shell', () => {
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     const box = screen.getByRole('searchbox', { name: 'Search' });
     expect(box).toHaveFocus();
-    fireEvent.change(box, { target: { value: 'WorldCellar' } });
+    fireEvent.change(box, { target: { value: 'Test_Cellar' } });
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(await screen.findByRole('heading', { level: 1, name: 'Search' })).toBeInTheDocument();
-    expect(router.state.location.search).toEqual({ q: 'WorldCellar' });
+    expect(router.state.location.search).toEqual({ q: 'Test_Cellar' });
   });
 
   test('Ctrl+9 opens Settings, where the theme choice is remembered', async () => {

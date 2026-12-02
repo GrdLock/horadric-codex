@@ -1,0 +1,22 @@
+{
+ "__fileName__": "base/meta/Item/Test_Lantern.itm",
+ "__snoID__": 9006,
+ "__type__": "ItemDefinition",
+ "__typeHash__": 182,
+ "__synthetic__": true,
+ "tImages": [
+  {
+   "__type__": "GenderSpecificImages",
+   "__typeHash__": 11,
+   "hDefaultImage": 7777,
+   "hFemaleImage": 0
+  }
+ ],
+ "gbidRow": {
+  "__raw__": 3851760595,
+  "__type__": "DT_GBID",
+  "__typeHash__": 4,
+  "group": 7,
+  "name": "Beta_Row"
+ }
+}

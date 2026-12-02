@@ -1,0 +1,23 @@
+{
+ "__fileName__": "enUS_Text/meta/StringList/Quest_QST_Test_Alpha.stl",
+ "__snoID__": 9010,
+ "__type__": "StringListDefinition",
+ "__typeHash__": 186,
+ "__synthetic__": true,
+ "arStrings": [
+  {
+   "__type__": "StringTableEntry",
+   "__typeHash__": 12,
+   "szLabel": "Name",
+   "szText": "The Alpha Errand",
+   "hLabel": 4062401
+  },
+  {
+   "__type__": "StringTableEntry",
+   "__typeHash__": 12,
+   "szLabel": "PhaseOneDescription",
+   "szText": "Carry the humming lantern to the old well.",
+   "hLabel": 1713469079
+  }
+ ]
+}

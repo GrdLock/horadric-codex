@@ -1,0 +1,32 @@
+{
+ "__synthetic__": true,
+ "31": {
+  "9001": "QST_Test_Alpha",
+  "9300": "QST_Test_Old"
+ },
+ "48": {
+  "9002": "Test_World"
+ },
+ "24": {
+  "9003": "Test_Markers (Public)"
+ },
+ "74": {
+  "9004": "TestBalance"
+ },
+ "61": {
+  "9005": "Test_Icons"
+ },
+ "73": {
+  "9006": "Test_Lantern"
+ },
+ "42": {
+  "9010": "Quest_QST_Test_Alpha",
+  "9011": "Item_Test_Lantern"
+ },
+ "9": {
+  "9100": ""
+ },
+ "1": {
+  "9200": "Test_Unexported_Actor"
+ }
+}

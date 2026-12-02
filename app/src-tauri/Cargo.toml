@@ -15,9 +15,12 @@ name = "horadric_codex_lib"
 tauri-build.workspace = true
 
 [dependencies]
+anyhow = "1.0.105"
 codex-core.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 tauri.workspace = true
+tauri-plugin-dialog = "2.9.0"
 
 [lints]
 workspace = true

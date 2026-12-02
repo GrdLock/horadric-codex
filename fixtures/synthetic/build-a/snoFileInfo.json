@@ -1,0 +1,39 @@
+{
+ "__synthetic__": true,
+ "1": [
+  "Actor",
+  "acr"
+ ],
+ "9": [
+  "Appearance",
+  "app"
+ ],
+ "24": [
+  "MarkerSet",
+  "mrk"
+ ],
+ "31": [
+  "Quest",
+  "qst"
+ ],
+ "42": [
+  "StringList",
+  "stl"
+ ],
+ "48": [
+  "World",
+  "wrl"
+ ],
+ "61": [
+  "Texture",
+  "tex"
+ ],
+ "73": [
+  "Item",
+  "itm"
+ ],
+ "74": [
+  "GameBalance",
+  "gam"
+ ]
+}

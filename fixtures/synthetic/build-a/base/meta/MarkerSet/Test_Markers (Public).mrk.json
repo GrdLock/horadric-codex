@@ -1,0 +1,15 @@
+{
+ "__fileName__": "base/meta/MarkerSet/Test_Markers (Public).mrk",
+ "__snoID__": 9003,
+ "__type__": "MarkerSetDefinition",
+ "__typeHash__": 179,
+ "__synthetic__": true,
+ "tMarkerSet": [
+  {
+   "__type__": "Marker",
+   "__typeHash__": 6,
+   "nID": 2,
+   "dwHash": 31337
+  }
+ ]
+}

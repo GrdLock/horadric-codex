@@ -33,7 +33,7 @@ mod tests {
     #[test]
     fn case_insensitive() {
         assert_eq!(name_hash("Name"), name_hash("NAME"));
-        assert_eq!(name_hash("WorldCellar"), name_hash("worldcellar"));
+        assert_eq!(name_hash("Test_Cellar"), name_hash("test_cellar"));
     }
 
     #[test]

@@ -1,44 +1,311 @@
-import { Badge, Body1, makeStyles, tokens } from '@fluentui/react-components';
-import { useSearch } from '@tanstack/react-router';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  Badge,
+  Body1,
+  Caption1,
+  makeStyles,
+  mergeClasses,
+  MessageBar,
+  MessageBarBody,
+  Spinner,
+  Tab,
+  TabList,
+  Text,
+  tokens,
+} from '@fluentui/react-components';
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate, useSearch } from '@tanstack/react-router';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { search, type Hit, type HitKind } from '../api';
+import { useBuilds } from '../builds';
+import { formatCount, splitHighlights } from '../format';
 import { PageHeader } from './PageHeader';
 
 const useStyles = makeStyles({
-  body: {
+  page: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 },
+  meta: { color: tokens.colorNeutralForeground3, margin: '4px 0 8px' },
+  list: {
+    flex: '1 1 auto',
+    minHeight: 0,
+    overflow: 'auto',
+    outline: 'none',
+    marginTop: '8px',
+    borderRadius: tokens.borderRadiusMedium,
+  },
+  row: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
     display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'flex-start',
     gap: '12px',
+    padding: '8px 12px',
+    cursor: 'pointer',
+    borderRadius: tokens.borderRadiusMedium,
+    ':hover': { backgroundColor: tokens.colorSubtleBackgroundHover },
   },
-  query: {
-    fontFamily: tokens.fontFamilyMonospace,
+  active: { backgroundColor: tokens.colorSubtleBackgroundSelected },
+  kind: { flexShrink: 0, width: '104px', paddingTop: '2px' },
+  main: { display: 'flex', flexDirection: 'column', minWidth: 0, gap: '1px' },
+  title: { fontWeight: tokens.fontWeightSemibold, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  sub: { color: tokens.colorNeutralForeground2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  mono: { fontFamily: tokens.fontFamilyMonospace },
+  detail: { color: tokens.colorNeutralForeground2 },
+  mark: {
+    backgroundColor: tokens.colorPaletteYellowBackground2,
+    color: tokens.colorNeutralForeground1,
+    borderRadius: '2px',
   },
-  text: {
-    color: tokens.colorNeutralForeground2,
-  },
+  empty: { color: tokens.colorNeutralForeground2, marginTop: '12px' },
 });
 
-export function SearchPage() {
+type Category = 'all' | 'names' | 'display' | 'text' | 'hashes' | 'numbers';
+
+const CATEGORY_KINDS: Record<Exclude<Category, 'all'>, HitKind[]> = {
+  names: ['sno', 'name', 'nameContains'],
+  display: ['display'],
+  text: ['text'],
+  hashes: ['gbid', 'labelHash', 'handle'],
+  numbers: ['number', 'float'],
+};
+
+const CATEGORY_LABEL: Record<Category, string> = {
+  all: 'All',
+  names: 'Files',
+  display: 'Display names',
+  text: 'Text',
+  hashes: 'GBIDs & hashes',
+  numbers: 'Numbers',
+};
+
+const KIND_LABEL: Record<HitKind, string> = {
+  sno: 'SNO id',
+  name: 'Name',
+  nameContains: 'Name',
+  display: 'Display name',
+  text: 'Text',
+  gbid: 'GBID',
+  labelHash: 'Label hash',
+  handle: 'Handle',
+  number: 'Number',
+  float: 'Decimal',
+};
+
+function categoryOf(kind: HitKind): Exclude<Category, 'all'> {
+  for (const [cat, kinds] of Object.entries(CATEGORY_KINDS)) {
+    if (kinds.includes(kind)) return cat as Exclude<Category, 'all'>;
+  }
+  return 'names';
+}
+
+function Highlighted({ text }: { text: string }) {
   const styles = useStyles();
-  const { q } = useSearch({ strict: false }) as { q?: string };
   return (
     <>
-      <PageHeader
-        title="Search"
-        description="One box for internal names, display names, string text, SNO IDs, GBID and label hashes, and raw numbers."
-      />
-      <div className={styles.body}>
-        <Badge appearance="tint" color="informative">
-          Coming in milestone M1
-        </Badge>
-        {q ? (
-          <Body1>
-            You searched for <span className={styles.query}>{q}</span>. Results will appear here once a build is
-            indexed.
-          </Body1>
+      {splitHighlights(text).map((part, i) =>
+        part.hit ? (
+          <mark key={i} className={styles.mark}>
+            {part.text}
+          </mark>
         ) : (
-          <Body1 className={styles.text}>Type in the search box above and press Enter.</Body1>
+          <span key={i}>{part.text}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+function HitRow({ hit }: { hit: Hit }) {
+  const styles = useStyles();
+  const target = hit.entity ?? hit.file;
+  return (
+    <>
+      <div className={styles.kind}>
+        <Badge appearance="tint" color={hit.kind === 'text' ? 'informative' : 'brand'} size="small">
+          {KIND_LABEL[hit.kind]}
+        </Badge>
+      </div>
+      <div className={styles.main}>
+        <Text className={styles.title}>{target.display ?? target.name}</Text>
+        <Caption1 className={styles.sub}>
+          {target.group} · <span className={styles.mono}>{target.name}</span> · SNO {target.sno}
+          {hit.entity && (
+            <>
+              {' '}
+              · in <span className={styles.mono}>{hit.file.name}</span>
+            </>
+          )}
+        </Caption1>
+        {hit.detail && (
+          <Caption1 className={styles.detail}>
+            <Highlighted text={hit.detail} />
+          </Caption1>
         )}
       </div>
     </>
+  );
+}
+
+export function SearchPage() {
+  const styles = useStyles();
+  const navigate = useNavigate();
+  const { q } = useSearch({ strict: false }) as { q?: string };
+  const { selected, builds } = useBuilds();
+  const [category, setCategory] = useState<Category>('all');
+  const [active, setActive] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const query = q?.trim() ?? '';
+  const { data, isFetching, error } = useQuery({
+    queryKey: ['search', selected?.id, selected?.indexedAt, query],
+    queryFn: () => search(selected!.id, query),
+    enabled: Boolean(selected && query),
+  });
+
+  const counts = useMemo(() => {
+    const c: Record<Category, number> = { all: 0, names: 0, display: 0, text: 0, hashes: 0, numbers: 0 };
+    for (const hit of data?.hits ?? []) {
+      c.all += 1;
+      c[categoryOf(hit.kind)] += 1;
+    }
+    return c;
+  }, [data]);
+
+  const hits = useMemo(
+    () => (data?.hits ?? []).filter((h) => category === 'all' || categoryOf(h.kind) === category),
+    [data, category],
+  );
+
+  useEffect(() => setActive(0), [data, category]);
+
+  const virtualizer = useVirtualizer({
+    count: hits.length,
+    getScrollElement: () => listRef.current,
+    estimateSize: () => 64,
+    overscan: 12,
+    // Before the first layout (and in tests) assume a typical viewport so rows render immediately.
+    initialRect: { width: 800, height: 600 },
+  });
+
+  const open = (hit: Hit) => {
+    if (!selected) return;
+    const target = hit.entity ?? hit.file;
+    void navigate({ to: '/entity/$build/$sno', params: { build: selected.id, sno: String(target.sno) } });
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const move = (delta: number) => {
+      event.preventDefault();
+      const next = Math.max(0, Math.min(hits.length - 1, active + delta));
+      setActive(next);
+      virtualizer.scrollToIndex(next, { align: 'auto' });
+    };
+    if (event.key === 'ArrowDown' || event.key === 'j') move(1);
+    else if (event.key === 'ArrowUp' || event.key === 'k') move(-1);
+    else if (event.key === 'PageDown') move(10);
+    else if (event.key === 'PageUp') move(-10);
+    else if (event.key === 'Enter' && hits[active]) {
+      event.preventDefault();
+      open(hits[active]);
+    }
+  };
+
+  let body;
+  if (!selected) {
+    body = (
+      <Body1 className={styles.empty}>
+        {builds.length === 0
+          ? 'Index a build on the Home page first; then search it from the box at the top.'
+          : 'No build is ready to search yet. Wait for indexing to finish, or resume it on the Home page.'}
+      </Body1>
+    );
+  } else if (!query) {
+    body = (
+      <Body1 className={styles.empty}>
+        Type in the search box above (Ctrl+K) and press Enter. Try an internal name, a phrase from in-game text, an
+        SNO id, a GBID or label name, or a raw number.
+      </Body1>
+    );
+  } else if (error) {
+    body = (
+      <MessageBar intent="error">
+        <MessageBarBody>{String(error)}</MessageBarBody>
+      </MessageBar>
+    );
+  } else if (isFetching && !data) {
+    body = <Spinner size="small" label="Searching…" />;
+  } else {
+    body = (
+      <>
+        <TabList
+          size="small"
+          selectedValue={category}
+          onTabSelect={(_, d) => setCategory(d.value as Category)}
+          aria-label="Result types"
+        >
+          {(Object.keys(CATEGORY_LABEL) as Category[]).map((cat) => (
+            <Tab key={cat} value={cat} disabled={cat !== 'all' && counts[cat] === 0}>
+              {CATEGORY_LABEL[cat]} ({formatCount(counts[cat])})
+            </Tab>
+          ))}
+        </TabList>
+        {data && (
+          <Caption1 className={styles.meta}>
+            {formatCount(data.hits.length)} results in {data.elapsedMs.toFixed(0)} ms
+            {data.truncated.length > 0 && ' · some kinds have more results; refine the search to see them'}
+          </Caption1>
+        )}
+        {hits.length === 0 ? (
+          <Body1 className={styles.empty}>No matches in {selected.label}.</Body1>
+        ) : (
+          <div
+            ref={listRef}
+            className={styles.list}
+            tabIndex={0}
+            role="listbox"
+            aria-label="Search results"
+            aria-activedescendant={`hit-${active}`}
+            onKeyDown={onKeyDown}
+          >
+            <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
+              {virtualizer.getVirtualItems().map((item) => {
+                const hit = hits[item.index];
+                return (
+                  <div
+                    key={item.key}
+                    id={`hit-${item.index}`}
+                    role="option"
+                    aria-selected={item.index === active}
+                    data-index={item.index}
+                    ref={virtualizer.measureElement}
+                    className={mergeClasses(styles.row, item.index === active && styles.active)}
+                    style={{ transform: `translateY(${item.start}px)` }}
+                    onClick={() => {
+                      setActive(item.index);
+                      open(hit);
+                    }}
+                  >
+                    <HitRow hit={hit} />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <div className={styles.page}>
+      <PageHeader
+        title="Search"
+        description={
+          selected
+            ? `Searching ${selected.label}${selected.version ? ` (${selected.version})` : ''}: names, display names, string text, SNO ids, GBID and label hashes, and raw numbers.`
+            : 'One box for internal names, display names, string text, SNO ids, GBID and label hashes, and raw numbers.'
+        }
+      />
+      {body}
+    </div>
   );
 }

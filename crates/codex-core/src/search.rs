@@ -1,0 +1,400 @@
+//! One search box over everything: SNO ids, names, display names, string text, GBIDs, label hashes,
+//! handles and raw numbers.
+
+use std::collections::HashSet;
+use std::time::Instant;
+
+use anyhow::Result;
+use rusqlite::{Connection, Row, params};
+use serde::Serialize;
+
+use crate::extract::round_float;
+use crate::hash::name_hash;
+
+/// Highlight markers around matched text in `detail` (control characters the UI splits on).
+pub const MARK_START: char = '\u{2}';
+pub const MARK_END: char = '\u{3}';
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HitKind {
+    /// The file whose SNO id is the query.
+    Sno,
+    /// Internal name: exact match.
+    Name,
+    /// Internal name contains the query.
+    NameContains,
+    /// Display name (from the entity's StringList) contains the query.
+    Display,
+    /// String text matches the query.
+    Text,
+    /// A GameBalance row whose GBID equals the query (or the ×33 hash of the query text).
+    Gbid,
+    /// A StringList label whose hash equals the query (or the hash of the query text).
+    LabelHash,
+    /// A handle field (`h*`) holding the query value.
+    Handle,
+    /// A file containing the integer.
+    Number,
+    /// A file containing the float (6 significant digits).
+    Float,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileBrief {
+    pub id: i64,
+    pub sno: i64,
+    pub group: String,
+    pub name: String,
+    pub display: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hit {
+    pub kind: HitKind,
+    pub file: FileBrief,
+    /// What matched, e.g. a label and its text, a field path or a GameBalance row name.
+    pub detail: Option<String>,
+    /// The entity a StringList hit belongs to, when known.
+    pub entity: Option<FileBrief>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Results {
+    pub query: String,
+    pub hits: Vec<Hit>,
+    /// Kinds that hit the per-kind limit (more results exist).
+    pub truncated: Vec<HitKind>,
+    pub elapsed_ms: f64,
+}
+
+const BRIEF_COLS: &str = "f.id, f.sno, g.name, f.name, f.display";
+
+fn brief(row: &Row, at: usize) -> rusqlite::Result<FileBrief> {
+    Ok(FileBrief {
+        id: row.get(at)?,
+        sno: row.get(at + 1)?,
+        group: row.get(at + 2)?,
+        name: row.get(at + 3)?,
+        display: row.get(at + 4)?,
+    })
+}
+
+fn parse_int(q: &str) -> Option<i64> {
+    let t = q.trim();
+    if let Some(hex) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+        return i64::from_str_radix(hex, 16).ok();
+    }
+    t.parse::<i64>().ok()
+}
+
+fn parse_float(q: &str) -> Option<f64> {
+    let t = q.trim();
+    if !t.contains('.') && !t.contains('e') && !t.contains('E') {
+        return None;
+    }
+    t.parse::<f64>().ok().filter(|f| f.is_finite())
+}
+
+fn fts_phrase(q: &str) -> String {
+    format!("\"{}\"", q.replace('"', "\"\""))
+}
+
+/// Builds an FTS5 query for prose: every word must appear; the last word may be a prefix.
+fn fts_words(q: &str) -> Option<String> {
+    let t = q.trim();
+    if t.starts_with('"') && t.ends_with('"') && t.len() > 2 {
+        return Some(fts_phrase(&t[1..t.len() - 1]));
+    }
+    let words: Vec<&str> = t
+        .split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .filter(|w| !w.is_empty())
+        .collect();
+    if words.is_empty() {
+        return None;
+    }
+    let mut parts: Vec<String> = words.iter().map(|w| fts_phrase(w)).collect();
+    if let Some(last) = parts.last_mut() {
+        last.push('*');
+    }
+    Some(parts.join(" "))
+}
+
+struct Collector {
+    hits: Vec<Hit>,
+    seen: HashSet<(HitKind, i64, Option<String>)>,
+    truncated: Vec<HitKind>,
+    limit: usize,
+}
+
+impl Collector {
+    fn push(&mut self, hit: Hit) {
+        let key = (hit.kind, hit.file.id, hit.detail.clone());
+        if self.seen.insert(key) {
+            self.hits.push(hit);
+        }
+    }
+
+    /// Runs a query whose first five columns are the file brief and optional 6th/7th columns are the
+    /// detail and an entity brief (5 columns).
+    fn run(
+        &mut self,
+        conn: &Connection,
+        kind: HitKind,
+        sql: &str,
+        params: impl rusqlite::Params,
+        detail_col: bool,
+        entity_cols: bool,
+    ) -> Result<()> {
+        let mut stmt = conn.prepare_cached(sql)?;
+        let mut rows = stmt.query(params)?;
+        let mut n = 0;
+        while let Some(row) = rows.next()? {
+            if n == self.limit {
+                self.truncated.push(kind);
+                break;
+            }
+            let file = brief(row, 0)?;
+            let detail = if detail_col { row.get(5)? } else { None };
+            let entity = if entity_cols && row.get::<_, Option<i64>>(6)?.is_some() {
+                Some(brief(row, 6)?)
+            } else {
+                None
+            };
+            self.push(Hit {
+                kind,
+                file,
+                detail,
+                entity,
+            });
+            n += 1;
+        }
+        Ok(())
+    }
+}
+
+/// Searches one build. `limit` caps each kind of hit separately.
+pub fn search(conn: &Connection, query: &str, limit: usize) -> Result<Results> {
+    let started = Instant::now();
+    let q = query.trim();
+    let mut c = Collector {
+        hits: Vec::new(),
+        seen: HashSet::new(),
+        truncated: Vec::new(),
+        limit: limit.max(1),
+    };
+    if q.is_empty() {
+        return Ok(Results {
+            query: q.to_owned(),
+            hits: Vec::new(),
+            truncated: Vec::new(),
+            elapsed_ms: 0.0,
+        });
+    }
+    let fetch = (c.limit + 1) as i64;
+
+    if let Some(n) = parse_int(q) {
+        numeric(conn, &mut c, n, fetch, None)?;
+    } else if let Some(f) = parse_float(q) {
+        c.run(
+            conn,
+            HitKind::Float,
+            &format!(
+                "SELECT {BRIEF_COLS} FROM numf n JOIN file f ON f.id = n.file JOIN grp g ON g.id = f.grp
+                 WHERE n.v = ?1 LIMIT ?2"
+            ),
+            params![round_float(f), fetch],
+            false,
+            false,
+        )?;
+    }
+
+    // Internal names.
+    c.run(
+        conn,
+        HitKind::Name,
+        &format!(
+            "SELECT {BRIEF_COLS} FROM file f JOIN grp g ON g.id = f.grp
+             WHERE f.name = ?1 COLLATE NOCASE ORDER BY f.grp LIMIT ?2"
+        ),
+        params![q, fetch],
+        false,
+        false,
+    )?;
+    if q.chars().count() >= 3 {
+        let phrase = fts_phrase(q);
+        c.run(
+            conn,
+            HitKind::NameContains,
+            &format!(
+                "SELECT {BRIEF_COLS} FROM fts_name m JOIN file f ON f.id = m.rowid JOIN grp g ON g.id = f.grp
+                 WHERE fts_name MATCH ?1
+                 ORDER BY (f.name LIKE ?3 ESCAPE '\\') DESC, length(f.name), f.name LIMIT ?2"
+            ),
+            params![format!("name : {phrase}"), fetch, like_prefix(q)],
+            false,
+            false,
+        )?;
+        c.run(
+            conn,
+            HitKind::Display,
+            &format!(
+                "SELECT {BRIEF_COLS} FROM fts_name m JOIN file f ON f.id = m.rowid JOIN grp g ON g.id = f.grp
+                 WHERE fts_name MATCH ?1
+                 ORDER BY length(f.display), f.display LIMIT ?2"
+            ),
+            params![format!("display : {phrase}"), fetch],
+            false,
+            false,
+        )?;
+    }
+
+    // String text.
+    if let Some(m) = fts_words(q) {
+        c.run(
+            conn,
+            HitKind::Text,
+            &format!(
+                "SELECT {BRIEF_COLS},
+                        l.label || ': ' || snippet(fts_text, 0, char(2), char(3), '…', 16),
+                        e.id, e.sno, eg.name, e.name, e.display
+                 FROM fts_text t
+                 JOIN label l ON l.id = t.rowid
+                 JOIN file f ON f.id = l.file JOIN grp g ON g.id = f.grp
+                 LEFT JOIN strlist s ON s.stl = f.id
+                 LEFT JOIN file e ON e.id = s.entity LEFT JOIN grp eg ON eg.id = e.grp
+                 WHERE fts_text MATCH ?1 ORDER BY rank LIMIT ?2"
+            ),
+            params![m, fetch],
+            true,
+            true,
+        )?;
+    }
+
+    // The ×33 hash of the text: GBID names and label names.
+    if parse_int(q).is_none() && !q.contains(char::is_whitespace) {
+        let h = i64::from(name_hash(q));
+        numeric(conn, &mut c, h, fetch, Some(q))?;
+    }
+
+    Ok(Results {
+        query: q.to_owned(),
+        hits: c.hits,
+        truncated: c.truncated,
+        elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+    })
+}
+
+fn like_prefix(q: &str) -> String {
+    let escaped = q
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    format!("{escaped}%")
+}
+
+/// Hits for an integer: as an SNO id, a GBID, a label hash, a handle and a raw number. When `text` is
+/// given, `n` is the hash of that text and only the hash-based kinds are searched.
+fn numeric(
+    conn: &Connection,
+    c: &mut Collector,
+    n: i64,
+    fetch: i64,
+    text: Option<&str>,
+) -> Result<()> {
+    let hashed = |what: &str| match text {
+        Some(t) => format!("{what} of \"{t}\""),
+        None => what.to_owned(),
+    };
+    if text.is_none() {
+        c.run(
+            conn,
+            HitKind::Sno,
+            &format!("SELECT {BRIEF_COLS} FROM file f JOIN grp g ON g.id = f.grp WHERE f.sno = ?1 LIMIT ?2"),
+            params![n, fetch],
+            false,
+            false,
+        )?;
+    }
+    // GBIDs are unsigned 32-bit; accept the signed form too.
+    let alt = if n < 0 { n + (1i64 << 32) } else { n };
+    c.run(
+        conn,
+        HitKind::Gbid,
+        &format!(
+            "SELECT {BRIEF_COLS}, ?3 || ': ' || r.name || ' (type ' || r.gb_type || ')'
+             FROM gb_row r JOIN file f ON f.id = r.file JOIN grp g ON g.id = f.grp
+             WHERE r.gbid = ?1 LIMIT ?2"
+        ),
+        params![alt, fetch, hashed("GBID")],
+        true,
+        false,
+    )?;
+    c.run(
+        conn,
+        HitKind::LabelHash,
+        &format!(
+            "SELECT {BRIEF_COLS}, ?3 || ': ' || l.label || ' = ' || substr(l.text, 1, 120),
+                    e.id, e.sno, eg.name, e.name, e.display
+             FROM label l JOIN file f ON f.id = l.file JOIN grp g ON g.id = f.grp
+             LEFT JOIN strlist s ON s.stl = f.id
+             LEFT JOIN file e ON e.id = s.entity LEFT JOIN grp eg ON eg.id = e.grp
+             WHERE l.hash = ?1 LIMIT ?2"
+        ),
+        params![alt, fetch, hashed("label hash")],
+        true,
+        true,
+    )?;
+    c.run(
+        conn,
+        HitKind::Handle,
+        &format!(
+            "SELECT {BRIEF_COLS}, p.path
+             FROM hash_link h JOIN file f ON f.id = h.src JOIN grp g ON g.id = f.grp JOIN path p ON p.id = h.path
+             WHERE h.hash = ?1 LIMIT ?2"
+        ),
+        params![alt, fetch],
+        true,
+        false,
+    )?;
+    if text.is_none() {
+        c.run(
+            conn,
+            HitKind::Number,
+            &format!(
+                "SELECT {BRIEF_COLS} FROM num x JOIN file f ON f.id = x.file JOIN grp g ON g.id = f.grp
+                 WHERE x.v = ?1 LIMIT ?2"
+            ),
+            params![n, fetch],
+            false,
+            false,
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_numbers() {
+        assert_eq!(parse_int("9001234"), Some(9001234));
+        assert_eq!(parse_int("0x003dfcc1"), Some(4062401));
+        assert_eq!(parse_int("-5"), Some(-5));
+        assert_eq!(parse_int("abc"), None);
+        assert_eq!(parse_float("1.25"), Some(1.25));
+        assert_eq!(parse_float("12"), None);
+    }
+
+    #[test]
+    fn fts_queries() {
+        assert_eq!(fts_words("one little"), Some("\"one\" \"little\"*".into()));
+        assert_eq!(fts_words("\"old well\""), Some("\"old well\"".into()));
+        assert_eq!(fts_words("  ...  "), None);
+        assert_eq!(fts_phrase("a\"b"), "\"a\"\"b\"");
+    }
+}

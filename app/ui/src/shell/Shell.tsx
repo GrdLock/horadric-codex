@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Button,
+  Caption1,
   Dropdown,
   makeStyles,
   mergeClasses,
@@ -9,6 +10,7 @@ import {
   NavDrawerFooter,
   NavDrawerHeader,
   NavItem,
+  Option,
   SearchBox,
   Subtitle2,
   tokens,
@@ -19,6 +21,7 @@ import { Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-
 import { ALL_NAV, MAIN_NAV, SETTINGS_NAV } from '../nav';
 import { useThemeMode } from '../theme';
 import { ShortcutsDialog } from './ShortcutsDialog';
+import { isSearchable, useBuilds } from '../builds';
 import logoUrl from '../../../../assets/logo/logo.svg';
 
 const useStyles = makeStyles({
@@ -66,6 +69,10 @@ const useStyles = makeStyles({
   builds: {
     minWidth: '220px',
   },
+  version: {
+    marginLeft: '8px',
+    color: tokens.colorNeutralForeground3,
+  },
   search: {
     flex: '1 1 auto',
     maxWidth: '640px',
@@ -112,6 +119,8 @@ export function Shell() {
   const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const { builds, selected, select } = useBuilds();
+  const searchable = builds.filter(isSearchable);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -180,9 +189,21 @@ export function Shell() {
           <Dropdown
             className={styles.builds}
             aria-label="Build"
-            placeholder="No builds indexed yet"
-            disabled
-          />
+            placeholder={searchable.length > 0 ? 'Choose a build' : 'No builds indexed yet'}
+            disabled={searchable.length === 0}
+            value={selected?.label ?? ''}
+            selectedOptions={selected ? [selected.id] : []}
+            onOptionSelect={(_, data) => {
+              if (data.optionValue) select(data.optionValue);
+            }}
+          >
+            {searchable.map((build) => (
+              <Option key={build.id} value={build.id} text={build.label}>
+                {build.label}
+                {build.version && <Caption1 className={styles.version}>{build.version}</Caption1>}
+              </Option>
+            ))}
+          </Dropdown>
           <SearchBox
             ref={searchRef}
             className={styles.search}
