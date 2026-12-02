@@ -75,13 +75,7 @@ pub fn detect(path: &Path) -> Result<BuildLayout> {
     }
     sections.sort_by(|a, b| (a != "base", a.as_str()).cmp(&(b != "base", b.as_str())));
 
-    let version = read_version(&root)
-        .or_else(|| root.parent().and_then(read_version))
-        .or_else(|| {
-            root.ancestors()
-                .take(3)
-                .find_map(|p| version_in_name(&p.file_name()?.to_string_lossy()))
-        });
+    let version = detect_version(&root);
     let helpers = HELPERS
         .iter()
         .filter(|h| root.join(h).is_file())
@@ -95,6 +89,26 @@ pub fn detect(path: &Path) -> Result<BuildLayout> {
         group_folders,
         helpers,
     })
+}
+
+/// The build version: `buildVersion.txt` in the export folder, or in its parent when the export folder is a
+/// d4data checkout's `json` (the file sits next to it there). A parent's file says nothing about a sibling such
+/// as `json_3.2.4`, so other folders fall back to a version in their own or their parents' names.
+fn detect_version(root: &Path) -> Option<String> {
+    let is_json = root
+        .file_name()
+        .is_some_and(|n| n.eq_ignore_ascii_case("json"));
+    read_version(root)
+        .or_else(|| {
+            is_json
+                .then(|| root.parent().and_then(read_version))
+                .flatten()
+        })
+        .or_else(|| {
+            root.ancestors()
+                .take(3)
+                .find_map(|p| version_in_name(&p.file_name()?.to_string_lossy()))
+        })
 }
 
 /// Finds a four-part version such as `3.3.0.74415` inside a folder name like `rc_9.9.9.12345`.
@@ -151,6 +165,29 @@ mod tests {
             Some("1.2.3.4".into())
         );
         assert_eq!(version_in_name("json"), None);
+    }
+
+    #[test]
+    fn parent_version_only_for_json_folders() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            tmp.path().join("buildVersion.txt"),
+            "9.9.9.1
+",
+        )
+        .unwrap();
+        for name in ["json", "json_9.9.8", "rc_9.9.7.5"] {
+            std::fs::create_dir_all(tmp.path().join(name)).unwrap();
+        }
+        assert_eq!(
+            detect_version(&tmp.path().join("json")),
+            Some("9.9.9.1".into())
+        );
+        assert_eq!(detect_version(&tmp.path().join("json_9.9.8")), None);
+        assert_eq!(
+            detect_version(&tmp.path().join("rc_9.9.7.5")),
+            Some("9.9.7.5".into())
+        );
     }
 
     #[test]

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
+use codex_core::compare::{self, FieldProgress, Filter};
 use codex_core::doc::{ChildOptions, Doc};
 use codex_core::entity::{self, RefKind};
 use codex_core::graph::{self, Direction, GraphRequest};
@@ -129,6 +130,61 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         offset: i64,
     },
+    /// Compare two builds: A is the older one, B the newer. Prints a summary per group, or with --list (or any
+    /// filter) the changed files. Results are kept in the app data folder.
+    Compare {
+        a: String,
+        b: String,
+        /// Also diff the modified files field by field (resumable; Ctrl+C stops and keeps what's done).
+        #[arg(long)]
+        fields: bool,
+        /// List changed files instead of the summary.
+        #[arg(long)]
+        list: bool,
+        /// added, removed, modified or renamed.
+        #[arg(long)]
+        status: Option<String>,
+        /// real, noise, pending or error (needs --fields first).
+        #[arg(long)]
+        verdict: Option<String>,
+        #[arg(long)]
+        group: Option<String>,
+        /// Part of the file name.
+        #[arg(long)]
+        text: Option<String>,
+        /// Include art and audio groups in lists.
+        #[arg(long)]
+        art: bool,
+        #[arg(long, default_value_t = 200)]
+        limit: i64,
+        #[arg(long, default_value_t = 0)]
+        offset: i64,
+    },
+    /// What changed in one file between two builds, field by field. KEY is an SNO id, Group/Name or a name.
+    Diff {
+        key: String,
+        /// The newer build.
+        #[arg(long)]
+        build: String,
+        /// The older build to compare against.
+        #[arg(long)]
+        vs: String,
+        /// Include rows the noise rules filter out.
+        #[arg(long)]
+        noise: bool,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DiffResult {
+    status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    change: Option<compare::Change>,
+    rows: Vec<codex_core::fielddiff::Row>,
+    hidden_noise: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    strings: Option<compare::StringDiff>,
 }
 
 #[derive(Serialize)]
@@ -372,7 +428,144 @@ fn run(cli: Cli) -> Result<String> {
                 limit.clamp(1, 1000),
             )?)?
         }
+        Command::Compare {
+            a,
+            b,
+            fields,
+            list,
+            status,
+            verdict,
+            group,
+            text,
+            art,
+            limit,
+            offset,
+        } => {
+            let dir = builds_dir()?;
+            let (ba, bb) = (registry::find(&dir, &a)?, registry::find(&dir, &b)?);
+            let cmp_dir = compare::compare_dir().context("can't find the app data folder")?;
+            let db = compare::ensure(&dir, &cmp_dir, &ba.id, &bb.id)?;
+            if fields {
+                run_fields(&db, Path::new(&ba.root), Path::new(&bb.root))?;
+            }
+            let conn = compare::open_read(&db)?;
+            let status = match status.as_deref() {
+                Some(s) => Some(compare::status::parse(s).with_context(|| {
+                    format!("--status must be added, removed, modified or renamed (got '{s}')")
+                })?),
+                None => None,
+            };
+            if list || status.is_some() || verdict.is_some() || group.is_some() || text.is_some() {
+                let filter = Filter {
+                    status,
+                    verdict,
+                    group,
+                    text,
+                    art,
+                };
+                serde_json::to_string_pretty(&compare::changes(
+                    &conn,
+                    &filter,
+                    offset.max(0),
+                    limit.clamp(1, 100_000),
+                )?)?
+            } else {
+                serde_json::to_string_pretty(&compare::summary(&conn)?)?
+            }
+        }
+        Command::Diff {
+            key,
+            build,
+            vs,
+            noise,
+        } => serde_json::to_string_pretty(&diff_one(&key, &vs, &build, noise)?)?,
     })
+}
+
+fn diff_one(key: &str, a: &str, b: &str, noise: bool) -> Result<DiffResult> {
+    let dir = builds_dir()?;
+    let (ba, bb) = (registry::find(&dir, a)?, registry::find(&dir, b)?);
+    let cmp_dir = compare::compare_dir().context("can't find the app data folder")?;
+    let db = compare::ensure(&dir, &cmp_dir, &ba.id, &bb.id)?;
+    let conn_a = schema::open_read(&registry::db_path(&dir, &ba.id))?;
+    let conn_b = schema::open_read(&registry::db_path(&dir, &bb.id))?;
+    let sno = match entity::resolve(&conn_b, key)? {
+        Some(s) => s,
+        None => resolve_key(&conn_a, key)?,
+    };
+    let conn = compare::open_read(&db)?;
+    let Some(change) = compare::change_for_sno(&conn, sno)? else {
+        let in_a = entity::file_by_sno(&conn_a, sno)?.is_some();
+        let in_b = entity::file_by_sno(&conn_b, sno)?.is_some();
+        return Ok(DiffResult {
+            status: if in_a && in_b { "identical" } else { "absent" },
+            change: None,
+            rows: Vec::new(),
+            hidden_noise: 0,
+            strings: None,
+        });
+    };
+    drop(conn);
+    let fd = compare::diff_now(&db, Path::new(&ba.root), Path::new(&bb.root), change.id)?
+        .context("the change disappeared while diffing")?;
+    let strings = compare::string_diff(&conn_a, &conn_b, fd.change.sno_a, fd.change.sno_b)?;
+    let strings = (!strings.changes.is_empty()).then_some(strings);
+    let total = fd.rows.len();
+    let rows: Vec<_> = fd
+        .rows
+        .into_iter()
+        .filter(|r| noise || r.noise.is_none())
+        .collect();
+    Ok(DiffResult {
+        status: fd.change.status,
+        hidden_noise: total - rows.len(),
+        change: Some(fd.change),
+        rows,
+        strings,
+    })
+}
+
+fn run_fields(db: &Path, a_root: &Path, b_root: &Path) -> Result<FieldProgress> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let cancel = cancel.clone();
+        ctrlc::set_handler(move || {
+            eprintln!("\nhcodex: stopping; finished files are kept…");
+            cancel.store(true, Ordering::Relaxed);
+        })?;
+    }
+    let last = std::sync::Mutex::new(Instant::now() - Duration::from_secs(10));
+    let report = |p: &FieldProgress| {
+        let Ok(mut last) = last.lock() else { return };
+        if last.elapsed() < Duration::from_secs(2) && p.phase == compare::FieldPhase::Diffing {
+            return;
+        }
+        *last = Instant::now();
+        let pct = if p.bytes_total > 0 {
+            p.bytes_done as f64 * 100.0 / p.bytes_total as f64
+        } else {
+            100.0
+        };
+        eprintln!(
+            "  {:>7.1}s {:?} {}/{} files ({pct:.1}% of {:.2} GB), {} errors",
+            p.elapsed_ms as f64 / 1000.0,
+            p.phase,
+            p.files_done,
+            p.files_total,
+            p.bytes_total as f64 / 1e9,
+            p.errors
+        );
+    };
+    compare::run_fields(
+        &compare::FieldRequest {
+            db_path: db,
+            a_root,
+            b_root,
+            threads: None,
+        },
+        &cancel,
+        &report,
+    )
 }
 
 fn open_build(

@@ -54,7 +54,6 @@ export const MAIN_NAV: NavEntry[] = [
     path: '/compare',
     label: 'Compare',
     icon: bundleIcon(BranchCompareFilled, BranchCompareRegular),
-    milestone: 'M3',
     description: 'Added, removed, changed and format-only files between builds, with field and text diffs.',
   },
   {

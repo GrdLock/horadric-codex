@@ -23,6 +23,7 @@ import { getAppInfo, inTauri } from '../tauri';
 import { useBuilds } from '../builds';
 import { BuildCard } from './home/BuildCard';
 import { AddBuildDialog } from './home/AddBuildDialog';
+import { ChangesSince } from './home/ChangesSince';
 
 const useStyles = makeStyles({
   toolbar: { display: 'flex', gap: '8px', marginBottom: '16px' },
@@ -169,6 +170,7 @@ export function HomePage() {
           </Caption1>
         </Card>
       </div>
+      {selected && <ChangesSince build={selected} />}
       {(pinned.some((e) => known.has(e.build)) || recent.some((e) => known.has(e.build))) && (
         <section className={styles.section}>
           <div className={styles.lists}>

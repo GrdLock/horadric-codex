@@ -3,11 +3,11 @@
 //! the files are read when asked for.
 
 use std::collections::HashMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
@@ -282,14 +282,6 @@ impl PlacementCache {
 }
 
 /// A file inside the build's json folder; index paths that would leave it are refused.
-fn inside(root: &Path, relpath: &str) -> Result<PathBuf> {
-    let rel = Path::new(relpath);
-    if rel.is_absolute() || rel.components().any(|c| !matches!(c, Component::Normal(_))) {
-        bail!("unexpected path in the index: {relpath}");
-    }
-    Ok(root.join(rel))
-}
-
 fn path_id(conn: &Connection, path: &str) -> Result<Option<i64>> {
     Ok(conn
         .prepare_cached("SELECT id FROM path WHERE path = ?1")?
@@ -342,7 +334,7 @@ pub fn placements(
                     .exists(params![set.sno, p])?,
                 None => false,
             };
-            let read = inside(root, &relpath)
+            let read = crate::util::inside(root, &relpath)
                 .and_then(|path| Ok(std::fs::read(path)?))
                 .and_then(|bytes| markers_placing(&bytes, sno_id));
             let (markers, error) = match read {
@@ -368,7 +360,7 @@ pub fn placements(
         .optional()?;
     match gm_rel {
         None => out.global_note = Some("This build has no global_markers file.".into()),
-        Some(rel) => match inside(root, &rel).and_then(|p| cache.global_markers(&p)) {
+        Some(rel) => match crate::util::inside(root, &rel).and_then(|p| cache.global_markers(&p)) {
             Err(e) => out.global_note = Some(format!("Couldn't read global_markers: {e:#}")),
             Ok(list) => {
                 let mut targets: HashMap<i64, Option<Target>> = HashMap::new();

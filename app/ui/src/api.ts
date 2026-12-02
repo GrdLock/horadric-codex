@@ -459,3 +459,180 @@ export async function entityPlacements(buildId: string, sno: number, offset = 0,
   requireTauri();
   return invoke<Placements>('entity_placements', { buildId, sno, offset, limit });
 }
+
+// ---- Compare (M3) ----
+
+export type ChangeStatus = 'modified' | 'added' | 'removed' | 'renamed';
+export type Verdict = 'real' | 'noise' | 'same';
+export type DiffState = 'pending' | 'done' | 'error' | 'none';
+
+export interface CompareSide {
+  id: string;
+  label: string;
+  version: string | null;
+}
+
+export interface CompareCounts {
+  identical: number;
+  modified: number;
+  added: number;
+  removed: number;
+  renamed: number;
+  real: number;
+  noise: number;
+  same: number;
+  pending: number;
+  errors: number;
+}
+
+export interface GroupDelta extends CompareCounts {
+  grp: number;
+  group: string;
+  art: boolean;
+}
+
+export interface CompareSummary {
+  a: CompareSide;
+  b: CompareSide;
+  comparedAt: number | null;
+  filePassMs: number | null;
+  rulesVersion: number;
+  rulesOutdated: boolean;
+  totals: CompareCounts;
+  groups: GroupDelta[];
+}
+
+export interface Change {
+  id: number;
+  status: ChangeStatus;
+  group: string;
+  art: boolean;
+  name: string;
+  snoA: number | null;
+  snoB: number | null;
+  relpathA: string | null;
+  relpathB: string | null;
+  sizeA: number | null;
+  sizeB: number | null;
+  caseOnly: boolean;
+  snoChanged: boolean;
+  contentSame: boolean;
+  diffState: DiffState;
+  verdict: Verdict | null;
+  nTotal: number | null;
+  nNoise: number | null;
+  truncated: boolean;
+  error: string | null;
+}
+
+export interface ChangePage {
+  total: number;
+  offset: number;
+  rows: Change[];
+}
+
+export interface ChangeQuery {
+  status?: ChangeStatus;
+  verdict?: 'real' | 'noise' | 'pending' | 'error';
+  group?: string;
+  text?: string;
+  art?: boolean;
+}
+
+export type DiffKind = 'add' | 'del' | 'chg' | 'type';
+
+export interface DiffRow {
+  path: string;
+  kind: DiffKind;
+  old: string;
+  new: string;
+  noise: string | null;
+}
+
+export interface LabelChange {
+  label: string;
+  old: string | null;
+  new: string | null;
+}
+
+export interface StringDiff {
+  unchanged: number;
+  changes: LabelChange[];
+}
+
+export interface FileCompare {
+  change: Change;
+  rows: DiffRow[];
+  strings: StringDiff | null;
+}
+
+export type FieldPhase = 'diffing' | 'done' | 'cancelled';
+
+export interface FieldProgress {
+  phase: FieldPhase;
+  filesTotal: number;
+  filesDone: number;
+  bytesTotal: number;
+  bytesDone: number;
+  errors: number;
+  elapsedMs: number;
+}
+
+export type CompareEvent =
+  | { kind: 'progress'; a: string; b: string; progress: FieldProgress }
+  | { kind: 'finished'; a: string; b: string; progress: FieldProgress }
+  | { kind: 'failed'; a: string; b: string; error: string };
+
+export interface CompareJob {
+  a: string;
+  b: string;
+  progress: FieldProgress | null;
+}
+
+export async function compareSummary(a: string, b: string): Promise<CompareSummary> {
+  requireTauri();
+  return invoke<CompareSummary>('compare_summary', { a, b });
+}
+
+export async function compareChanges(
+  a: string,
+  b: string,
+  query: ChangeQuery,
+  offset = 0,
+  limit = 200,
+): Promise<ChangePage> {
+  requireTauri();
+  return invoke<ChangePage>('compare_changes', { a, b, query, offset, limit });
+}
+
+export async function compareFile(a: string, b: string, id: number): Promise<FileCompare | null> {
+  requireTauri();
+  return invoke<FileCompare | null>('compare_file', { a, b, id });
+}
+
+export async function compareChangeFor(a: string, b: string, sno: number): Promise<Change | null> {
+  requireTauri();
+  return invoke<Change | null>('compare_change_for', { a, b, sno });
+}
+
+export async function compareJobs(): Promise<CompareJob[]> {
+  if (!inTauri()) return [];
+  return invoke<CompareJob[]>('compare_jobs');
+}
+
+export async function startCompareFields(a: string, b: string): Promise<void> {
+  requireTauri();
+  await invoke('start_compare_fields', { a, b });
+}
+
+export async function cancelCompareFields(a: string, b: string): Promise<void> {
+  requireTauri();
+  await invoke('cancel_compare_fields', { a, b });
+}
+
+/** Subscribes to field-diff progress for every pair of builds. Returns an unsubscribe function. */
+export async function onCompareEvent(handler: (event: CompareEvent) => void): Promise<() => void> {
+  if (!inTauri()) return () => undefined;
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<CompareEvent>('compare-event', (e) => handler(e.payload));
+}

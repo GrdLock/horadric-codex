@@ -8,13 +8,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use codex_core::compare::{self, FieldPhase, FieldProgress};
 use codex_core::doc::{self, ChildOptions, DocCache};
 use codex_core::entity::{self, RefKind};
 use codex_core::graph;
 use codex_core::placement::{self, PlacementCache};
 use codex_core::rusqlite::Connection;
 use codex_core::{index, layout, paths, registry, schema, search};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 type CmdResult<T> = Result<T, String>;
@@ -603,11 +604,286 @@ async fn entity_placements(
     .await
 }
 
+// ---- Compare (M3) ----
+
+/// Field-diff jobs in progress, keyed by `a__b`.
+#[derive(Default)]
+struct CompareJobs {
+    inner: Mutex<HashMap<String, CompareJob>>,
+}
+
+struct CompareJob {
+    a: String,
+    b: String,
+    cancel: Arc<AtomicBool>,
+    progress: Option<FieldProgress>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+enum CompareEvent {
+    Progress {
+        a: String,
+        b: String,
+        progress: FieldProgress,
+    },
+    Finished {
+        a: String,
+        b: String,
+        progress: FieldProgress,
+    },
+    Failed {
+        a: String,
+        b: String,
+        error: String,
+    },
+}
+
+const COMPARE_EVENT: &str = "compare-event";
+
+fn compare_dir() -> CmdResult<PathBuf> {
+    compare::compare_dir().ok_or_else(|| "Can't find the app data folder.".to_owned())
+}
+
+/// The compare database of two builds, brought up to date with both indexes.
+fn compare_db(a: &str, b: &str) -> CmdResult<PathBuf> {
+    compare::ensure(
+        &builds_dir()?,
+        &compare_dir()?,
+        checked_id(a)?,
+        checked_id(b)?,
+    )
+    .map_err(anyhow_err)
+}
+
+fn build_root(id: &str) -> CmdResult<PathBuf> {
+    let info = registry::info(&builds_dir()?, checked_id(id)?).map_err(anyhow_err)?;
+    Ok(PathBuf::from(info.root))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CompareJobRow {
+    a: String,
+    b: String,
+    progress: Option<FieldProgress>,
+}
+
+/// Pairs the files of two builds (if not done yet) and counts the changes per group.
+#[tauri::command]
+async fn compare_summary(a: String, b: String) -> CmdResult<compare::Summary> {
+    blocking(move || {
+        let db = compare_db(&a, &b)?;
+        compare::summary(&compare::open_read(&db).map_err(anyhow_err)?).map_err(anyhow_err)
+    })
+    .await
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct ChangeQuery {
+    status: Option<String>,
+    verdict: Option<String>,
+    group: Option<String>,
+    text: Option<String>,
+    art: Option<bool>,
+}
+
+#[tauri::command]
+async fn compare_changes(
+    a: String,
+    b: String,
+    query: ChangeQuery,
+    offset: Option<i64>,
+    limit: Option<i64>,
+) -> CmdResult<compare::ChangePage> {
+    blocking(move || {
+        let db = compare_db(&a, &b)?;
+        let status = match query.status.as_deref() {
+            Some(s) => {
+                Some(compare::status::parse(s).ok_or_else(|| format!("Unknown status '{s}'."))?)
+            }
+            None => None,
+        };
+        let filter = compare::Filter {
+            status,
+            verdict: query.verdict,
+            group: query.group,
+            text: query.text,
+            art: query.art.unwrap_or(false),
+        };
+        compare::changes(
+            &compare::open_read(&db).map_err(anyhow_err)?,
+            &filter,
+            offset.unwrap_or(0).max(0),
+            limit.unwrap_or(200).clamp(1, 1000),
+        )
+        .map_err(anyhow_err)
+    })
+    .await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FileCompare {
+    #[serde(flatten)]
+    diff: compare::FileDiff,
+    /// StringList rows that differ, when the file has any.
+    strings: Option<compare::StringDiff>,
+}
+
+/// One change with its field diff (computed now if the background pass hasn't reached it yet).
+#[tauri::command]
+async fn compare_file(a: String, b: String, id: i64) -> CmdResult<Option<FileCompare>> {
+    blocking(move || {
+        let db = compare_db(&a, &b)?;
+        let Some(diff) =
+            compare::diff_now(&db, &build_root(&a)?, &build_root(&b)?, id).map_err(anyhow_err)?
+        else {
+            return Ok(None);
+        };
+        let dir = builds_dir()?;
+        let conn_a = schema::open_read(&registry::db_path(&dir, &a)).map_err(anyhow_err)?;
+        let conn_b = schema::open_read(&registry::db_path(&dir, &b)).map_err(anyhow_err)?;
+        let strings = compare::string_diff(&conn_a, &conn_b, diff.change.sno_a, diff.change.sno_b)
+            .map_err(anyhow_err)?;
+        let has_rows = strings.unchanged > 0 || !strings.changes.is_empty();
+        Ok(Some(FileCompare {
+            diff,
+            strings: has_rows.then_some(strings),
+        }))
+    })
+    .await
+}
+
+/// The change recorded for a file (by SNO, in either build), if it differs between the two builds.
+#[tauri::command]
+async fn compare_change_for(a: String, b: String, sno: i64) -> CmdResult<Option<compare::Change>> {
+    blocking(move || {
+        let db = compare_db(&a, &b)?;
+        compare::change_for_sno(&compare::open_read(&db).map_err(anyhow_err)?, sno)
+            .map_err(anyhow_err)
+    })
+    .await
+}
+
+#[tauri::command]
+fn compare_jobs(jobs: State<CompareJobs>) -> CmdResult<Vec<CompareJobRow>> {
+    Ok(jobs
+        .inner
+        .lock()
+        .map_err(err)?
+        .values()
+        .map(|j| CompareJobRow {
+            a: j.a.clone(),
+            b: j.b.clone(),
+            progress: j.progress.clone(),
+        })
+        .collect())
+}
+
+/// Starts the background field diff of two builds. Progress arrives as `compare-event` events.
+#[tauri::command]
+fn start_compare_fields(
+    app: AppHandle,
+    jobs: State<CompareJobs>,
+    a: String,
+    b: String,
+) -> CmdResult<()> {
+    let key = format!("{}__{}", checked_id(&a)?, checked_id(&b)?);
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut map = jobs.inner.lock().map_err(err)?;
+        if map.contains_key(&key) {
+            return Ok(());
+        }
+        map.insert(
+            key.clone(),
+            CompareJob {
+                a: a.clone(),
+                b: b.clone(),
+                cancel: cancel.clone(),
+                progress: None,
+            },
+        );
+    }
+    let job_key = key.clone();
+    let spawned = std::thread::Builder::new()
+        .name(format!("hc-compare-{key}"))
+        .spawn(move || {
+            let jobs = app.state::<CompareJobs>();
+            let result = (|| -> CmdResult<FieldProgress> {
+                let db = compare_db(&a, &b)?;
+                let (root_a, root_b) = (build_root(&a)?, build_root(&b)?);
+                let report = |p: &FieldProgress| {
+                    if let Ok(mut map) = jobs.inner.lock()
+                        && let Some(job) = map.get_mut(&job_key)
+                    {
+                        job.progress = Some(p.clone());
+                    }
+                    if p.phase == FieldPhase::Diffing {
+                        let _ = app.emit(
+                            COMPARE_EVENT,
+                            CompareEvent::Progress {
+                                a: a.clone(),
+                                b: b.clone(),
+                                progress: p.clone(),
+                            },
+                        );
+                    }
+                };
+                compare::run_fields(
+                    &compare::FieldRequest {
+                        db_path: &db,
+                        a_root: &root_a,
+                        b_root: &root_b,
+                        threads: None,
+                    },
+                    &cancel,
+                    &report,
+                )
+                .map_err(anyhow_err)
+            })();
+            if let Ok(mut map) = jobs.inner.lock() {
+                map.remove(&job_key);
+            }
+            let event = match result {
+                Ok(progress) => CompareEvent::Finished {
+                    a: a.clone(),
+                    b: b.clone(),
+                    progress,
+                },
+                Err(error) => CompareEvent::Failed {
+                    a: a.clone(),
+                    b: b.clone(),
+                    error,
+                },
+            };
+            let _ = app.emit(COMPARE_EVENT, event);
+        });
+    if let Err(e) = spawned {
+        if let Ok(mut map) = jobs.inner.lock() {
+            map.remove(&key);
+        }
+        return Err(err(e));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn cancel_compare_fields(jobs: State<CompareJobs>, a: String, b: String) -> CmdResult<()> {
+    if let Some(job) = jobs.inner.lock().map_err(err)?.get(&format!("{a}__{b}")) {
+        job.cancel.store(true, Ordering::Relaxed);
+    }
+    Ok(())
+}
+
 /// Starts the app. Called from `main`.
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Jobs::default())
+        .manage(CompareJobs::default())
         // Recently opened export files (their text only), so paging through a big file stays fast.
         .manage(Arc::new(DocCache::new(512 * 1024 * 1024)))
         // The parsed global_markers of the build in use.
@@ -634,7 +910,14 @@ pub fn run() {
             json_lines,
             graph_slice,
             entity_placements,
-            save_png
+            save_png,
+            compare_summary,
+            compare_changes,
+            compare_file,
+            compare_change_for,
+            compare_jobs,
+            start_compare_fields,
+            cancel_compare_fields
         ])
         .run(tauri::generate_context!())
         .expect("Horadric Codex failed to start");

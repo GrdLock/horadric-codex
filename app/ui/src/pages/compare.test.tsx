@@ -1,0 +1,229 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { createMemoryHistory } from '@tanstack/react-router';
+import { App } from '../App';
+import { createAppRouter } from '../router';
+import * as api from '../api';
+import { readyBuild, useFakeLayout } from '../test/fixtures';
+import { tokenize, wordDiff } from './compare/wordDiff';
+import { compareBuilds, compareVersions, defaultPair } from './ComparePage';
+
+vi.mock('../api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api')>();
+  return {
+    ...actual,
+    listBuilds: vi.fn(),
+    groupCounts: vi.fn(),
+    compareSummary: vi.fn(),
+    compareChanges: vi.fn(),
+    compareFile: vi.fn(),
+    compareJobs: vi.fn(),
+    startCompareFields: vi.fn(),
+  };
+});
+
+useFakeLayout();
+
+// Invented builds and changes (no game content).
+const older: api.BuildRow = { ...readyBuild, id: 'older-build', label: 'Older build', version: '9.9.8.1' };
+
+const counts = (over: Partial<api.CompareCounts>): api.CompareCounts => ({
+  identical: 0,
+  modified: 0,
+  added: 0,
+  removed: 0,
+  renamed: 0,
+  real: 0,
+  noise: 0,
+  same: 0,
+  pending: 0,
+  errors: 0,
+  ...over,
+});
+
+const summary: api.CompareSummary = {
+  a: { id: 'older-build', label: 'Older build', version: '9.9.8.1' },
+  b: { id: 'test-build', label: 'Test build', version: '9.9.9.1' },
+  comparedAt: 1,
+  filePassMs: 1800,
+  rulesVersion: 1,
+  rulesOutdated: false,
+  totals: counts({ identical: 900, modified: 5, added: 3, removed: 1, real: 2, noise: 2, same: 1 }),
+  groups: [
+    { grp: 1, group: 'Quest', art: false, ...counts({ identical: 100, modified: 3, added: 2, real: 2, noise: 1 }) },
+    { grp: 2, group: 'StringList', art: false, ...counts({ identical: 700, modified: 1, added: 1, noise: 1 }) },
+    { grp: 3, group: 'Texture', art: true, ...counts({ identical: 100, modified: 1, removed: 1, same: 1 }) },
+  ],
+};
+
+const questChange: api.Change = {
+  id: 7,
+  status: 'modified',
+  group: 'Quest',
+  art: false,
+  name: 'QST_Test_Alpha',
+  snoA: 1005,
+  snoB: 1005,
+  relpathA: 'base/meta/Quest/QST_Test_Alpha.qst.json',
+  relpathB: 'base/meta/Quest/QST_Test_Alpha.qst.json',
+  sizeA: 2000,
+  sizeB: 2600,
+  caseOnly: false,
+  snoChanged: false,
+  contentSame: false,
+  diffState: 'done',
+  verdict: 'real',
+  nTotal: 2,
+  nNoise: 1,
+  truncated: false,
+  error: null,
+};
+
+function renderAt(path: string) {
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
+  render(<App router={router} />);
+  return router;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(api.listBuilds).mockResolvedValue([readyBuild, older]);
+  vi.mocked(api.groupCounts).mockResolvedValue([]);
+  vi.mocked(api.compareSummary).mockResolvedValue(summary);
+  vi.mocked(api.compareJobs).mockResolvedValue([]);
+  vi.mocked(api.compareChanges).mockImplementation(async (_a, _b, query) => ({
+    total: query.verdict === 'real' ? 1 : 0,
+    offset: 0,
+    rows: query.verdict === 'real' ? [questChange] : [],
+  }));
+  vi.mocked(api.compareFile).mockResolvedValue({
+    change: questChange,
+    rows: [
+      { path: '.arPhases[].dwUID', kind: 'chg', old: '10', new: '12', noise: null },
+      { path: '.tMarkerSet[].nID', kind: 'chg', old: '1', new: '2', noise: 'marker ID' },
+    ],
+    strings: {
+      unchanged: 3,
+      changes: [
+        { label: 'Phase1Description', old: 'Find the old lantern.', new: 'Find the humming lantern.' },
+        { label: 'Lore', old: null, new: 'Invented lore.' },
+      ],
+    },
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+describe('compare page', () => {
+  test('lists real changes and opens a file diff with noise hidden', async () => {
+    const router = renderAt('/compare?a=older-build&b=test-build');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Compare' })).toBeInTheDocument();
+    // Art groups are left out of the counts by default: 2 real, 2 format only (Texture's "same" excluded).
+    const stats = await screen.findByRole('button', { name: /Real changes/ });
+    expect(stats).toHaveTextContent('2');
+    expect(screen.getByRole('button', { name: /Format only/ })).toHaveTextContent('2');
+    const groups = screen.getByRole('listbox', { name: 'Groups' });
+    expect(within(groups).getByText('Quest')).toBeInTheDocument();
+    expect(within(groups).queryByText('Texture')).not.toBeInTheDocument();
+
+    fireEvent.click(await screen.findByText('QST_Test_Alpha'));
+    expect(router.state.location.search).toMatchObject({ change: 7 });
+    expect(await screen.findByText('.arPhases[].dwUID')).toBeInTheDocument();
+    expect(screen.queryByText('.tMarkerSet[].nID')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Show noise (1)'));
+    expect(screen.getByText('.tMarkerSet[].nID')).toBeInTheDocument();
+    expect(screen.getByText('noise: marker ID')).toBeInTheDocument();
+
+    // StringList text, with the changed word marked on each side.
+    expect(screen.getByText('Phase1Description')).toBeInTheDocument();
+    expect(screen.getByText('old')).toBeInTheDocument();
+    expect(screen.getByText('humming')).toBeInTheDocument();
+    expect(screen.getByText('new label')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open in Older build' })).toBeInTheDocument();
+  });
+
+  test('offers the field diff when modified files are pending', async () => {
+    vi.mocked(api.compareSummary).mockResolvedValue({
+      ...summary,
+      totals: { ...summary.totals, pending: 4 },
+      groups: [{ ...summary.groups[0], pending: 4 }],
+    });
+    vi.mocked(api.startCompareFields).mockResolvedValue(undefined);
+    renderAt('/compare?a=older-build&b=test-build');
+    const start = await screen.findByRole('button', { name: 'Diff fields' });
+    fireEvent.click(start);
+    expect(api.startCompareFields).toHaveBeenCalledWith('older-build', 'test-build');
+    expect(await screen.findByText('Starting the field diff…')).toBeInTheDocument();
+  });
+
+  test('puts the older build first even when the older one is selected', async () => {
+    vi.mocked(api.listBuilds).mockResolvedValue([older, readyBuild]);
+    renderAt('/compare');
+    await screen.findByRole('button', { name: /Real changes/ });
+    expect(api.compareSummary).toHaveBeenCalledWith('older-build', 'test-build');
+    expect(api.compareSummary).not.toHaveBeenCalledWith('test-build', 'older-build');
+    cleanup();
+    renderAt('/');
+    expect(await screen.findByText(/Changes from Older build to/)).toBeInTheDocument();
+  });
+
+  test('needs two builds', async () => {
+    vi.mocked(api.listBuilds).mockResolvedValue([readyBuild]);
+    renderAt('/compare');
+    expect(await screen.findByText(/Compare needs two indexed builds/)).toBeInTheDocument();
+  });
+
+  test('home shows what changed since the other build', async () => {
+    renderAt('/');
+    expect(await screen.findByText(/Changes in Test build since/)).toBeInTheDocument();
+    expect(await screen.findByText('with real changes')).toBeInTheDocument();
+    const quest = screen.getByRole('button', { name: /Quest/ });
+    expect(quest).toHaveTextContent('+2');
+    expect(quest).toHaveTextContent('~2');
+    expect(api.compareSummary).toHaveBeenCalledWith('older-build', 'test-build');
+  });
+});
+
+describe('build order', () => {
+  test('compares dotted versions numerically', () => {
+    expect(compareVersions('3.2.4.74043', '3.3.0.74415')).toBe(-1);
+    expect(compareVersions('3.10.0.1', '3.9.9.9')).toBe(1);
+    expect(compareVersions('3.3.0', '3.3.0.0')).toBe(0);
+    expect(compareVersions(null, '3.3.0')).toBe(0);
+    expect(compareVersions('custom', '3.3.0')).toBe(0);
+  });
+
+  test('defaults to the remembered base, older first', () => {
+    const third: api.BuildRow = { ...readyBuild, id: 'third-build', label: 'Third', version: '9.9.7.1' };
+    expect(defaultPair([readyBuild, older, third], 'test-build')).toEqual(['older-build', 'test-build']);
+    expect(defaultPair([readyBuild, older, third], 'older-build')).toEqual(['older-build', 'test-build']);
+    localStorage.setItem('hc.compareBase', 'third-build');
+    expect(defaultPair([readyBuild, older, third], 'test-build')).toEqual(['third-build', 'test-build']);
+    expect(defaultPair([readyBuild], 'test-build')).toEqual([undefined, 'test-build']);
+  });
+
+  test('falls back to a version in the label or folder when the export has none', () => {
+    const unversioned: api.BuildRow = { ...readyBuild, id: 'u', label: 'Old live', version: null, root: 'X:\\data\\json_9.9.8' };
+    expect(compareBuilds(unversioned, readyBuild)).toBe(-1);
+    expect(compareBuilds({ ...unversioned, label: '9.9.10 PTR' }, readyBuild)).toBe(1);
+    expect(compareBuilds({ ...unversioned, root: 'X:\\data\\json' }, readyBuild)).toBe(0);
+  });
+});
+
+describe('word diff', () => {
+  test('keeps the text and marks the changed words', () => {
+    expect(tokenize("It's a test, ok").join('')).toBe("It's a test, ok");
+    const pieces = wordDiff('Find the old lantern.', 'Find the humming lantern.');
+    expect(pieces).toEqual([
+      { text: 'Find the ', op: 'same' },
+      { text: 'old', op: 'del' },
+      { text: 'humming', op: 'add' },
+      { text: ' lantern.', op: 'same' },
+    ]);
+    expect(wordDiff('same', 'same')).toEqual([{ text: 'same', op: 'same' }]);
+    expect(wordDiff('', 'new text')).toEqual([{ text: 'new text', op: 'add' }]);
+  });
+});

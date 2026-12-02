@@ -32,8 +32,8 @@ Cross-file detective work that's impractical in a file browser:
 | M0 | Repo, app shell (Fluent UI, Mica, light/dark), CLI stub, CI, data guard | ✅ done |
 | M1 | Indexer (per-build SQLite + full-text search), search | ✅ done |
 | M2 | Entity view, references, basic graph | ✅ done |
-| M3 | Two-build compare | next |
-| M4 | Plain-English conditions and quests | |
+| M3 | Two-build compare | ✅ done |
+| M4 | Plain-English conditions and quests | next |
 | M5 | Compare+ and detective tools | |
 | M6 | Textures and world map | |
 | M7 | Graph+, notebooks, full CLI and MCP server | |
@@ -68,7 +68,16 @@ target\release\hcodex.exe get QST_Example --build "3.3.0 live"          # header
 target\release\hcodex.exe refs Actor/Example --in --build "3.3.0 live"    # who references it, per group
 target\release\hcodex.exe graph QST_Example --depth 2 --build "3.3.0 live"
 target\release\hcodex.exe hash Alpha_Row                                 # the ×33 hash used for GBIDs and labels
+target\release\hcodex.exe compare "3.2.4 live" "3.3.0 live" --fields     # pair the files, then diff the modified ones
+target\release\hcodex.exe compare "3.2.4 live" "3.3.0 live" --verdict real --group Quest
+target\release\hcodex.exe diff QST_Example --build "3.3.0 live" --vs "3.2.4 live"   # one file, field by field
 ```
+
+Compare pairs the files of two builds by path (renames by SNO) in a couple of seconds, then diffs the modified
+files field by field in the background (about a minute for 46,000 files). Each modified file is judged a real
+change, format only (every change matches a noise rule, such as a renumbered marker ID or rebaked data), or
+the same content. The results are kept per pair of builds, and only changed files are diffed again after a
+re-index.
 
 Indexing a full export (about 880,000 files, 20 GB) takes around 10 minutes the first time. Most of that is
 Windows Defender scanning each file as it is opened; re-indexing after an update only reads files whose size or
