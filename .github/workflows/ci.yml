@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # First, so nothing else runs if game data slipped in.
+      - name: Guard (no game data in the repo)
+        shell: pwsh
+        run: ./scripts/guard.ps1 -All
+
+      - name: Guard self-test
+        shell: pwsh
+        run: ./scripts/guard.tests.ps1
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install UI dependencies
+        run: npm ci
+
+      - name: Type-check and build the UI
+        run: npm run ui:build
+
+      - name: UI tests
+        run: npm run ui:test
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Rust format
+        run: cargo fmt --all --check
+
+      - name: Rust lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Rust tests
+        run: cargo test --workspace

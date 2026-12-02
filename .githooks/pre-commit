@@ -1,0 +1,8 @@
+#!/bin/sh
+# Blocks commits that would add game data to this public repo. See scripts/guard.ps1.
+# Enabled by `npm install` (it sets core.hooksPath to .githooks).
+if command -v pwsh >/dev/null 2>&1; then
+  exec pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/guard.ps1 -Staged
+else
+  exec powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/guard.ps1 -Staged
+fi

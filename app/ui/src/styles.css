@@ -1,0 +1,18 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* Transparent so the window's Mica backdrop shows through (Tauri window is transparent). */
+body {
+  background: transparent;
+  overflow: hidden;
+}

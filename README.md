@@ -1,0 +1,85 @@
+<p align="center">
+  <img src="assets/logo/logo.svg" width="128" height="128" alt="Horadric Codex logo">
+</p>
+
+<h1 align="center">Horadric Codex</h1>
+
+<p align="center">
+  A fast, read-only Windows 11 app for exploring Diablo IV game data exported to JSON by the open-source
+  <a href="https://github.com/DiabloTools/d4data">d4data</a> project.
+</p>
+
+> **Fan-made tool.** Not affiliated with, endorsed or sponsored by Blizzard Entertainment.
+> Diablo is a trademark of Blizzard Entertainment, Inc. **This repository contains no game data**:
+> the app reads the JSON files and game install on your own machine and never bundles or uploads them.
+
+## What it's for
+
+Cross-file detective work that's impractical in a file browser:
+
+- **Search** internal names, display names, string text, SNO IDs, hashes and raw numbers from one box.
+- **Follow references** between files, both ways, and open any file as an interactive **reference graph**.
+- **Read logic in plain English**: conditions, quest phases and "how do I get into this world?".
+- **Compare builds**: added, removed, changed and format-only files, field-level and label-level diffs, watch lists.
+- **Detective tools**: dangling references, files nothing references, SNO ID neighbours.
+- **Textures and maps**: decode textures from your game install and plot world coordinates.
+- **Notebooks** with Markdown export, and a command-line tool (`hcodex`) plus MCP server so Claude can query the same index.
+
+## Status
+
+| Milestone | Scope | State |
+|---|---|---|
+| M0 | Repo, app shell (Fluent UI, Mica, light/dark), CLI stub, CI, data guard | ✅ done |
+| M1 | Indexer (per-build SQLite + full-text search), search | next |
+| M2 | Entity view, references, basic graph | |
+| M3 | Two-build compare | |
+| M4 | Plain-English conditions and quests | |
+| M5 | Compare+ and detective tools | |
+| M6 | Textures and world map | |
+| M7 | Graph+, notebooks, full CLI and MCP server | |
+
+## Build from source
+
+Requirements: Windows 11, [Rust](https://rustup.rs) (stable, MSVC), Visual Studio C++ Build Tools, Node.js 24.
+WebView2 ships with Windows 11.
+
+```powershell
+npm install          # also enables the pre-commit data guard
+npm run dev          # run the app with hot reload
+npm run build        # release build + installer (NSIS)
+```
+
+Checks (the same ones CI runs):
+
+```powershell
+npm run ui:build; npm run ui:test
+cargo fmt --all --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test --workspace
+npm run guard; pwsh scripts/guard.tests.ps1
+```
+
+Command-line tool:
+
+```powershell
+cargo run -p codex-cli -- info
+cargo run -p codex-cli -- hash WorldCellar
+```
+
+## Where things live
+
+- `crates/codex-core` — all the real work (index, queries, diffs, logic, textures), shared by app and CLI.
+- `crates/codex-cli` — `hcodex`, JSON output for scripts and Claude; MCP server later.
+- `app/src-tauri` — the Tauri 2 shell. `app/ui` — React + Fluent UI v9.
+- `scripts/` — the data guard and its self-test (later: fixture builder and benchmarks).
+- The app writes only to `%LOCALAPPDATA%\HoradricCodex` (override with `HORADRIC_CODEX_HOME`).
+  Your JSON folders and game install are only ever read.
+
+## Keeping game data out of this repo
+
+`scripts/guard.ps1` runs as a pre-commit hook (enabled by `npm install`) and in CI. It blocks exported
+files, d4data helper files, indexes, raw game formats, images outside `assets/`, files over 1 MB, and any
+text carrying exported values. Test data made from real files stays in the git-ignored `fixtures/local/`;
+committed fixtures in `fixtures/synthetic/` are invented and marked `__synthetic__`.
+
+## License
+
+[MIT](LICENSE)

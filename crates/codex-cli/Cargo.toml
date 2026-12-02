@@ -1,0 +1,22 @@
+[package]
+name = "codex-cli"
+description = "hcodex: query Horadric Codex indexes from the command line (JSON output) and over MCP"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "hcodex"
+path = "src/main.rs"
+
+[dependencies]
+codex-core.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

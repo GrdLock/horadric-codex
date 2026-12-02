@@ -1,0 +1,210 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Button,
+  Dropdown,
+  makeStyles,
+  mergeClasses,
+  NavDrawer,
+  NavDrawerBody,
+  NavDrawerFooter,
+  NavDrawerHeader,
+  NavItem,
+  SearchBox,
+  Subtitle2,
+  tokens,
+  Tooltip,
+} from '@fluentui/react-components';
+import { KeyboardRegular } from '@fluentui/react-icons';
+import { Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
+import { ALL_NAV, MAIN_NAV, SETTINGS_NAV } from '../nav';
+import { useThemeMode } from '../theme';
+import { ShortcutsDialog } from './ShortcutsDialog';
+import logoUrl from '../../../../assets/logo/logo.svg';
+
+const useStyles = makeStyles({
+  root: {
+    display: 'flex',
+    height: '100vh',
+    overflow: 'hidden',
+  },
+  nav: {
+    width: '232px',
+    flexShrink: 0,
+    backgroundColor: 'transparent',
+  },
+  // Fluent's nav items paint an opaque background; on Mica they should be transparent
+  // at rest and use the translucent "subtle" fills, like Windows 11 navigation.
+  navItem: {
+    backgroundColor: tokens.colorSubtleBackground,
+    ':hover': { backgroundColor: tokens.colorSubtleBackgroundHover },
+    ':active': { backgroundColor: tokens.colorSubtleBackgroundPressed },
+    '&[aria-current="page"]': { backgroundColor: tokens.colorSubtleBackgroundSelected },
+  },
+  brand: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '10px',
+    paddingTop: '6px',
+    paddingBottom: '6px',
+  },
+  brandLogo: {
+    width: '28px',
+    height: '28px',
+  },
+  main: {
+    flex: '1 1 auto',
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: 0,
+  },
+  topbar: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '12px',
+    padding: '10px 16px 10px 4px',
+  },
+  builds: {
+    minWidth: '220px',
+  },
+  search: {
+    flex: '1 1 auto',
+    maxWidth: '640px',
+  },
+  spacer: {
+    flex: '1 1 auto',
+  },
+  // The content "layer" sits on Mica like Windows 11 apps: a translucent card with a rounded top-left corner.
+  content: {
+    flex: '1 1 auto',
+    overflow: 'auto',
+    padding: '28px 36px',
+    borderTopLeftRadius: tokens.borderRadiusXLarge,
+    borderTopWidth: '1px',
+    borderLeftWidth: '1px',
+    borderTopStyle: 'solid',
+    borderLeftStyle: 'solid',
+    borderRightStyle: 'none',
+    borderBottomStyle: 'none',
+  },
+  layerLight: {
+    backgroundColor: 'rgba(255, 255, 255, 0.5)',
+    borderTopColor: 'rgba(0, 0, 0, 0.0578)',
+    borderLeftColor: 'rgba(0, 0, 0, 0.0578)',
+  },
+  layerDark: {
+    backgroundColor: 'rgba(58, 58, 58, 0.3)',
+    borderTopColor: 'rgba(0, 0, 0, 0.1)',
+    borderLeftColor: 'rgba(0, 0, 0, 0.1)',
+  },
+});
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
+}
+
+export function Shell() {
+  const styles = useStyles();
+  const { dark } = useThemeMode();
+  const navigate = useNavigate();
+  const router = useRouter();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const ctrl = event.ctrlKey || event.metaKey;
+      if (ctrl && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      } else if (ctrl && /^[1-9]$/.test(event.key)) {
+        const entry = ALL_NAV[Number(event.key) - 1];
+        if (entry) {
+          event.preventDefault();
+          void navigate({ to: entry.path });
+        }
+      } else if (event.altKey && event.key === 'ArrowLeft') {
+        event.preventDefault();
+        router.history.back();
+      } else if (event.altKey && event.key === 'ArrowRight') {
+        event.preventDefault();
+        router.history.forward();
+      } else if (event.key === '?' && !isTypingTarget(event.target)) {
+        event.preventDefault();
+        setShortcutsOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [navigate, router]);
+
+  const submitSearch = () => {
+    const q = query.trim();
+    void navigate({ to: '/search', search: q ? { q } : {} });
+  };
+
+  return (
+    <div className={styles.root}>
+      <NavDrawer
+        open
+        type="inline"
+        className={styles.nav}
+        selectedValue={pathname}
+        onNavItemSelect={(_, data) => void navigate({ to: String(data.value) })}
+      >
+        <NavDrawerHeader>
+          <div className={styles.brand}>
+            <img src={logoUrl} alt="" className={styles.brandLogo} />
+            <Subtitle2>Horadric Codex</Subtitle2>
+          </div>
+        </NavDrawerHeader>
+        <NavDrawerBody>
+          {MAIN_NAV.map(({ path, label, icon: Icon }) => (
+            <NavItem key={path} value={path} icon={<Icon />} className={styles.navItem}>
+              {label}
+            </NavItem>
+          ))}
+        </NavDrawerBody>
+        <NavDrawerFooter>
+          <NavItem value={SETTINGS_NAV.path} icon={<SETTINGS_NAV.icon />} className={styles.navItem}>
+            {SETTINGS_NAV.label}
+          </NavItem>
+        </NavDrawerFooter>
+      </NavDrawer>
+
+      <div className={styles.main}>
+        <header className={styles.topbar}>
+          <Dropdown
+            className={styles.builds}
+            aria-label="Build"
+            placeholder="No builds indexed yet"
+            disabled
+          />
+          <SearchBox
+            ref={searchRef}
+            className={styles.search}
+            aria-label="Search"
+            placeholder="Search names, text, IDs and numbers (Ctrl+K)"
+            value={query}
+            onChange={(_, data) => setQuery(data.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') submitSearch();
+            }}
+          />
+          <div className={styles.spacer} />
+          <Tooltip content="Keyboard shortcuts (?)" relationship="label">
+            <Button appearance="subtle" icon={<KeyboardRegular />} onClick={() => setShortcutsOpen(true)} />
+          </Tooltip>
+        </header>
+        <main className={mergeClasses(styles.content, dark ? styles.layerDark : styles.layerLight)}>
+          <Outlet />
+        </main>
+      </div>
+
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+    </div>
+  );
+}

@@ -1,0 +1,52 @@
+# ---------------------------------------------------------------------------
+# Build output
+# ---------------------------------------------------------------------------
+/target/
+node_modules/
+app/ui/dist/
+app/src-tauri/gen/
+*.tsbuildinfo
+
+# ---------------------------------------------------------------------------
+# NEVER commit Diablo IV game data or anything derived from it.
+# scripts/guard.ps1 (pre-commit hook + CI) enforces this on content as well.
+# ---------------------------------------------------------------------------
+# Real-data test samples (fill with scripts/make-fixtures.ps1).
+fixtures/local/
+# d4data exports always live under a folder named "json".
+**/json/
+# Indexes, snapshots and caches (the app keeps these in %LOCALAPPDATA%\HoradricCodex).
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.pack
+*.zst
+tex-cache/
+# Raw game formats.
+*.dds
+*.blte
+*.idx
+*.bin
+# Images are only allowed as app art.
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.tga
+!/assets/**/*.png
+!/app/src-tauri/icons/*.png
+# Reports and investigation exports.
+reports/
+*.report.md
+tests/real/**/snapshots/
+
+# ---------------------------------------------------------------------------
+# Editors and OS
+# ---------------------------------------------------------------------------
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+Thumbs.db
+.DS_Store
