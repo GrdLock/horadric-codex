@@ -58,3 +58,5 @@ tests/real/**/snapshots/
 *.swp
 Thumbs.db
 .DS_Store
+# Design notes stay local (kept in .claude/docs/).
+/docs/
