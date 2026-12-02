@@ -10,6 +10,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
+use codex_core::doc::{ChildOptions, Doc};
+use codex_core::entity::{self, RefKind};
+use codex_core::graph::{self, Direction, GraphRequest};
 use codex_core::{index, layout, paths, registry, schema, search};
 use serde::Serialize;
 
@@ -66,6 +69,87 @@ enum Command {
         #[arg(long)]
         build: Option<String>,
     },
+    /// Show one file: header, strings and what it references. KEY is an SNO id, Group/Name or a name.
+    Get {
+        key: String,
+        #[arg(long)]
+        build: Option<String>,
+        /// Include the JSON tree (without `__*` fields) down to this depth.
+        #[arg(long)]
+        json_depth: Option<u32>,
+    },
+    /// List references to or from a file. Without --group, incoming references are counted per group.
+    Refs {
+        key: String,
+        #[arg(long)]
+        build: Option<String>,
+        /// Incoming references (default: outgoing).
+        #[arg(long = "in")]
+        incoming: bool,
+        /// Source group for incoming references, e.g. Quest.
+        #[arg(long)]
+        group: Option<String>,
+        /// Reference kind for incoming references: sno, gbid, image or label.
+        #[arg(long, default_value = "sno")]
+        kind: String,
+        #[arg(long, default_value_t = 200)]
+        limit: usize,
+        #[arg(long, default_value_t = 0)]
+        offset: usize,
+    },
+    /// Walk the reference graph from a file.
+    Graph {
+        key: String,
+        #[arg(long)]
+        build: Option<String>,
+        #[arg(long, default_value_t = 2)]
+        depth: u32,
+        /// out, in or both.
+        #[arg(long, default_value = "out")]
+        direction: String,
+        #[arg(long, default_value_t = 2000)]
+        max_nodes: usize,
+        /// Only these groups (comma-separated).
+        #[arg(long, value_delimiter = ',')]
+        groups: Vec<String>,
+        /// Include art groups (textures, materials, appearances, ...).
+        #[arg(long)]
+        art: bool,
+        /// Don't expand nodes with more references than this (0: no limit).
+        #[arg(long, default_value_t = 300)]
+        hub_limit: i64,
+    },
+    /// Where a file is placed: MarkerSets that place it (with marker positions) and global markers.
+    Placements {
+        key: String,
+        #[arg(long)]
+        build: Option<String>,
+        #[arg(long, default_value_t = 50)]
+        limit: i64,
+        #[arg(long, default_value_t = 0)]
+        offset: i64,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GetResult {
+    header: entity::Header,
+    strings: Vec<entity::StringTable>,
+    references: Vec<entity::OutRef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    json: Option<Vec<codex_core::doc::Node>>,
+    elapsed_ms: f64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct IncomingResult {
+    sno: i64,
+    groups: Vec<entity::InGroup>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rows: Option<Vec<entity::InRef>>,
+    elapsed_ms: f64,
 }
 
 #[derive(Serialize)]
@@ -152,6 +236,165 @@ fn run(cli: Cli) -> Result<String> {
             let conn = schema::open_read(&registry::db_path(&dir, &b.id))?;
             serde_json::to_string_pretty(&index::validate_edges(&conn, Path::new(&b.root))?)?
         }
+        Command::Get {
+            key,
+            build,
+            json_depth,
+        } => {
+            let (b, conn) = open_build(build.as_deref())?;
+            let started = Instant::now();
+            let sno = resolve_key(&conn, &key)?;
+            let header = entity::header(&conn, sno)?
+                .with_context(|| format!("SNO {sno} is unknown to this build"))?;
+            let (strings, references, json) = match &header.file {
+                Some(f) => {
+                    let json = match json_depth {
+                        Some(depth) => {
+                            let bytes = std::fs::read(Path::new(&b.root).join(&f.relpath))?;
+                            let doc = Doc::from_bytes(bytes)?;
+                            let mut nodes = doc
+                                .children(
+                                    &[],
+                                    &ChildOptions {
+                                        offset: 0,
+                                        limit: 500,
+                                        clean: true,
+                                        depth: depth.max(1),
+                                        budget: 20_000,
+                                    },
+                                )?
+                                .nodes;
+                            entity::resolve_links(&conn, Some(f.id), &mut nodes)?;
+                            Some(nodes)
+                        }
+                        None => None,
+                    };
+                    (
+                        entity::strings(&conn, f.id)?,
+                        entity::outgoing(&conn, f.id)?,
+                        json,
+                    )
+                }
+                None => (Vec::new(), Vec::new(), None),
+            };
+            serde_json::to_string_pretty(&GetResult {
+                header,
+                strings,
+                references,
+                json,
+                elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+            })?
+        }
+        Command::Refs {
+            key,
+            build,
+            incoming,
+            group,
+            kind,
+            limit,
+            offset,
+        } => {
+            let (_, conn) = open_build(build.as_deref())?;
+            let started = Instant::now();
+            let sno = resolve_key(&conn, &key)?;
+            if incoming {
+                let groups = entity::incoming_groups(&conn, sno)?;
+                let rows = match group {
+                    Some(g) => Some(entity::incoming(
+                        &conn,
+                        sno,
+                        parse_kind(&kind)?,
+                        &g,
+                        offset,
+                        limit,
+                    )?),
+                    None => None,
+                };
+                serde_json::to_string_pretty(&IncomingResult {
+                    sno,
+                    groups,
+                    rows,
+                    elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+                })?
+            } else {
+                let file = entity::file_by_sno(&conn, sno)?
+                    .with_context(|| format!("SNO {sno} has no file in this build"))?;
+                serde_json::to_string_pretty(&entity::outgoing(&conn, file.id)?)?
+            }
+        }
+        Command::Graph {
+            key,
+            build,
+            depth,
+            direction,
+            max_nodes,
+            groups,
+            art,
+            hub_limit,
+        } => {
+            let (_, conn) = open_build(build.as_deref())?;
+            let root = resolve_key(&conn, &key)?;
+            let direction = match direction.as_str() {
+                "out" => Direction::Out,
+                "in" => Direction::In,
+                "both" => Direction::Both,
+                other => bail!("--direction must be out, in or both (got '{other}')"),
+            };
+            serde_json::to_string_pretty(&graph::slice(
+                &conn,
+                &GraphRequest {
+                    root,
+                    depth,
+                    direction,
+                    max_nodes,
+                    groups,
+                    hide_art: !art,
+                    hub_limit,
+                    ..GraphRequest::default()
+                },
+            )?)?
+        }
+        Command::Placements {
+            key,
+            build,
+            limit,
+            offset,
+        } => {
+            let (_, conn) = open_build(build.as_deref())?;
+            let sno = resolve_key(&conn, &key)?;
+            let root = schema::get_meta(&conn, "root")?.unwrap_or_default();
+            serde_json::to_string_pretty(&codex_core::placement::placements(
+                &conn,
+                std::path::Path::new(&root),
+                &codex_core::placement::PlacementCache::new(),
+                sno,
+                offset.max(0),
+                limit.clamp(1, 1000),
+            )?)?
+        }
+    })
+}
+
+fn open_build(
+    key: Option<&str>,
+) -> Result<(registry::BuildInfo, codex_core::rusqlite::Connection)> {
+    let dir = builds_dir()?;
+    let b = pick_build(&dir, key)?;
+    let conn = schema::open_read(&registry::db_path(&dir, &b.id))?;
+    Ok((b, conn))
+}
+
+fn resolve_key(conn: &codex_core::rusqlite::Connection, key: &str) -> Result<i64> {
+    entity::resolve(conn, key)?.with_context(|| format!("no file matches '{key}'"))
+}
+
+fn parse_kind(kind: &str) -> Result<RefKind> {
+    Ok(match kind {
+        "sno" => RefKind::Sno,
+        "gbid" => RefKind::Gbid,
+        "image" => RefKind::Image,
+        "label" => RefKind::Label,
+        other => bail!("--kind must be sno, gbid, image or label (got '{other}')"),
     })
 }
 

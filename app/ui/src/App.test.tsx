@@ -26,9 +26,9 @@ describe('app shell', () => {
   });
 
   test('placeholder sections name the milestone that brings them', async () => {
-    renderAt('/graph');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Graph' })).toBeInTheDocument();
-    expect(screen.getByText('Coming in milestone M2')).toBeInTheDocument();
+    renderAt('/compare');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Compare' })).toBeInTheDocument();
+    expect(screen.getByText('Coming in milestone M3')).toBeInTheDocument();
   });
 
   test('Ctrl+K focuses the search box and Enter opens the search page with the query', async () => {

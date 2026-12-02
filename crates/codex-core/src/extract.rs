@@ -120,7 +120,7 @@ pub fn round_float(v: f64) -> f64 {
     format!("{v:.5e}").parse().unwrap_or(v)
 }
 
-fn is_handle_key(key: &str) -> bool {
+pub(crate) fn is_handle_key(key: &str) -> bool {
     let mut chars = key.chars();
     chars.next() == Some('h') && chars.next().is_some_and(|c| c.is_ascii_uppercase())
 }

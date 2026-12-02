@@ -10,7 +10,8 @@ import { HomePage } from './pages/HomePage';
 import { SearchPage } from './pages/SearchPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
-import { EntityPage } from './pages/EntityPage';
+import { ENTITY_TABS, EntityPage, type EntityTab } from './pages/EntityPage';
+import { GraphPage, type GraphSearch } from './pages/GraphPage';
 import { MAIN_NAV } from './nav';
 
 const rootRoute = createRootRoute({ component: Shell });
@@ -30,11 +31,28 @@ const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/set
 const entityRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/entity/$build/$sno',
+  validateSearch: (search: Record<string, unknown>): { tab?: EntityTab } =>
+    ENTITY_TABS.includes(search.tab as EntityTab) ? { tab: search.tab as EntityTab } : {},
   component: EntityPage,
 });
 
+const graphRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/graph',
+  validateSearch: (search: Record<string, unknown>): GraphSearch => {
+    const out: GraphSearch = {};
+    if (typeof search.build === 'string' && search.build) out.build = search.build;
+    const sno = Number(search.sno);
+    if (search.sno !== undefined && search.sno !== '' && Number.isInteger(sno)) out.sno = sno;
+    return out;
+  },
+  component: GraphPage,
+});
+
+const BUILT = new Set(['/', '/search', '/graph']);
+
 // Sections that are still placeholders get a generic page describing what's coming.
-const placeholderRoutes = MAIN_NAV.filter((entry) => entry.path !== '/' && entry.path !== '/search').map((entry) =>
+const placeholderRoutes = MAIN_NAV.filter((entry) => !BUILT.has(entry.path)).map((entry) =>
   createRoute({
     getParentRoute: () => rootRoute,
     path: entry.path,
@@ -42,7 +60,7 @@ const placeholderRoutes = MAIN_NAV.filter((entry) => entry.path !== '/' && entry
   }),
 );
 
-const routeTree = rootRoute.addChildren([homeRoute, searchRoute, settingsRoute, entityRoute, ...placeholderRoutes]);
+const routeTree = rootRoute.addChildren([homeRoute, searchRoute, settingsRoute, entityRoute, graphRoute, ...placeholderRoutes]);
 
 /** Hash history, because the app is served from Tauri's asset protocol. Tests pass a memory history. */
 export function createAppRouter(history: RouterHistory = createHashHistory()) {

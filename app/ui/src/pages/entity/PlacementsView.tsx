@@ -1,0 +1,167 @@
+// "Placements": where a file is put into the world. Global markers carry world positions; MarkerSets are
+// read on demand, a page at a time, and list the markers that name the file.
+import { Fragment } from 'react';
+import { Badge, Body1, Button, Caption1, makeStyles, Spinner, Subtitle2, tokens } from '@fluentui/react-components';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { entityPlacements, type RefTarget, type Vec3 } from '../../api';
+import { formatCount } from '../../format';
+import { RefChip } from './RefChip';
+
+const PAGE = 50;
+
+const useStyles = makeStyles({
+  wrap: { display: 'flex', flexDirection: 'column', gap: '20px', overflow: 'auto', flex: '1 1 auto', minHeight: 0 },
+  muted: { color: tokens.colorNeutralForeground3 },
+  head: { display: 'flex', alignItems: 'baseline', gap: '10px', marginBottom: '6px' },
+  grid: {
+    display: 'grid',
+    gridTemplateColumns: 'auto minmax(0, 1fr) minmax(0, 1.4fr) auto minmax(0, 1fr)',
+    alignItems: 'center',
+    gap: '4px 14px',
+  },
+  th: { color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200 },
+  cell: { display: 'flex', flexWrap: 'wrap', gap: '4px', minWidth: 0 },
+  pos: { fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200, whiteSpace: 'nowrap' },
+  set: { display: 'flex', flexDirection: 'column', gap: '2px', padding: '6px 0' },
+  setHead: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
+  markers: { display: 'flex', flexDirection: 'column', paddingLeft: '20px' },
+  marker: { fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground2 },
+  error: { color: tokens.colorPaletteRedForeground1 },
+});
+
+export function formatPos(p: Vec3 | null): string {
+  if (!p) return '—';
+  return `${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`;
+}
+
+function Chip({ target, onOpen }: { target: RefTarget | null; onOpen: (sno: number) => void }) {
+  if (!target) return <Caption1>—</Caption1>;
+  return (
+    <RefChip
+      kind="sno"
+      sno={target.sno}
+      group={target.group}
+      name={target.name}
+      display={target.display}
+      status={target.status}
+      onOpen={onOpen}
+    />
+  );
+}
+
+const ROLE_TEXT: Record<string, string> = {
+  actor: 'as the actor',
+  markerSet: 'as the marker set',
+  world: 'as the world',
+  levelArea: 'as the level area',
+  condition: 'as the enabling condition',
+};
+
+export function PlacementsView({ buildId, sno, onOpen }: { buildId: string; sno: number; onOpen: (sno: number) => void }) {
+  const styles = useStyles();
+  const { data, isLoading, error, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
+    queryKey: ['placements', buildId, sno],
+    queryFn: ({ pageParam }) => entityPlacements(buildId, sno, pageParam, PAGE),
+    initialPageParam: 0,
+    getNextPageParam: (last) => (last.setsOffset + last.sets.length < last.setsTotal ? last.setsOffset + PAGE : undefined),
+  });
+  if (isLoading) return <Spinner size="small" label="Reading placements…" />;
+  if (error) return <Body1>{String(error)}</Body1>;
+  const first = data?.pages[0];
+  if (!first) return null;
+  const sets = data.pages.flatMap((p) => p.sets);
+  if (first.setsTotal === 0 && first.globalTotal === 0) {
+    return (
+      <Body1 className={styles.muted}>
+        Nothing places this file: no marker set names it and no global marker involves it.
+        {first.globalNote && ` ${first.globalNote}`}
+      </Body1>
+    );
+  }
+  return (
+    <div className={styles.wrap}>
+      {first.globalTotal > 0 && (
+        <section>
+          <div className={styles.head}>
+            <Subtitle2>Global markers</Subtitle2>
+            <Caption1 className={styles.muted}>
+              {formatCount(first.globalTotal)} in global_markers, world coordinates
+              {first.globalTotal > first.global.length && ` · first ${formatCount(first.global.length)} shown`}
+            </Caption1>
+          </div>
+          <div className={styles.grid}>
+            <span className={styles.th}>Type</span>
+            <span className={styles.th}>Actor</span>
+            <span className={styles.th}>World · level area</span>
+            <span className={styles.th}>Position</span>
+            <span className={styles.th}>Enabled by</span>
+            {first.global.map((g) => (
+              <Fragment key={g.index}>
+                <span title={g.roles.map((r) => ROLE_TEXT[r] ?? r).join(', ')}>
+                  <Badge appearance="tint" size="small" color={g.data === 'Portal' ? 'brand' : 'informative'}>
+                    {g.data ?? 'Marker'}
+                  </Badge>
+                </span>
+                <span className={styles.cell}>
+                  <Chip target={g.actor} onOpen={onOpen} />
+                </span>
+                <span className={styles.cell}>
+                  <Chip target={g.world} onOpen={onOpen} />
+                  {g.levelArea && <Chip target={g.levelArea} onOpen={onOpen} />}
+                </span>
+                <span className={styles.pos}>{formatPos(g.pos)}</span>
+                <span className={styles.cell}>{g.condition ? <Chip target={g.condition} onOpen={onOpen} /> : <Caption1 className={styles.muted}>always</Caption1>}</span>
+              </Fragment>
+            ))}
+          </div>
+        </section>
+      )}
+      {first.globalNote && <Caption1 className={styles.muted}>{first.globalNote}</Caption1>}
+      {first.setsTotal > 0 && (
+        <section>
+          <div className={styles.head}>
+            <Subtitle2>Marker sets</Subtitle2>
+            <Caption1 className={styles.muted}>
+              {formatCount(first.setsTotal)} place this file. Sets a Subzone lists use world coordinates; the others are
+              tiles or prefabs placed by scenes, so their positions are local.
+            </Caption1>
+          </div>
+          {sets.map((s) => (
+            <div key={s.markerSet.id} className={styles.set}>
+              <div className={styles.setHead}>
+                <RefChip
+                  kind="sno"
+                  sno={s.markerSet.sno}
+                  group={s.markerSet.group}
+                  name={s.markerSet.name}
+                  display={s.markerSet.display}
+                  status="ok"
+                  onOpen={onOpen}
+                />
+                <Caption1 className={styles.muted}>
+                  {s.worldCoords ? 'world coordinates' : 'local coordinates'} · {formatCount(s.markers.length)}{' '}
+                  {s.markers.length === 1 ? 'marker' : 'markers'}
+                </Caption1>
+              </div>
+              {s.error && <Caption1 className={styles.error}>{s.error}</Caption1>}
+              <div className={styles.markers}>
+                {s.markers.slice(0, 20).map((m) => (
+                  <span key={m.nid} className={styles.marker}>
+                    #{m.nid} at {formatPos(m.pos)}
+                    {m.kind ? ` · ${m.kind}` : ''}
+                  </span>
+                ))}
+                {s.markers.length > 20 && <Caption1 className={styles.muted}>+{formatCount(s.markers.length - 20)} more</Caption1>}
+              </div>
+            </div>
+          ))}
+          {hasNextPage && (
+            <Button size="small" appearance="subtle" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
+              {isFetchingNextPage ? 'Reading…' : `Show more (${formatCount(sets.length)} of ${formatCount(first.setsTotal)})`}
+            </Button>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

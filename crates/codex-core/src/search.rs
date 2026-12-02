@@ -71,9 +71,9 @@ pub struct Results {
     pub elapsed_ms: f64,
 }
 
-const BRIEF_COLS: &str = "f.id, f.sno, g.name, f.name, f.display";
+pub(crate) const BRIEF_COLS: &str = "f.id, f.sno, g.name, f.name, f.display";
 
-fn brief(row: &Row, at: usize) -> rusqlite::Result<FileBrief> {
+pub(crate) fn brief(row: &Row, at: usize) -> rusqlite::Result<FileBrief> {
     Ok(FileBrief {
         id: row.get(at)?,
         sno: row.get(at + 1)?,
@@ -132,7 +132,12 @@ struct Collector {
 
 impl Collector {
     fn push(&mut self, hit: Hit) {
-        let key = (hit.kind, hit.file.id, hit.detail.clone());
+        // An exact name hit already covers the same file found by name substring.
+        let kind = match hit.kind {
+            HitKind::NameContains => HitKind::Name,
+            k => k,
+        };
+        let key = (kind, hit.file.id, hit.detail.clone());
         if self.seen.insert(key) {
             self.hits.push(hit);
         }

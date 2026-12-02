@@ -172,3 +172,290 @@ export async function onIndexEvent(handler: (event: IndexEvent) => void): Promis
   const { listen } = await import('@tauri-apps/api/event');
   return listen<IndexEvent>('index-event', (e) => handler(e.payload));
 }
+
+// ---- Entities (M2) ----
+
+export type RefKind = 'sno' | 'gbid' | 'marker' | 'handle' | 'image' | 'label' | 'text';
+export type RefStatus = 'ok' | 'encrypted' | 'replaced' | 'notExported' | 'missing' | 'unresolved';
+
+export interface FileInfo {
+  id: number;
+  sno: number;
+  group: string;
+  name: string;
+  display: string | null;
+  typeName: string | null;
+  size: number;
+  relpath: string;
+  inDeg: number;
+  outDeg: number;
+  parseError: boolean;
+}
+
+export interface TocInfo {
+  groupId: number | null;
+  group: string | null;
+  name: string | null;
+  encrypted: boolean;
+  keyId: string | null;
+}
+
+export interface EntityHeader {
+  sno: number;
+  file: FileInfo | null;
+  toc: TocInfo | null;
+  status: RefStatus;
+  stringLists: FileBrief[];
+  entity: FileBrief | null;
+}
+
+export interface RefTarget {
+  sno: number | null;
+  group: string | null;
+  name: string | null;
+  display: string | null;
+  status: RefStatus;
+}
+
+export interface OutRef {
+  kind: RefKind;
+  target: RefTarget;
+  paths: string[];
+  count: number;
+  detail: string | null;
+  value: number | null;
+}
+
+export interface InGroup {
+  kind: RefKind;
+  group: string;
+  files: number;
+  refs: number;
+}
+
+export interface InRef {
+  kind: RefKind;
+  source: FileBrief;
+  paths: string[];
+  count: number;
+  detail: string | null;
+}
+
+export interface StringRow {
+  label: string;
+  text: string;
+  hash: number;
+}
+
+export interface StringTable {
+  list: FileBrief;
+  rows: StringRow[];
+}
+
+export interface GroupCount {
+  group: string;
+  files: number;
+}
+
+export type NodeKind = 'object' | 'array' | 'string' | 'number' | 'bool' | 'null';
+
+export interface JsonLink {
+  kind: RefKind;
+  sno: number | null;
+  group: string | null;
+  name: string | null;
+  display: string | null;
+  status: RefStatus | null;
+  value: number | null;
+  gbType: number | null;
+  detail: string | null;
+}
+
+export interface JsonNode {
+  key: string;
+  kind: NodeKind;
+  text?: string;
+  cut?: boolean;
+  count?: number;
+  typeName?: string;
+  summary?: string;
+  link?: JsonLink;
+  children?: JsonNode[];
+}
+
+export interface JsonChildren {
+  pointer: string[];
+  total: number;
+  offset: number;
+  nodes: JsonNode[];
+  hidden: number;
+}
+
+export interface RawLines {
+  total: number;
+  start: number;
+  lines: string[];
+}
+
+export type GraphDirection = 'out' | 'in' | 'both';
+
+export interface GraphRequest {
+  root: number;
+  depth: number;
+  direction: GraphDirection;
+  maxNodes: number;
+  groups: string[];
+  hideArt: boolean;
+  hubLimit: number;
+  kinds: RefKind[];
+}
+
+export interface GraphNode {
+  sno: number;
+  group: string | null;
+  name: string | null;
+  display: string | null;
+  status: RefStatus;
+  depth: number;
+  inDeg: number;
+  outDeg: number;
+  capped: boolean;
+}
+
+export interface GraphEdge {
+  src: number;
+  dst: number;
+  kind: RefKind;
+  paths: string[];
+  count: number;
+}
+
+export interface GraphSlice {
+  root: number;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  truncated: boolean;
+  elapsedMs: number;
+}
+
+export async function resolveEntity(buildId: string, key: string): Promise<number | null> {
+  requireTauri();
+  return invoke<number | null>('resolve_entity', { buildId, key });
+}
+
+export async function entityHeader(buildId: string, sno: number): Promise<EntityHeader | null> {
+  requireTauri();
+  return invoke<EntityHeader | null>('entity_header', { buildId, sno });
+}
+
+export async function entityOutgoing(buildId: string, sno: number): Promise<OutRef[]> {
+  requireTauri();
+  return invoke<OutRef[]>('entity_outgoing', { buildId, sno });
+}
+
+export async function entityIncomingGroups(buildId: string, sno: number): Promise<InGroup[]> {
+  requireTauri();
+  return invoke<InGroup[]>('entity_incoming_groups', { buildId, sno });
+}
+
+export async function entityIncoming(
+  buildId: string,
+  sno: number,
+  kind: RefKind,
+  group: string,
+  offset: number,
+  limit: number,
+): Promise<InRef[]> {
+  requireTauri();
+  return invoke<InRef[]>('entity_incoming', { buildId, sno, kind, group, offset, limit });
+}
+
+export async function entityStrings(buildId: string, sno: number): Promise<StringTable[]> {
+  requireTauri();
+  return invoke<StringTable[]>('entity_strings', { buildId, sno });
+}
+
+export async function filesWithString(buildId: string, value: string, limit = 500): Promise<InRef[]> {
+  requireTauri();
+  return invoke<InRef[]>('files_with_string', { buildId, value, limit });
+}
+
+export async function groupCounts(buildId: string): Promise<GroupCount[]> {
+  if (!inTauri()) return [];
+  return invoke<GroupCount[]>('group_counts', { buildId });
+}
+
+export async function jsonChildren(
+  buildId: string,
+  sno: number,
+  pointer: string[],
+  opts: { offset?: number; limit?: number; clean?: boolean; depth?: number } = {},
+): Promise<JsonChildren> {
+  requireTauri();
+  return invoke<JsonChildren>('json_children', { buildId, sno, pointer, ...opts });
+}
+
+export async function jsonLines(buildId: string, sno: number, start: number, count: number): Promise<RawLines> {
+  requireTauri();
+  return invoke<RawLines>('json_lines', { buildId, sno, start, count });
+}
+
+export async function graphSlice(buildId: string, request: GraphRequest): Promise<GraphSlice> {
+  requireTauri();
+  return invoke<GraphSlice>('graph_slice', { buildId, request });
+}
+
+/** Asks where to save a PNG and writes it there. Returns the path, or null when cancelled. */
+export async function savePng(bytes: Uint8Array, fileName: string): Promise<string | null> {
+  requireTauri();
+  return invoke<string | null>('save_png', bytes, { headers: { 'x-file-name': encodeURIComponent(fileName) } });
+}
+
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface MarkerPlacement {
+  nid: number;
+  /** The marker's name hash (`dwHash`). */
+  hash: number;
+  kind: string | null;
+  pos: Vec3;
+}
+
+export interface SetPlacements {
+  markerSet: FileBrief;
+  /** True when a Subzone lists the set as authored in world coordinates. */
+  worldCoords: boolean;
+  markers: MarkerPlacement[];
+  error: string | null;
+}
+
+export interface GlobalPlacement {
+  index: number;
+  roles: string[];
+  actor: RefTarget | null;
+  markerSet: RefTarget | null;
+  world: RefTarget | null;
+  levelArea: RefTarget | null;
+  condition: RefTarget | null;
+  pos: Vec3 | null;
+  data: string | null;
+}
+
+export interface Placements {
+  setsTotal: number;
+  setsOffset: number;
+  sets: SetPlacements[];
+  globalTotal: number;
+  global: GlobalPlacement[];
+  globalNote: string | null;
+  elapsedMs: number;
+}
+
+export async function entityPlacements(buildId: string, sno: number, offset = 0, limit = 50): Promise<Placements> {
+  requireTauri();
+  return invoke<Placements>('entity_placements', { buildId, sno, offset, limit });
+}

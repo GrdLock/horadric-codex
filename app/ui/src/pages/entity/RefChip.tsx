@@ -1,0 +1,114 @@
+import type { MouseEvent } from 'react';
+import { makeStyles, mergeClasses, shorthands, tokens } from '@fluentui/react-components';
+import type { RefKind, RefStatus } from '../../api';
+import { GHOST_COLOR, groupColor, STATUS_TEXT } from '../../groups';
+
+const useStyles = makeStyles({
+  chip: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '6px',
+    maxWidth: '100%',
+    height: '20px',
+    padding: '0 8px',
+    border: `1px solid ${tokens.colorNeutralStroke2}`,
+    borderRadius: tokens.borderRadiusCircular,
+    backgroundColor: tokens.colorSubtleBackground,
+    color: tokens.colorNeutralForeground1,
+    fontFamily: tokens.fontFamilyBase,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: '18px',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    verticalAlign: 'middle',
+    minWidth: 0,
+  },
+  link: {
+    cursor: 'pointer',
+    ':hover': { backgroundColor: tokens.colorSubtleBackgroundHover, ...shorthands.borderColor(tokens.colorNeutralStroke1Hover) },
+    ':focus-visible': { outline: `2px solid ${tokens.colorStrokeFocus2}` },
+  },
+  ghost: { ...shorthands.borderStyle('dashed'), color: tokens.colorNeutralForeground3 },
+  dot: { width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0 },
+  label: { overflow: 'hidden', textOverflow: 'ellipsis' },
+  sub: { color: tokens.colorNeutralForeground3, overflow: 'hidden', textOverflow: 'ellipsis' },
+  status: {
+    color: tokens.colorPaletteDarkOrangeForeground1,
+    fontSize: tokens.fontSizeBase100,
+    fontWeight: tokens.fontWeightSemibold,
+    flexShrink: 0,
+  },
+});
+
+export interface RefChipProps {
+  kind: RefKind;
+  sno: number | null;
+  group: string | null;
+  name: string | null;
+  display: string | null;
+  status: RefStatus | null;
+  detail?: string | null;
+  onOpen?: (sno: number) => void;
+}
+
+const KIND_TEXT: Record<RefKind, string> = {
+  sno: 'Reference',
+  gbid: 'GameBalance row',
+  marker: 'Marker',
+  handle: 'Handle',
+  image: 'Image',
+  label: 'String label',
+  text: 'Shared string',
+};
+
+/** The main text of a chip: what a person would call the target. */
+export function chipLabel(p: Pick<RefChipProps, 'kind' | 'sno' | 'name' | 'display' | 'detail'>): string {
+  if (p.kind === 'gbid') return p.name ?? p.detail ?? 'GBID';
+  if (p.kind === 'label') return p.detail ?? p.name ?? 'label';
+  return p.display ?? p.name ?? (p.sno !== null ? `SNO ${p.sno}` : '?');
+}
+
+/** A clickable reference to another file, coloured by its group, with its status when it isn't exported. */
+export function RefChip(props: RefChipProps) {
+  const styles = useStyles();
+  const { kind, sno, group, name, display, status, detail, onOpen } = props;
+  const ghost = status !== null && status !== 'ok';
+  const label = chipLabel(props);
+  let sub = group ?? '';
+  if (kind === 'gbid') sub = detail ?? group ?? '';
+  else if (kind === 'image') sub = `${name ?? 'texture'} · ${detail ?? ''}`;
+  else if (kind === 'label') sub = name ?? '';
+  else if (kind === 'marker') sub = `${name ?? 'MarkerSet'} · ${detail ?? ''}`;
+  else if (display && name) sub = `${group ?? ''} · ${name}`;
+  const title = [
+    KIND_TEXT[kind],
+    group && name ? `${group}/${name}` : (name ?? ''),
+    sno !== null ? `SNO ${sno}` : '',
+    detail ?? '',
+    status ? (STATUS_TEXT[status] ?? status) : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const clickable = sno !== null && onOpen !== undefined;
+  const open = (event: MouseEvent) => {
+    event.stopPropagation();
+    if (clickable) onOpen(sno);
+  };
+  const content = (
+    <>
+      <span className={styles.dot} style={{ backgroundColor: ghost ? GHOST_COLOR : groupColor(group) }} />
+      <span className={styles.label}>{label}</span>
+      {sub && <span className={styles.sub}>{sub}</span>}
+      {ghost && <span className={styles.status}>{STATUS_TEXT[status] ?? status}</span>}
+    </>
+  );
+  return clickable ? (
+    <button type="button" className={mergeClasses(styles.chip, styles.link, ghost && styles.ghost)} title={title} onClick={open}>
+      {content}
+    </button>
+  ) : (
+    <span className={mergeClasses(styles.chip, ghost && styles.ghost)} title={title}>
+      {content}
+    </span>
+  );
+}

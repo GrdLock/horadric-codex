@@ -42,14 +42,12 @@ export const MAIN_NAV: NavEntry[] = [
     path: '/search',
     label: 'Search',
     icon: bundleIcon(SearchFilled, SearchRegular),
-    milestone: 'M1',
     description: 'One box for internal names, display names, string text, SNO IDs, hashes and raw numbers.',
   },
   {
     path: '/graph',
     label: 'Graph',
     icon: bundleIcon(FlowchartFilled, FlowchartRegular),
-    milestone: 'M2',
     description: 'Open any file as a reference graph and expand it by depth, group and reference type.',
   },
   {

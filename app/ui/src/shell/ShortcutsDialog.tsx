@@ -13,8 +13,14 @@ import {
 const SHORTCUTS: [keys: string, action: string][] = [
   ['Ctrl+K', 'Focus the search box'],
   ['Ctrl+1 … Ctrl+9', 'Go to Home, Search, Graph, Compare, Detective, Map, Textures, Notebooks, Settings'],
-  ['Alt+← / Alt+→', 'Back / forward'],
+  ['Alt+← / Alt+→', 'Back / forward (the mouse side buttons too)'],
   ['?', 'Show this list'],
+  ['J / K, ↑ / ↓', 'Move through search results and the field tree'],
+  ['Enter', 'Open the selected result or reference; expand or collapse a field'],
+  ['← / →', 'Collapse / expand the selected field'],
+  ['F, O, I, S, L, R, G', 'On a file: Fields, References, Referenced by, Strings, Placements, Raw, Graph'],
+  ['P', 'Pin or unpin the open file'],
+  ['Double-click', 'In a graph: expand or collapse a node'],
 ];
 
 const useStyles = makeStyles({

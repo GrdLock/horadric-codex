@@ -1,0 +1,308 @@
+//! Entity page queries, lazy JSON and graph slices on the invented build in `fixtures/synthetic/build-a`.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+
+use codex_core::doc::{ChildOptions, DocCache};
+use codex_core::entity::{self, RefKind};
+use codex_core::graph::{self, Direction, GraphRequest};
+use codex_core::index::{self, IndexRequest, Progress};
+use codex_core::{registry, schema};
+use rusqlite::Connection;
+
+fn fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/synthetic/build-a")
+}
+
+fn indexed() -> (tempfile::TempDir, Connection) {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("synthetic-a").join(registry::DB_FILE);
+    let folder = fixture();
+    index::run(
+        &IndexRequest {
+            db_path: &db,
+            folder: &folder,
+            label: "Synthetic A",
+            threads: Some(2),
+            floats: true,
+        },
+        &AtomicBool::new(false),
+        &|_: &Progress| {},
+    )
+    .expect("index run");
+    let conn = schema::open_read(&db).unwrap();
+    (tmp, conn)
+}
+
+fn file_id(conn: &Connection, sno: i64) -> i64 {
+    entity::file_by_sno(conn, sno).unwrap().unwrap().id
+}
+
+#[test]
+fn headers_and_resolving() {
+    let (_tmp, conn) = indexed();
+    assert_eq!(entity::resolve(&conn, "9001").unwrap(), Some(9001));
+    assert_eq!(
+        entity::resolve(&conn, "Quest/QST_Test_Alpha").unwrap(),
+        Some(9001)
+    );
+    assert_eq!(
+        entity::resolve(&conn, "qst_test_alpha").unwrap(),
+        Some(9001)
+    );
+    assert_eq!(entity::resolve(&conn, "nothing_like_this").unwrap(), None);
+
+    let quest = entity::header(&conn, 9001).unwrap().unwrap();
+    let file = quest.file.as_ref().unwrap();
+    assert_eq!(
+        (file.group.as_str(), file.name.as_str()),
+        ("Quest", "QST_Test_Alpha")
+    );
+    assert_eq!(file.display.as_deref(), Some("The Alpha Errand"));
+    assert_eq!(file.type_name.as_deref(), Some("QuestDefinition"));
+    assert_eq!(quest.status, "ok");
+    let lists: Vec<_> = quest.string_lists.iter().map(|l| l.sno).collect();
+    assert_eq!(lists, [9010]);
+
+    let list = entity::header(&conn, 9010).unwrap().unwrap();
+    assert_eq!(list.entity.map(|e| e.sno), Some(9001));
+
+    let encrypted = entity::header(&conn, 9100).unwrap().unwrap();
+    assert!(encrypted.file.is_none());
+    assert_eq!(encrypted.status, "encrypted");
+    assert_eq!(
+        entity::header(&conn, 9200).unwrap().unwrap().status,
+        "notExported"
+    );
+    assert_eq!(
+        entity::header(&conn, 9999).unwrap().unwrap().status,
+        "missing"
+    );
+    assert!(entity::header(&conn, 123_456).unwrap().is_none());
+}
+
+#[test]
+fn references_both_ways() {
+    let (_tmp, conn) = indexed();
+    let quest = file_id(&conn, 9001);
+    let out = entity::outgoing(&conn, quest).unwrap();
+    let sno: Vec<_> = out
+        .iter()
+        .filter(|r| r.kind == RefKind::Sno)
+        .map(|r| (r.target.sno.unwrap(), r.target.status))
+        .collect();
+    let mut sno_sorted = sno.clone();
+    sno_sorted.sort();
+    assert_eq!(
+        sno_sorted,
+        [
+            (9002, "ok"),
+            (9003, "ok"),
+            (9100, "encrypted"),
+            (9200, "notExported"),
+            (9300, "replaced"),
+            (9999, "missing"),
+        ]
+    );
+    let marker = out.iter().find(|r| r.kind == RefKind::Marker).unwrap();
+    assert_eq!((marker.target.sno, marker.value), (Some(9003), Some(2)));
+    let gbid = out.iter().find(|r| r.kind == RefKind::Gbid).unwrap();
+    assert_eq!(gbid.target.name.as_deref(), Some("TestBalance"));
+    assert!(gbid.detail.as_deref().unwrap().starts_with("Alpha_Row"));
+    let label = out.iter().find(|r| r.kind == RefKind::Label).unwrap();
+    assert_eq!(label.target.sno, Some(9010));
+    assert!(
+        label
+            .detail
+            .as_deref()
+            .unwrap()
+            .starts_with("PhaseOneDescription: Carry")
+    );
+    let text = out.iter().find(|r| r.kind == RefKind::Text).unwrap();
+    assert_eq!(
+        (text.detail.as_deref(), text.value),
+        (Some("Test_Signal"), Some(0))
+    );
+    assert_eq!(text.paths, [".tEvent.szString"]);
+
+    let lantern = file_id(&conn, 9006);
+    let out = entity::outgoing(&conn, lantern).unwrap();
+    let image = out.iter().find(|r| r.kind == RefKind::Image).unwrap();
+    assert_eq!(
+        (image.target.sno, image.detail.as_deref()),
+        (Some(9005), Some("frame 1"))
+    );
+
+    let groups = entity::incoming_groups(&conn, 9001).unwrap();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(
+        (groups[0].kind, groups[0].group.as_str(), groups[0].files),
+        (RefKind::Sno, "World", 1)
+    );
+    let rows = entity::incoming(&conn, 9001, RefKind::Sno, "World", 0, 10).unwrap();
+    assert_eq!(rows[0].source.name, "Test_World");
+    assert_eq!(rows[0].paths, [".snoQuest"]);
+
+    let balance: Vec<_> = entity::incoming_groups(&conn, 9004)
+        .unwrap()
+        .into_iter()
+        .map(|g| (g.kind, g.group))
+        .collect();
+    assert!(balance.contains(&(RefKind::Gbid, "Quest".into())));
+    assert!(balance.contains(&(RefKind::Gbid, "Item".into())));
+    let rows = entity::incoming(&conn, 9004, RefKind::Gbid, "Item", 0, 10).unwrap();
+    assert_eq!(rows[0].detail.as_deref(), Some("Beta_Row"));
+
+    let texture = entity::incoming_groups(&conn, 9005).unwrap();
+    assert_eq!(
+        (texture[0].kind, texture[0].group.as_str()),
+        (RefKind::Image, "Item")
+    );
+    let labels = entity::incoming_groups(&conn, 9010).unwrap();
+    assert!(
+        labels
+            .iter()
+            .any(|g| g.kind == RefKind::Label && g.group == "Quest")
+    );
+
+    let shared = entity::files_with_string(&conn, "Test_Signal", 10).unwrap();
+    assert_eq!(shared.len(), 1);
+    assert_eq!(shared[0].source.sno, 9001);
+
+    let strings = entity::strings(&conn, quest).unwrap();
+    assert_eq!(strings.len(), 1);
+    assert_eq!(strings[0].list.sno, 9010);
+    assert_eq!(strings[0].rows.len(), 2);
+    let own = entity::strings(&conn, file_id(&conn, 9011)).unwrap();
+    assert_eq!(own[0].rows[0].text, "Humming Lantern");
+}
+
+#[test]
+fn json_nodes_with_links() {
+    let (_tmp, conn) = indexed();
+    let quest = entity::file_by_sno(&conn, 9001).unwrap().unwrap();
+    let cache = DocCache::new(64 << 20);
+    let doc = cache.open(&fixture().join(&quest.relpath)).unwrap();
+    let opts = ChildOptions {
+        offset: 0,
+        limit: 100,
+        clean: true,
+        depth: 4,
+        budget: 1000,
+    };
+    let mut root = doc.children(&[], &opts).unwrap();
+    entity::resolve_links(&conn, Some(quest.id), &mut root.nodes).unwrap();
+    let node = |key: &str| root.nodes.iter().find(|n| n.key == key).unwrap();
+
+    let world = node("snoWorld").link.as_ref().unwrap();
+    assert_eq!((world.sno, world.status), (Some(9002), Some("ok")));
+    let gbid = node("gbidRow").link.as_ref().unwrap();
+    assert_eq!(gbid.sno, Some(9004));
+    assert_eq!(gbid.detail.as_deref(), Some("GameBalance/TestBalance"));
+    let label = node("hDescription").link.as_ref().unwrap();
+    assert_eq!((label.kind, label.sno), (RefKind::Label, Some(9010)));
+    // Plain numbers stay plain.
+    assert!(node("nCount").link.is_none());
+
+    let links = node("arLinks").children.as_ref().unwrap();
+    let target = |i: usize| {
+        links[i].children.as_ref().unwrap()[0]
+            .link
+            .as_ref()
+            .map(|l| l.status.unwrap())
+    };
+    assert_eq!(target(0), Some("encrypted"));
+    assert_eq!(target(1), Some("replaced"));
+    assert_eq!(target(2), Some("notExported"));
+    assert_eq!(target(3), Some("missing"));
+    assert_eq!(target(4), None);
+
+    // The cache returns the same document while the file is unchanged.
+    let again = cache.open(&fixture().join(&quest.relpath)).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&doc, &again));
+}
+
+#[test]
+fn graph_slices() {
+    let (_tmp, conn) = indexed();
+    let slice = graph::slice(
+        &conn,
+        &GraphRequest {
+            root: 9002,
+            depth: 2,
+            ..GraphRequest::default()
+        },
+    )
+    .unwrap();
+    let depth_of = |sno: i64| slice.nodes.iter().find(|n| n.sno == sno).map(|n| n.depth);
+    assert_eq!(depth_of(9002), Some(0));
+    assert_eq!(depth_of(9001), Some(1));
+    assert_eq!(depth_of(9003), Some(2));
+    assert_eq!(depth_of(9004), Some(2), "GBID links are followed");
+    assert_eq!(depth_of(9100), None, "art groups are hidden");
+    assert_eq!(depth_of(9999), Some(2));
+    let edge = |a: i64, b: i64| slice.edges.iter().any(|e| e.src == a && e.dst == b);
+    assert!(edge(9002, 9001) && edge(9001, 9002) && edge(9001, 9004));
+    assert!(!slice.truncated);
+
+    let with_art = graph::slice(
+        &conn,
+        &GraphRequest {
+            root: 9002,
+            depth: 2,
+            hide_art: false,
+            ..GraphRequest::default()
+        },
+    )
+    .unwrap();
+    let ghost = with_art.nodes.iter().find(|n| n.sno == 9100).unwrap();
+    assert_eq!(
+        (ghost.status, ghost.group.as_deref()),
+        ("encrypted", Some("Appearance"))
+    );
+
+    let only_quests = graph::slice(
+        &conn,
+        &GraphRequest {
+            root: 9002,
+            depth: 3,
+            groups: vec!["Quest".into()],
+            ..GraphRequest::default()
+        },
+    )
+    .unwrap();
+    assert!(
+        only_quests
+            .nodes
+            .iter()
+            .all(|n| n.sno == 9002 || n.group.as_deref() == Some("Quest"))
+    );
+
+    let incoming = graph::slice(
+        &conn,
+        &GraphRequest {
+            root: 9004,
+            depth: 1,
+            direction: Direction::In,
+            ..GraphRequest::default()
+        },
+    )
+    .unwrap();
+    let mut snos: Vec<_> = incoming.nodes.iter().map(|n| n.sno).collect();
+    snos.sort();
+    assert_eq!(snos, [9001, 9004, 9006]);
+
+    let capped = graph::slice(
+        &conn,
+        &GraphRequest {
+            root: 9001,
+            depth: 1,
+            max_nodes: 3,
+            hide_art: false,
+            ..GraphRequest::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(capped.nodes.len(), 3);
+    assert!(capped.truncated);
+}

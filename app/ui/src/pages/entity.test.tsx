@@ -1,0 +1,245 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { createMemoryHistory } from '@tanstack/react-router';
+import { App } from '../App';
+import { createAppRouter } from '../router';
+import * as api from '../api';
+import { HEADERS, readyBuild, rootNodes, tagNodes, useFakeLayout } from '../test/fixtures';
+
+vi.mock('../api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api')>();
+  return {
+    ...actual,
+    listBuilds: vi.fn(),
+    entityHeader: vi.fn(),
+    jsonChildren: vi.fn(),
+    entityOutgoing: vi.fn(),
+    entityIncomingGroups: vi.fn(),
+    entityIncoming: vi.fn(),
+    entityStrings: vi.fn(),
+    groupCounts: vi.fn(),
+    resolveEntity: vi.fn(),
+    entityPlacements: vi.fn(),
+  };
+});
+
+// sigma needs WebGL, which jsdom lacks; the graph itself is checked in the app.
+vi.mock('../graph/GraphView', () => ({
+  default: ({ rootSno }: { rootSno: number }) => <div>Graph of {rootSno}</div>,
+}));
+
+useFakeLayout();
+
+function renderAt(path: string) {
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
+  render(<App router={router} />);
+  return router;
+}
+
+beforeEach(() => {
+  vi.mocked(api.listBuilds).mockResolvedValue([readyBuild]);
+  vi.mocked(api.entityHeader).mockImplementation(async (_build, sno) => HEADERS[sno] ?? null);
+  vi.mocked(api.jsonChildren).mockImplementation(async (_build, _sno, pointer) => ({
+    pointer,
+    total: pointer.length === 0 ? rootNodes.length : tagNodes.length,
+    offset: 0,
+    nodes: pointer.length === 0 ? rootNodes : tagNodes,
+    hidden: pointer.length === 0 ? 4 : 0,
+  }));
+  vi.mocked(api.entityOutgoing).mockResolvedValue([
+    {
+      kind: 'sno',
+      target: { sno: 1003, group: 'Actor', name: 'Test_Lantern_Actor', display: null, status: 'ok' },
+      paths: ['snoActor'],
+      count: 1,
+      detail: null,
+      value: null,
+    },
+    {
+      kind: 'sno',
+      target: { sno: 1999, group: 'Quest', name: 'Test_Secret', display: null, status: 'encrypted' },
+      paths: ['arQuests[]'],
+      count: 1,
+      detail: null,
+      value: null,
+    },
+  ]);
+  vi.mocked(api.entityIncomingGroups).mockResolvedValue([{ kind: 'sno', group: 'Quest', files: 1, refs: 1 }]);
+  vi.mocked(api.entityIncoming).mockResolvedValue([
+    {
+      kind: 'sno',
+      source: { id: 5, sno: 1005, group: 'Quest', name: 'Test_Quest', display: 'Find the Lantern' },
+      paths: ['arRewards[].snoItem'],
+      count: 1,
+      detail: null,
+    },
+  ]);
+  vi.mocked(api.entityStrings).mockResolvedValue([]);
+  vi.mocked(api.groupCounts).mockResolvedValue([
+    { group: 'Item', files: 1200 },
+    { group: 'Actor', files: 34 },
+  ]);
+  vi.mocked(api.entityPlacements).mockResolvedValue({
+    setsTotal: 1,
+    setsOffset: 0,
+    sets: [
+      {
+        markerSet: { id: 7, sno: 1007, group: 'MarkerSet', name: 'Test_Zone (Public)', display: null },
+        worldCoords: true,
+        markers: [{ nid: 4, hash: 123, kind: 'MarkerActorData', pos: { x: 10.25, y: -3, z: 0.5 } }],
+        error: null,
+      },
+    ],
+    globalTotal: 1,
+    global: [
+      {
+        index: 0,
+        roles: ['actor'],
+        actor: { sno: 1003, group: 'Actor', name: 'Test_Lantern_Actor', display: null, status: 'ok' },
+        markerSet: null,
+        world: { sno: 1008, group: 'World', name: 'Test_World', display: 'Testland', status: 'ok' },
+        levelArea: null,
+        condition: { sno: 1999, group: 'Condition', name: 'Test_Secret', display: null, status: 'encrypted' },
+        pos: { x: 1, y: 2, z: 3 },
+        data: 'Portal',
+      },
+    ],
+    globalNote: null,
+    elapsedMs: 3,
+  });
+  vi.mocked(api.resolveEntity).mockImplementation(async (_build, key) =>
+    key === 'Test_Lantern_01' || key === 'Item/Test_Lantern_01' ? 1001 : null,
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  vi.clearAllMocks();
+});
+
+describe('entity page', () => {
+  test('shows the header, the string list and the field tree', async () => {
+    renderAt('/entity/test-build/1001');
+    expect(await screen.findByRole('heading', { name: 'Glow Lantern' })).toBeInTheDocument();
+    expect(screen.getByText('Item/Test_Lantern_01')).toBeInTheDocument();
+    expect(screen.getByText('ItemDefinition')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Item_Test_Lantern_01/ })).toBeInTheDocument();
+
+    const tree = await screen.findByRole('tree', { name: 'Fields' });
+    expect(within(tree).getByRole('button', { name: /Test_Lantern_Actor/ })).toBeInTheDocument();
+    expect(screen.getByText(/4 header fields/)).toBeInTheDocument();
+    expect(api.jsonChildren).toHaveBeenCalledWith('test-build', 1001, [], expect.objectContaining({ clean: true }));
+
+    // Keyboard: down to arTags, right to expand it.
+    fireEvent.keyDown(tree, { key: 'ArrowDown' });
+    fireEvent.keyDown(tree, { key: 'ArrowRight' });
+    expect(await within(tree).findByText('"glow"')).toBeInTheDocument();
+    expect(api.jsonChildren).toHaveBeenCalledWith('test-build', 1001, ['arTags'], expect.anything());
+  });
+
+  test('following a reference keeps the References tab, and Back returns', async () => {
+    const router = renderAt('/entity/test-build/1001?tab=refs');
+    expect(await screen.findByText('Encrypted in this build')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Test_Lantern_Actor/ }));
+    expect(await screen.findByRole('heading', { name: 'Test_Lantern_Actor' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/entity/test-build/1003');
+    expect(router.state.location.search).toEqual({ tab: 'refs' });
+    expect(screen.getByRole('tab', { name: 'References' })).toHaveAttribute('aria-selected', 'true');
+
+    router.history.back();
+    expect(await screen.findByRole('heading', { name: 'Glow Lantern' })).toBeInTheDocument();
+  });
+
+  test('single keys switch tabs and pin the file', async () => {
+    renderAt('/entity/test-build/1001');
+    await screen.findByRole('heading', { name: 'Glow Lantern' });
+    fireEvent.keyDown(window, { key: 'i' });
+    expect(await screen.findByText('Find the Lantern')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Referenced by' })).toHaveAttribute('aria-selected', 'true');
+
+    fireEvent.keyDown(window, { key: 'g' });
+    expect(await screen.findByText('Graph of 1001')).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'p' });
+    expect(await screen.findByRole('button', { name: 'Unpin (P)' })).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem('hc.pinned') ?? '[]')).toEqual([
+      expect.objectContaining({ build: 'test-build', sno: 1001, name: 'Test_Lantern_01' }),
+    ]);
+  });
+
+  test('an encrypted file explains itself and offers what references it', async () => {
+    vi.mocked(api.entityIncomingGroups).mockResolvedValue([]);
+    renderAt('/entity/test-build/1999');
+    expect(await screen.findByRole('heading', { name: 'Test_Secret' })).toBeInTheDocument();
+    expect(screen.getByText(/encrypted in this build \(key ABCDEF0123456789\)/)).toBeInTheDocument();
+    expect(screen.getAllByRole('tab')).toHaveLength(3);
+    expect(screen.getByRole('tab', { name: 'Referenced by' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Placements' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Graph' })).toBeInTheDocument();
+    expect(await screen.findByText('Nothing in this build references this file.')).toBeInTheDocument();
+    expect(api.jsonChildren).not.toHaveBeenCalled();
+  });
+
+  test('an unknown SNO says so', async () => {
+    renderAt('/entity/test-build/4242');
+    expect(await screen.findByText(/SNO 4242 isn't in this build/)).toBeInTheDocument();
+  });
+});
+
+describe('placements and string links', () => {
+  test('lists global markers and marker sets with positions', async () => {
+    renderAt('/entity/test-build/1003?tab=places');
+    expect(await screen.findByText('Global markers')).toBeInTheDocument();
+    expect(screen.getByText('Portal')).toBeInTheDocument();
+    expect(screen.getByText('1.0, 2.0, 3.0')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Testland/ })).toBeInTheDocument();
+    expect(screen.getByText('Encrypted in this build')).toBeInTheDocument();
+    expect(screen.getByText(/#4 at 10\.3, -3\.0, 0\.5/)).toBeInTheDocument();
+    expect(screen.getByText(/world coordinates · 1 marker/)).toBeInTheDocument();
+    expect(api.entityPlacements).toHaveBeenCalledWith('test-build', 1003, 0, 50);
+  });
+
+  test('an {ITEM:…} token in a string opens that file', async () => {
+    vi.mocked(api.entityStrings).mockResolvedValue([
+      {
+        list: { id: 2, sno: 1002, group: 'StringList', name: 'Item_Test_Lantern_01', display: null },
+        rows: [{ label: 'Hint', text: 'Bring the {ITEM:Test_Lantern_01} home', hash: 1 }],
+      },
+    ]);
+    const router = renderAt('/entity/test-build/1003?tab=strings');
+    fireEvent.click(await screen.findByRole('button', { name: 'Test_Lantern_01' }));
+    expect(await screen.findByRole('heading', { name: 'Glow Lantern' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/entity/test-build/1001');
+  });
+});
+
+describe('home dashboard', () => {
+  test('shows files per group and recently opened files', async () => {
+    const router = renderAt('/entity/test-build/1001');
+    await screen.findByRole('heading', { name: 'Glow Lantern' });
+    await router.navigate({ to: '/' });
+    expect(await screen.findByText('Files per group in Test build')).toBeInTheDocument();
+    expect(screen.getByText('1,200')).toBeInTheDocument();
+    expect(screen.getByText('Recent')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Glow Lantern/ }));
+    expect(await screen.findByRole('heading', { name: 'Glow Lantern' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/entity/test-build/1001');
+  });
+});
+
+describe('graph page', () => {
+  test('finds a file by name and shows its graph', async () => {
+    const router = renderAt('/graph');
+    const input = await screen.findByPlaceholderText('Internal name, Group/Name or SNO id');
+    fireEvent.change(input, { target: { value: 'Nope' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(await screen.findByText(/Nothing called “Nope”/)).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: 'Test_Lantern_01' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(await screen.findByText('Graph of 1001')).toBeInTheDocument();
+    expect(router.state.location.search).toEqual({ build: 'test-build', sno: 1001 });
+    expect(await screen.findByRole('heading', { name: 'Glow Lantern' })).toBeInTheDocument();
+  });
+});

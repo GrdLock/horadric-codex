@@ -1,13 +1,20 @@
 //! Horadric Codex core: indexing, queries, diffs and logic rendering shared by the app, CLI and MCP server.
 
+pub mod doc;
+pub mod entity;
 pub mod extract;
+pub mod graph;
 pub mod hash;
 pub mod index;
 pub mod layout;
 pub mod paths;
+pub mod placement;
 pub mod registry;
 pub mod schema;
 pub mod search;
 pub mod util;
+
+/// Re-exported so the app and CLI use the same SQLite bindings.
+pub use rusqlite;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

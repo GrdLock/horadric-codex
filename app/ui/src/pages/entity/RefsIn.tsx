@@ -1,0 +1,142 @@
+// "Referenced by": who points at this file, counted per kind and source group; each group loads its files
+// a page at a time (hubs have ~100,000 references).
+import { useState } from 'react';
+import { Body1, Button, Caption1, makeStyles, Spinner, tokens } from '@fluentui/react-components';
+import { ChevronDownRegular, ChevronRightRegular } from '@fluentui/react-icons';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { entityIncoming, entityIncomingGroups, type InGroup } from '../../api';
+import { formatCount } from '../../format';
+import { groupColor } from '../../groups';
+import { RefChip } from './RefChip';
+import { KIND_SECTION, Paths } from './RefsOut';
+
+const PAGE = 200;
+
+const useStyles = makeStyles({
+  wrap: { display: 'flex', flexDirection: 'column', gap: '4px', overflow: 'auto', flex: '1 1 auto', minHeight: 0 },
+  muted: { color: tokens.colorNeutralForeground3 },
+  section: { display: 'flex', flexDirection: 'column' },
+  head: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    padding: '6px 8px',
+    border: 'none',
+    background: 'none',
+    color: tokens.colorNeutralForeground1,
+    font: 'inherit',
+    textAlign: 'left',
+    cursor: 'pointer',
+    borderRadius: tokens.borderRadiusMedium,
+    ':hover': { backgroundColor: tokens.colorSubtleBackgroundHover },
+  },
+  dot: { width: '10px', height: '10px', borderRadius: '50%' },
+  group: { fontWeight: tokens.fontWeightSemibold },
+  rows: { display: 'flex', flexDirection: 'column', paddingLeft: '30px', paddingBottom: '8px' },
+  row: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '2px',
+    padding: '4px 8px',
+    borderRadius: tokens.borderRadiusMedium,
+    ':hover': { backgroundColor: tokens.colorSubtleBackgroundHover },
+  },
+  line: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 },
+});
+
+export function RefsIn({ buildId, sno, onOpen }: { buildId: string; sno: number; onOpen: (sno: number) => void }) {
+  const styles = useStyles();
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['incomingGroups', buildId, sno],
+    queryFn: () => entityIncomingGroups(buildId, sno),
+  });
+  if (isLoading) return <Spinner size="small" label="Counting references…" />;
+  if (error) return <Body1>{String(error)}</Body1>;
+  if (!data || data.length === 0) return <Body1 className={styles.muted}>Nothing in this build references this file.</Body1>;
+  const files = data.reduce((n, g) => n + g.files, 0);
+  // Small result sets open fully; big ones start collapsed.
+  const openAll = data.length <= 4 && files <= PAGE;
+  return (
+    <div className={styles.wrap}>
+      <Caption1 className={styles.muted}>
+        {formatCount(files)} files in {formatCount(data.length)} groups · {formatCount(data.reduce((n, g) => n + g.refs, 0))}{' '}
+        references
+      </Caption1>
+      {data.map((g) => (
+        <Section key={`${g.kind}:${g.group}`} buildId={buildId} sno={sno} group={g} initiallyOpen={openAll} onOpen={onOpen} />
+      ))}
+    </div>
+  );
+}
+
+function Section({
+  buildId,
+  sno,
+  group,
+  initiallyOpen,
+  onOpen,
+}: {
+  buildId: string;
+  sno: number;
+  group: InGroup;
+  initiallyOpen: boolean;
+  onOpen: (sno: number) => void;
+}) {
+  const styles = useStyles();
+  const [open, setOpen] = useState(initiallyOpen);
+  return (
+    <div className={styles.section}>
+      <button type="button" className={styles.head} aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? <ChevronDownRegular /> : <ChevronRightRegular />}
+        <span className={styles.dot} style={{ backgroundColor: groupColor(group.group) }} />
+        <span className={styles.group}>{group.group}</span>
+        <Caption1 className={styles.muted}>
+          {KIND_SECTION[group.kind]} · {formatCount(group.files)} {group.files === 1 ? 'file' : 'files'}
+          {group.refs !== group.files && ` · ${formatCount(group.refs)} references`}
+        </Caption1>
+      </button>
+      {open && <Rows buildId={buildId} sno={sno} group={group} onOpen={onOpen} />}
+    </div>
+  );
+}
+
+function Rows({ buildId, sno, group, onOpen }: { buildId: string; sno: number; group: InGroup; onOpen: (sno: number) => void }) {
+  const styles = useStyles();
+  const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
+    queryKey: ['incoming', buildId, sno, group.kind, group.group],
+    queryFn: ({ pageParam }) => entityIncoming(buildId, sno, group.kind, group.group, pageParam, PAGE),
+    initialPageParam: 0,
+    getNextPageParam: (last, all) => (last.length === PAGE ? all.length * PAGE : undefined),
+  });
+  if (isLoading) return <Spinner size="extra-small" />;
+  const rows = data?.pages.flat() ?? [];
+  return (
+    <div className={styles.rows}>
+      {rows.map((r) => (
+        <div key={r.source.id} className={styles.row}>
+          <div className={styles.line}>
+            <RefChip
+              kind="sno"
+              sno={r.source.sno}
+              group={r.source.group}
+              name={r.source.name}
+              display={r.source.display}
+              status="ok"
+              onOpen={onOpen}
+            />
+            {r.detail && <Caption1 className={styles.muted}>{r.detail}</Caption1>}
+            {r.count > 1 && <Caption1 className={styles.muted}>×{formatCount(r.count)}</Caption1>}
+          </div>
+          <Paths paths={r.paths} />
+        </div>
+      ))}
+      {hasNextPage && (
+        <div>
+          <Button size="small" appearance="subtle" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
+            {isFetchingNextPage ? 'Loading…' : `Show more (${formatCount(rows.length)} of ${formatCount(group.files)})`}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}

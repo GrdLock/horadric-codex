@@ -1,0 +1,786 @@
+//! Lazy access to one export file for the entity page: the children of any node, a page at a time, and
+//! raw lines. Only the file's text is kept in memory; each request parses just the levels it needs, so a
+//! 79 MB file opens without building a tree.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use anyhow::{Context, bail};
+use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
+
+use crate::entity::RefKind;
+use crate::extract::is_handle_key;
+use crate::util::mtime_nanos;
+
+/// Longest string value sent to the UI in a tree node (the raw view shows everything).
+const MAX_TEXT_CHARS: usize = 1000;
+/// Longest raw line sent to the UI.
+const MAX_LINE_CHARS: usize = 2000;
+/// Cached node ranges per document before the cache is reset.
+const MAX_RANGES: usize = 20_000;
+
+/// One export file's text, plus caches that make repeated requests cheap.
+pub struct Doc {
+    text: String,
+    line_starts: OnceLock<Vec<usize>>,
+    /// Byte ranges of nodes already located, keyed by pointer.
+    ranges: Mutex<HashMap<String, (usize, usize)>>,
+}
+
+/// One level of a container: its entries with their raw (unparsed) values.
+enum Level<'a> {
+    Object(Vec<(String, &'a RawValue)>),
+    Array(Vec<&'a RawValue>),
+    Scalar,
+}
+
+impl<'de> Deserialize<'de> for Level<'de> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = Level<'de>;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a JSON value")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut m: A) -> Result<Level<'de>, A::Error> {
+                let mut out = Vec::with_capacity(m.size_hint().unwrap_or(8));
+                while let Some(entry) = m.next_entry::<String, &'de RawValue>()? {
+                    out.push(entry);
+                }
+                Ok(Level::Object(out))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut s: A) -> Result<Level<'de>, A::Error> {
+                let mut out = Vec::with_capacity(s.size_hint().unwrap_or(8));
+                while let Some(v) = s.next_element::<&'de RawValue>()? {
+                    out.push(v);
+                }
+                Ok(Level::Array(out))
+            }
+            fn visit_bool<E>(self, _: bool) -> Result<Level<'de>, E> {
+                Ok(Level::Scalar)
+            }
+            fn visit_i64<E>(self, _: i64) -> Result<Level<'de>, E> {
+                Ok(Level::Scalar)
+            }
+            fn visit_u64<E>(self, _: u64) -> Result<Level<'de>, E> {
+                Ok(Level::Scalar)
+            }
+            fn visit_f64<E>(self, _: f64) -> Result<Level<'de>, E> {
+                Ok(Level::Scalar)
+            }
+            fn visit_str<E>(self, _: &str) -> Result<Level<'de>, E> {
+                Ok(Level::Scalar)
+            }
+            fn visit_unit<E>(self) -> Result<Level<'de>, E> {
+                Ok(Level::Scalar)
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
+fn level(raw: &str) -> anyhow::Result<Level<'_>> {
+    Ok(serde_json::from_str(raw)?)
+}
+
+fn first_byte(raw: &str) -> u8 {
+    raw.as_bytes().first().copied().unwrap_or(b'n')
+}
+
+fn cut_chars(s: &str, max: usize) -> (&str, bool) {
+    match s.char_indices().nth(max) {
+        Some((i, _)) => (&s[..i], true),
+        None => (s, false),
+    }
+}
+
+fn pointer_key(pointer: &[String]) -> String {
+    pointer.join("\u{1}")
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NodeKind {
+    Object,
+    Array,
+    String,
+    Number,
+    Bool,
+    Null,
+}
+
+/// A reference found in the file. `doc` fills in what the JSON says; `entity::resolve_links` adds what
+/// the index knows (display name, whether the target exists, the GameBalance row, the texture frame).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Link {
+    pub kind: RefKind,
+    /// Target SNO (SNO references, the marker set of a marker handle).
+    pub sno: Option<i64>,
+    pub group: Option<String>,
+    pub name: Option<String>,
+    pub display: Option<String>,
+    /// ok / encrypted / replaced / notExported / missing.
+    pub status: Option<&'static str>,
+    /// GBID, handle value or marker nID.
+    pub value: Option<i64>,
+    pub gb_type: Option<i64>,
+    /// Extra text: a GameBalance row name, "frame 3", a label's text.
+    pub detail: Option<String>,
+}
+
+impl Link {
+    fn new(kind: RefKind) -> Link {
+        Link {
+            kind,
+            sno: None,
+            group: None,
+            name: None,
+            display: None,
+            status: None,
+            value: None,
+            gb_type: None,
+            detail: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Node {
+    /// Field name, or the index inside an array.
+    pub key: String,
+    pub kind: NodeKind,
+    /// Scalars: the value as written (strings unquoted and cut to 1,000 characters).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
+    /// Containers: number of children shown (in clean mode `__*` fields are not counted).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub count: Option<usize>,
+    /// Objects: the `__type__` value.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub type_name: Option<String>,
+    /// Objects: a short label such as a row name, `UID 12` or `#4`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<Link>,
+    /// Filled when children were requested eagerly (`depth > 1`). May hold only the first page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub children: Option<Vec<Node>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Children {
+    pub pointer: Vec<String>,
+    /// Number of children shown in this mode.
+    pub total: usize,
+    pub offset: usize,
+    pub nodes: Vec<Node>,
+    /// `__*` fields hidden in clean mode.
+    pub hidden: usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ChildOptions {
+    pub offset: usize,
+    pub limit: usize,
+    /// Hide `__*` fields (the reference and header internals).
+    pub clean: bool,
+    /// 1 = just these children; more = also their children, down to this many levels.
+    pub depth: u32,
+    /// Maximum number of nodes returned when `depth > 1`.
+    pub budget: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Lines {
+    pub total: usize,
+    pub start: usize,
+    pub lines: Vec<String>,
+}
+
+impl Doc {
+    pub fn from_bytes(bytes: Vec<u8>) -> anyhow::Result<Doc> {
+        let mut text = String::from_utf8(bytes).context("the file is not valid UTF-8")?;
+        if text.starts_with('\u{feff}') {
+            text.drain(..'\u{feff}'.len_utf8());
+        }
+        Ok(Doc {
+            text,
+            line_starts: OnceLock::new(),
+            ranges: Mutex::new(HashMap::new()),
+        })
+    }
+
+    pub fn len(&self) -> usize {
+        self.text.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+
+    fn root_range(&self) -> (usize, usize) {
+        let start = self.text.len() - self.text.trim_start().len();
+        let end = self.text.trim_end().len();
+        (start, end.max(start))
+    }
+
+    fn offset_of(&self, raw: &RawValue) -> (usize, usize) {
+        let start = raw.get().as_ptr() as usize - self.text.as_ptr() as usize;
+        (start, start + raw.get().len())
+    }
+
+    /// Byte range of the node at `pointer` (field names and array indexes from the root).
+    fn locate(&self, pointer: &[String]) -> anyhow::Result<(usize, usize)> {
+        let (mut depth, mut range) = {
+            let ranges = self.ranges.lock().unwrap_or_else(|e| e.into_inner());
+            let mut depth = pointer.len();
+            loop {
+                if depth == 0 {
+                    break (0, self.root_range());
+                }
+                if let Some(r) = ranges.get(&pointer_key(&pointer[..depth])) {
+                    break (depth, *r);
+                }
+                depth -= 1;
+            }
+        };
+        let mut found = Vec::new();
+        while depth < pointer.len() {
+            let seg = &pointer[depth];
+            let raw = &self.text[range.0..range.1];
+            let child = match level(raw)? {
+                Level::Object(entries) => entries.into_iter().find(|(k, _)| k == seg).map(|e| e.1),
+                Level::Array(items) => seg
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| items.get(i).copied()),
+                Level::Scalar => None,
+            };
+            let Some(child) = child else {
+                bail!("the file has no field at {}", pointer[..=depth].join("."));
+            };
+            range = self.offset_of(child);
+            depth += 1;
+            found.push((pointer_key(&pointer[..depth]), range));
+        }
+        if !found.is_empty() {
+            let mut ranges = self.ranges.lock().unwrap_or_else(|e| e.into_inner());
+            if ranges.len() > MAX_RANGES {
+                ranges.clear();
+            }
+            ranges.extend(found);
+        }
+        Ok(range)
+    }
+
+    /// The children of the node at `pointer`, a page at a time.
+    pub fn children(&self, pointer: &[String], opts: &ChildOptions) -> anyhow::Result<Children> {
+        let (start, end) = self.locate(pointer)?;
+        let mut budget = opts.budget.max(opts.limit);
+        let (total, hidden, nodes) = list(
+            &self.text[start..end],
+            opts.offset,
+            opts.limit,
+            opts.clean,
+            opts.depth.max(1),
+            &mut budget,
+        )?;
+        Ok(Children {
+            pointer: pointer.to_vec(),
+            total,
+            offset: opts.offset,
+            nodes,
+            hidden,
+        })
+    }
+
+    /// The node at `pointer` itself (used for the root summary and for links to a sub-node).
+    pub fn node(&self, pointer: &[String], clean: bool) -> anyhow::Result<Node> {
+        let (start, end) = self.locate(pointer)?;
+        node_of(
+            pointer.last().cloned().unwrap_or_default(),
+            &self.text[start..end],
+            clean,
+        )
+    }
+
+    fn line_starts(&self) -> &[usize] {
+        self.line_starts.get_or_init(|| {
+            let mut starts = vec![0];
+            starts.extend(
+                self.text
+                    .bytes()
+                    .enumerate()
+                    .filter(|(_, b)| *b == b'\n')
+                    .map(|(i, _)| i + 1),
+            );
+            if starts.len() > 1 && starts.last() == Some(&self.text.len()) {
+                starts.pop();
+            }
+            starts
+        })
+    }
+
+    /// Raw lines `start..start+count` (long lines are cut).
+    pub fn lines(&self, start: usize, count: usize) -> Lines {
+        let starts = self.line_starts();
+        let total = if self.text.is_empty() {
+            0
+        } else {
+            starts.len()
+        };
+        let end = (start + count).min(total);
+        let lines = (start.min(end)..end)
+            .map(|i| {
+                let a = starts[i];
+                let b = starts.get(i + 1).copied().unwrap_or(self.text.len());
+                let line = self.text[a..b].trim_end_matches(['\r', '\n']);
+                let (shown, cut) = cut_chars(line, MAX_LINE_CHARS);
+                if cut {
+                    format!("{shown} …")
+                } else {
+                    shown.to_owned()
+                }
+            })
+            .collect();
+        Lines {
+            total,
+            start,
+            lines,
+        }
+    }
+}
+
+/// Lists the children of a container. Returns (total shown, hidden, the requested page).
+fn list(
+    raw: &str,
+    offset: usize,
+    limit: usize,
+    clean: bool,
+    depth: u32,
+    budget: &mut usize,
+) -> anyhow::Result<(usize, usize, Vec<Node>)> {
+    let mut nodes = Vec::new();
+    let mut add = |key: String, child: &RawValue, nodes: &mut Vec<Node>| -> anyhow::Result<()> {
+        let mut node = node_of(key, child.get(), clean)?;
+        *budget = budget.saturating_sub(1);
+        if depth > 1 && *budget > 0 && node.count.unwrap_or(0) > 0 {
+            let (_, _, kids) = list(child.get(), 0, limit, clean, depth - 1, budget)?;
+            node.children = Some(kids);
+        }
+        nodes.push(node);
+        Ok(())
+    };
+    match first_byte(raw) {
+        b'{' => {
+            let Level::Object(entries) = level(raw)? else {
+                return Ok((0, 0, nodes));
+            };
+            let all = entries.len();
+            let visible: Vec<_> = entries
+                .into_iter()
+                .filter(|(k, _)| !(clean && k.starts_with("__")))
+                .collect();
+            let (total, hidden) = (visible.len(), all - visible.len());
+            for (k, v) in visible.into_iter().skip(offset).take(limit) {
+                add(k, v, &mut nodes)?;
+            }
+            Ok((total, hidden, nodes))
+        }
+        b'[' => {
+            let Level::Array(items) = level(raw)? else {
+                return Ok((0, 0, nodes));
+            };
+            let total = items.len();
+            for (i, v) in items.into_iter().enumerate().skip(offset).take(limit) {
+                add(i.to_string(), v, &mut nodes)?;
+            }
+            Ok((total, 0, nodes))
+        }
+        _ => Ok((0, 0, nodes)),
+    }
+}
+
+fn get<'a>(entries: &'a [(String, &'a RawValue)], key: &str) -> Option<&'a str> {
+    entries.iter().find(|(k, _)| k == key).map(|(_, v)| v.get())
+}
+
+fn get_str(entries: &[(String, &RawValue)], key: &str) -> Option<String> {
+    get(entries, key)
+        .and_then(|raw| serde_json::from_str::<String>(raw).ok())
+        .filter(|s| !s.is_empty())
+}
+
+fn get_i64(entries: &[(String, &RawValue)], key: &str) -> Option<i64> {
+    let raw = get(entries, key)?;
+    raw.parse::<i64>()
+        .ok()
+        .or_else(|| raw.parse::<u64>().ok().map(|u| u as i64))
+}
+
+fn node_of(key: String, raw: &str, clean: bool) -> anyhow::Result<Node> {
+    let mut node = Node {
+        key,
+        kind: NodeKind::Null,
+        text: None,
+        cut: false,
+        count: None,
+        type_name: None,
+        summary: None,
+        link: None,
+        children: None,
+    };
+    match first_byte(raw) {
+        b'{' => {
+            node.kind = NodeKind::Object;
+            if let Level::Object(entries) = level(raw)? {
+                node.count = Some(
+                    entries
+                        .iter()
+                        .filter(|(k, _)| !(clean && k.starts_with("__")))
+                        .count(),
+                );
+                node.type_name = get_str(&entries, "__type__");
+                node.link = link_of(node.type_name.as_deref(), &entries);
+                node.summary = summary_of(&entries);
+            }
+        }
+        b'[' => {
+            node.kind = NodeKind::Array;
+            if let Level::Array(items) = level(raw)? {
+                node.count = Some(items.len());
+            }
+        }
+        b'"' => {
+            node.kind = NodeKind::String;
+            let s: String = serde_json::from_str(raw)?;
+            let (shown, cut) = cut_chars(&s, MAX_TEXT_CHARS);
+            node.cut = cut;
+            node.text = Some(shown.to_owned());
+        }
+        b't' | b'f' => {
+            node.kind = NodeKind::Bool;
+            node.text = Some(raw.to_owned());
+        }
+        b'n' => node.kind = NodeKind::Null,
+        _ => {
+            node.kind = NodeKind::Number;
+            node.text = Some(raw.to_owned());
+            if is_handle_key(&node.key) {
+                let value = raw
+                    .parse::<i64>()
+                    .ok()
+                    .or_else(|| raw.parse::<u64>().ok().map(|u| u as i64));
+                if let Some(v) = value.filter(|v| *v != 0) {
+                    let mut link = Link::new(RefKind::Handle);
+                    link.value = Some(v);
+                    node.link = Some(link);
+                }
+            }
+        }
+    }
+    Ok(node)
+}
+
+fn link_of(type_name: Option<&str>, entries: &[(String, &RawValue)]) -> Option<Link> {
+    match type_name? {
+        "DT_SNO" | "DT_SNO_NAME" => {
+            let sno = get_i64(entries, "__raw__").filter(|v| *v > 0)?;
+            let mut link = Link::new(RefKind::Sno);
+            link.sno = Some(sno);
+            link.group = get_str(entries, "groupName");
+            link.name = get_str(entries, "name").or_else(|| get_str(entries, "__targetFileName__"));
+            if get(entries, "__encrypted__").is_some() {
+                link.status = Some("encrypted");
+            } else if get(entries, "__replaced__").is_some() {
+                link.status = Some("replaced");
+            }
+            Some(link)
+        }
+        "DT_GBID" => {
+            let gbid = get_i64(entries, "__raw__")?;
+            if gbid == 0 || gbid == -1 || gbid == 0xFFFF_FFFF {
+                return None;
+            }
+            let mut link = Link::new(RefKind::Gbid);
+            link.value = Some(gbid);
+            link.gb_type = get_i64(entries, "group");
+            link.name = get_str(entries, "name");
+            Some(link)
+        }
+        "MarkerHandle" => {
+            let set = get(entries, "snoMarkerSet")?;
+            let Ok(Level::Object(inner)) = level(set) else {
+                return None;
+            };
+            let sno = get_i64(&inner, "__raw__").filter(|v| *v > 0)?;
+            let mut link = Link::new(RefKind::Marker);
+            link.sno = Some(sno);
+            link.name = get_str(&inner, "name");
+            link.value = get_i64(entries, "nID");
+            Some(link)
+        }
+        _ => None,
+    }
+}
+
+const SUMMARY_MAX: usize = 80;
+
+/// A short label for an object row: its name, label or id.
+fn summary_of(entries: &[(String, &RawValue)]) -> Option<String> {
+    let cut = |s: String| cut_chars(&s, SUMMARY_MAX).0.to_owned();
+    if let Some(s) = get_str(entries, "szName") {
+        return Some(cut(s));
+    }
+    if let Some(raw) = get(entries, "tHeader")
+        && let Ok(Level::Object(header)) = level(raw)
+        && let Some(s) = get_str(&header, "szName")
+    {
+        return Some(cut(s));
+    }
+    if let Some(label) = get_str(entries, "szLabel") {
+        return Some(cut(match get_str(entries, "szText") {
+            Some(text) => format!("{label}: {text}"),
+            None => label,
+        }));
+    }
+    for (key, prefix) in [
+        ("dwUID", "UID "),
+        ("uID", "UID "),
+        ("nID", "#"),
+        ("dwID", "ID "),
+    ] {
+        // -1 (and the u32 form of it) mean "none", e.g. an empty marker handle.
+        if let Some(v) = get_i64(entries, key)
+            && v != -1
+            && v != 0xFFFF_FFFF
+        {
+            return Some(format!("{prefix}{v}"));
+        }
+    }
+    for key in ["snoname", "snoName", "snoActor"] {
+        if let Some(raw) = get(entries, key)
+            && let Ok(Level::Object(inner)) = level(raw)
+            && let Some(name) = get_str(&inner, "name")
+        {
+            return Some(cut(name));
+        }
+    }
+    None
+}
+
+/// Recently opened files, newest first, up to a total size.
+pub struct DocCache {
+    entries: Mutex<Vec<CacheEntry>>,
+    max_bytes: usize,
+}
+
+struct CacheEntry {
+    path: PathBuf,
+    size: u64,
+    mtime: i64,
+    doc: Arc<Doc>,
+}
+
+impl DocCache {
+    pub fn new(max_bytes: usize) -> DocCache {
+        DocCache {
+            entries: Mutex::new(Vec::new()),
+            max_bytes,
+        }
+    }
+
+    /// Opens a file read-only (or returns the cached copy if it hasn't changed on disk).
+    pub fn open(&self, path: &Path) -> anyhow::Result<Arc<Doc>> {
+        let meta = fs::metadata(path).with_context(|| format!("reading {}", path.display()))?;
+        let (size, mtime) = (meta.len(), mtime_nanos(&meta));
+        {
+            let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(pos) = entries.iter().position(|e| e.path == path) {
+                let entry = entries.remove(pos);
+                if entry.size == size && entry.mtime == mtime {
+                    let doc = entry.doc.clone();
+                    entries.insert(0, entry);
+                    return Ok(doc);
+                }
+            }
+        }
+        let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        let doc = Arc::new(
+            Doc::from_bytes(bytes).with_context(|| format!("reading {}", path.display()))?,
+        );
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        entries.retain(|e| e.path != path);
+        entries.insert(
+            0,
+            CacheEntry {
+                path: path.to_path_buf(),
+                size,
+                mtime,
+                doc: doc.clone(),
+            },
+        );
+        let mut total = 0;
+        let mut keep = 0;
+        for e in entries.iter() {
+            total += e.doc.len();
+            if keep > 0 && total > self.max_bytes {
+                break;
+            }
+            keep += 1;
+        }
+        entries.truncate(keep);
+        Ok(doc)
+    }
+}
+
+// __synthetic__: every JSON value in these tests is invented; none comes from game files.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = r#"{
+ "__snoID__": 5,
+ "__type__": "TestDefinition",
+ "szName": "Sample",
+ "hIcon": 77,
+ "hZero": 0,
+ "big": 18446744073709551615,
+ "arRows": [
+  { "__type__": "Row", "tHeader": { "__type__": "GBIDHeader", "szName": "First" }, "nValue": 1 },
+  { "__type__": "Row", "dwUID": 12, "snoTarget": { "__raw__": 42, "__group__": 9, "__type__": "DT_SNO", "groupName": "Quest", "name": "Q" } },
+  { "snoGone": { "__raw__": 43, "__group__": 9, "__type__": "DT_SNO", "__encrypted__": "aa" } },
+  { "gbidThing": { "__raw__": 99, "__type__": "DT_GBID", "group": 7, "name": "Row_A" } },
+  { "tMarker": { "__type__": "MarkerHandle", "snoMarkerSet": { "__raw__": 50, "__group__": 33, "__type__": "DT_SNO", "name": "M" }, "nID": 3 } }
+ ],
+ "szLong": "é"
+}"#;
+
+    fn doc() -> Doc {
+        Doc::from_bytes(SAMPLE.as_bytes().to_vec()).unwrap()
+    }
+
+    fn opts(clean: bool) -> ChildOptions {
+        ChildOptions {
+            offset: 0,
+            limit: 100,
+            clean,
+            depth: 1,
+            budget: 1000,
+        }
+    }
+
+    fn ptr(parts: &[&str]) -> Vec<String> {
+        parts.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn root_children_clean_and_raw() {
+        let d = doc();
+        let clean = d.children(&[], &opts(true)).unwrap();
+        let keys: Vec<_> = clean.nodes.iter().map(|n| n.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            ["szName", "hIcon", "hZero", "big", "arRows", "szLong"]
+        );
+        assert_eq!(clean.hidden, 2);
+        let raw = d.children(&[], &opts(false)).unwrap();
+        assert_eq!(raw.total, 8);
+        // Big integers keep their exact text.
+        assert_eq!(clean.nodes[3].text.as_deref(), Some("18446744073709551615"));
+        // h* fields become handle links; zero handles don't.
+        assert_eq!(
+            clean.nodes[1].link.as_ref().map(|l| l.kind),
+            Some(RefKind::Handle)
+        );
+        assert!(clean.nodes[2].link.is_none());
+        assert_eq!(clean.nodes[4].count, Some(5));
+    }
+
+    #[test]
+    fn links_and_summaries() {
+        let d = doc();
+        let rows = d.children(&ptr(&["arRows"]), &opts(true)).unwrap();
+        assert_eq!(rows.nodes[0].summary.as_deref(), Some("First"));
+        assert_eq!(rows.nodes[1].summary.as_deref(), Some("UID 12"));
+        let target = d.children(&ptr(&["arRows", "1"]), &opts(true)).unwrap();
+        let link = target.nodes[1].link.as_ref().unwrap();
+        assert_eq!(
+            (link.kind, link.sno, link.name.as_deref()),
+            (RefKind::Sno, Some(42), Some("Q"))
+        );
+        let gone = d.children(&ptr(&["arRows", "2"]), &opts(true)).unwrap();
+        assert_eq!(
+            gone.nodes[0].link.as_ref().unwrap().status,
+            Some("encrypted")
+        );
+        let gbid = d.children(&ptr(&["arRows", "3"]), &opts(true)).unwrap();
+        let link = gbid.nodes[0].link.as_ref().unwrap();
+        assert_eq!(
+            (link.kind, link.value, link.gb_type),
+            (RefKind::Gbid, Some(99), Some(7))
+        );
+        let marker = d.children(&ptr(&["arRows", "4"]), &opts(true)).unwrap();
+        let link = marker.nodes[0].link.as_ref().unwrap();
+        assert_eq!(
+            (link.kind, link.sno, link.value),
+            (RefKind::Marker, Some(50), Some(3))
+        );
+    }
+
+    #[test]
+    fn paging_depth_and_errors() {
+        let d = doc();
+        let page = d
+            .children(
+                &ptr(&["arRows"]),
+                &ChildOptions {
+                    offset: 3,
+                    limit: 1,
+                    ..opts(true)
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            (page.total, page.nodes.len(), page.nodes[0].key.as_str()),
+            (5, 1, "3")
+        );
+        let deep = d
+            .children(
+                &[],
+                &ChildOptions {
+                    depth: 8,
+                    ..opts(true)
+                },
+            )
+            .unwrap();
+        let rows = deep.nodes[4].children.as_ref().unwrap();
+        assert_eq!(rows.len(), 5);
+        assert!(rows[1].children.as_ref().unwrap()[1].children.is_some());
+        assert!(d.children(&ptr(&["nope"]), &opts(true)).is_err());
+        assert!(d.children(&ptr(&["arRows", "9"]), &opts(true)).is_err());
+    }
+
+    #[test]
+    fn lines() {
+        let d = doc();
+        let all = d.lines(0, 1000);
+        assert_eq!(all.total, SAMPLE.lines().count());
+        assert_eq!(all.lines[0], "{");
+        let tail = d.lines(all.total - 1, 10);
+        assert_eq!(tail.lines, ["}"]);
+        assert!(d.lines(all.total + 5, 10).lines.is_empty());
+    }
+}

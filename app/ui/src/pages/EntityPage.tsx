@@ -1,23 +1,337 @@
-import { Badge, Body1, makeStyles } from '@fluentui/react-components';
-import { useParams } from '@tanstack/react-router';
-import { PageHeader } from './PageHeader';
+// One file: header, then tabs for its fields, what it references, what references it, its strings, the raw
+// text and a reference graph. The tab is part of the URL so back/forward and links keep it.
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Body1,
+  Button,
+  Caption1,
+  makeStyles,
+  MessageBar,
+  MessageBarBody,
+  MessageBarTitle,
+  Spinner,
+  Switch,
+  Tab,
+  TabList,
+  Title2,
+  tokens,
+  Tooltip,
+} from '@fluentui/react-components';
+import {
+  ArrowCollapseAllRegular,
+  ArrowExpandAllRegular,
+  CopyRegular,
+  FlowchartRegular,
+  PinFilled,
+  PinRegular,
+} from '@fluentui/react-icons';
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { entityHeader, type EntityHeader } from '../api';
+import { formatBytes, formatCount } from '../format';
+import { groupColor, STATUS_TEXT } from '../groups';
+import { addRecent, togglePin, useIsPinned } from '../recent';
+import { EXPAND_ALL_MAX_BYTES, JsonTree, type JsonTreeHandle } from './entity/JsonTree';
+import { PlacementsView } from './entity/PlacementsView';
+import { RawView } from './entity/RawView';
+import { RefChip } from './entity/RefChip';
+import { RefsIn } from './entity/RefsIn';
+import { RefsOut } from './entity/RefsOut';
+import { StringsView } from './entity/StringsView';
+
+// sigma needs WebGL; load it only when the graph tab opens (and never in jsdom tests).
+const GraphView = lazy(() => import('../graph/GraphView'));
+
+export const ENTITY_TABS = ['fields', 'refs', 'in', 'strings', 'places', 'raw', 'graph'] as const;
+export type EntityTab = (typeof ENTITY_TABS)[number];
+
+const TAB_LABEL: Record<EntityTab, string> = {
+  fields: 'Fields',
+  refs: 'References',
+  in: 'Referenced by',
+  strings: 'Strings',
+  places: 'Placements',
+  raw: 'Raw',
+  graph: 'Graph',
+};
+
+/** Single-key shortcuts for the tabs (shown in the shortcuts dialog). */
+export const TAB_KEYS: Record<string, EntityTab> = {
+  f: 'fields',
+  o: 'refs',
+  i: 'in',
+  s: 'strings',
+  l: 'places',
+  r: 'raw',
+  g: 'graph',
+};
+
+/** Tabs that work for files whose contents aren't in the export (encrypted, not exported, missing). */
+const WITHOUT_FILE = new Set<EntityTab>(['in', 'places', 'graph']);
 
 const useStyles = makeStyles({
-  body: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '12px' },
+  page: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, gap: '12px' },
+  header: { display: 'flex', flexDirection: 'column', gap: '4px' },
+  titleRow: { display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 },
+  title: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  dot: { width: '12px', height: '12px', borderRadius: '50%', flexShrink: 0 },
+  facts: { display: 'flex', flexWrap: 'wrap', gap: '4px 16px', color: tokens.colorNeutralForeground2 },
+  mono: { fontFamily: tokens.fontFamilyMonospace },
+  actions: { display: 'flex', gap: '4px', marginLeft: 'auto', flexShrink: 0 },
+  chips: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' },
+  muted: { color: tokens.colorNeutralForeground3 },
+  body: { display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, gap: '8px' },
+  toolbar: { display: 'flex', alignItems: 'center', gap: '8px' },
 });
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
+}
+
+function titleOf(h: EntityHeader): string {
+  return h.file?.display ?? h.file?.name ?? h.toc?.name ?? `SNO ${h.sno}`;
+}
+
+/** Explains files whose contents can't be shown. */
+function StatusNotice({ header }: { header: EntityHeader }) {
+  if (header.status === 'ok') return null;
+  const group = header.toc?.group ?? 'its group';
+  let title = STATUS_TEXT[header.status] ?? header.status;
+  let text: string;
+  switch (header.status) {
+    case 'encrypted':
+      title = 'Encrypted';
+      text = `This file is encrypted in this build${header.toc?.keyId ? ` (key ${header.toc.keyId})` : ''}, so its contents can't be read. What references it is listed below.`;
+      break;
+    case 'notExported':
+      text = `d4data doesn't export the ${group} group, so this file's contents aren't in the JSON folder.`;
+      break;
+    case 'replaced':
+      text = 'The export marks this SNO as replaced; there is no file for it.';
+      break;
+    default:
+      text = 'No file with this SNO is in this build. Other files still reference it.';
+  }
+  return (
+    <MessageBar intent="warning">
+      <MessageBarBody>
+        <MessageBarTitle>{title}</MessageBarTitle>
+        {text}
+      </MessageBarBody>
+    </MessageBar>
+  );
+}
 
 export function EntityPage() {
   const styles = useStyles();
-  const { build, sno } = useParams({ strict: false }) as { build?: string; sno?: string };
+  const navigate = useNavigate();
+  const params = useParams({ strict: false }) as { build?: string; sno?: string };
+  const search = useSearch({ strict: false }) as { tab?: EntityTab };
+  const buildId = params.build ?? '';
+  const sno = Number(params.sno);
+  const [clean, setClean] = useState(true);
+  const treeRef = useRef<JsonTreeHandle | null>(null);
+  const onTreeReady = useCallback((h: JsonTreeHandle) => {
+    treeRef.current = h;
+  }, []);
+
+  const { data: header, isLoading, error } = useQuery({
+    queryKey: ['header', buildId, sno],
+    queryFn: () => entityHeader(buildId, sno),
+    enabled: Boolean(buildId) && Number.isFinite(sno),
+  });
+  const pinned = useIsPinned(buildId, sno);
+  const hasFile = Boolean(header?.file);
+  const tab: EntityTab = search.tab && ENTITY_TABS.includes(search.tab) ? search.tab : hasFile || !header ? 'fields' : 'in';
+
+  const setTab = useCallback(
+    (next: EntityTab) =>
+      void navigate({
+        to: '/entity/$build/$sno',
+        params: { build: buildId, sno: String(sno) },
+        search: next === 'fields' ? {} : { tab: next },
+        replace: true,
+      }),
+    [navigate, buildId, sno],
+  );
+
+  /** Following a reference keeps the reference tabs open, so you can hop from file to file. */
+  const open = useCallback(
+    (target: number) =>
+      void navigate({
+        to: '/entity/$build/$sno',
+        params: { build: buildId, sno: String(target) },
+        search: tab === 'refs' || tab === 'in' ? { tab } : {},
+      }),
+    [navigate, buildId, tab],
+  );
+
+  const ref = header
+    ? {
+        build: buildId,
+        sno,
+        group: header.file?.group ?? header.toc?.group ?? null,
+        name: header.file?.name ?? header.toc?.name ?? null,
+        display: header.file?.display ?? null,
+      }
+    : null;
+
+  useEffect(() => {
+    if (ref) addRecent(ref);
+    // Only when the header for a new file arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [header]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || isTypingTarget(event.target)) return;
+      const key = event.key.toLowerCase();
+      const next = TAB_KEYS[key];
+      if (next && (hasFile || WITHOUT_FILE.has(next))) {
+        event.preventDefault();
+        setTab(next);
+      } else if (key === 'p' && ref) {
+        event.preventDefault();
+        togglePin(ref);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [setTab, ref, hasFile]);
+
+  if (!Number.isFinite(sno)) return <Body1>That isn't an SNO id.</Body1>;
+  if (isLoading) return <Spinner size="small" label="Opening…" />;
+  if (error)
+    return (
+      <MessageBar intent="error">
+        <MessageBarBody>{String(error)}</MessageBarBody>
+      </MessageBar>
+    );
+  if (!header)
+    return (
+      <Body1>
+        SNO {sno} isn't in this build: no file has it, the table of contents doesn't list it and nothing references it.
+      </Body1>
+    );
+
+  const file = header.file;
+  const group = file?.group ?? header.toc?.group ?? null;
+  const name = file?.name ?? header.toc?.name ?? null;
+  const copy = (text: string) => void navigator.clipboard?.writeText(text);
+  const tabs = ENTITY_TABS.filter((t) => hasFile || WITHOUT_FILE.has(t));
+
+  let body;
+  if (tab === 'fields' && file) {
+    body = (
+      <>
+        <div className={styles.toolbar}>
+          <Switch label="Hide technical fields" checked={clean} onChange={(_, d) => setClean(d.checked)} />
+          <Tooltip
+            content={file.size > EXPAND_ALL_MAX_BYTES ? 'Too big to expand everything at once' : 'Expand all'}
+            relationship="label"
+          >
+            <Button
+              size="small"
+              appearance="subtle"
+              icon={<ArrowExpandAllRegular />}
+              disabled={file.size > EXPAND_ALL_MAX_BYTES}
+              onClick={() => treeRef.current?.expandAll()}
+            />
+          </Tooltip>
+          <Tooltip content="Collapse all" relationship="label">
+            <Button size="small" appearance="subtle" icon={<ArrowCollapseAllRegular />} onClick={() => treeRef.current?.collapseAll()} />
+          </Tooltip>
+        </div>
+        <JsonTree buildId={buildId} sno={sno} clean={clean} onOpen={open} onReady={onTreeReady} />
+      </>
+    );
+  } else if (tab === 'refs' && file) body = <RefsOut buildId={buildId} sno={sno} onOpen={open} />;
+  else if (tab === 'in') body = <RefsIn buildId={buildId} sno={sno} onOpen={open} />;
+  else if (tab === 'strings' && file) body = <StringsView buildId={buildId} sno={sno} selfId={file.id} onOpen={open} />;
+  else if (tab === 'places') body = <PlacementsView buildId={buildId} sno={sno} onOpen={open} />;
+  else if (tab === 'raw' && file) body = <RawView buildId={buildId} sno={sno} />;
+  else if (tab === 'graph')
+    body = (
+      <Suspense fallback={<Spinner size="small" label="Loading the graph…" />}>
+        <GraphView buildId={buildId} rootSno={sno} rootName={name ?? undefined} onOpen={open} />
+      </Suspense>
+    );
+
   return (
-    <>
-      <PageHeader title={`SNO ${sno ?? ''}`} description={`Build ${build ?? ''}`} />
-      <div className={styles.body}>
-        <Badge appearance="tint" color="informative">
-          Coming in milestone M2
-        </Badge>
-        <Body1>The entity view (clean JSON, references both ways, strings and placements) arrives next.</Body1>
+    <div className={styles.page}>
+      <div className={styles.header}>
+        <div className={styles.titleRow}>
+          <span className={styles.dot} style={{ backgroundColor: groupColor(group) }} />
+          <Title2 as="h1" className={styles.title}>
+            {titleOf(header)}
+          </Title2>
+          <div className={styles.actions}>
+            <Tooltip content={pinned ? 'Unpin (P)' : 'Pin (P)'} relationship="label">
+              <Button appearance="subtle" icon={pinned ? <PinFilled /> : <PinRegular />} onClick={() => ref && togglePin(ref)} />
+            </Tooltip>
+            {name && (
+              <Tooltip content="Copy name" relationship="label">
+                <Button appearance="subtle" icon={<CopyRegular />} onClick={() => copy(group ? `${group}/${name}` : name)} />
+              </Tooltip>
+            )}
+            <Tooltip content="Open in Graph" relationship="label">
+              <Button
+                appearance="subtle"
+                icon={<FlowchartRegular />}
+                onClick={() => void navigate({ to: '/graph', search: { build: buildId, sno } })}
+              />
+            </Tooltip>
+          </div>
+        </div>
+        <div className={styles.facts}>
+          <Caption1>
+            <span className={styles.mono}>
+              {group ?? '?'}/{name ?? '?'}
+            </span>
+          </Caption1>
+          <Caption1>SNO {sno}</Caption1>
+          {file?.typeName && <Caption1 className={styles.mono}>{file.typeName}</Caption1>}
+          {file && <Caption1>{formatBytes(file.size)}</Caption1>}
+          {file && (
+            <Caption1>
+              references {formatCount(file.outDeg)} · referenced by {formatCount(file.inDeg)}
+            </Caption1>
+          )}
+          {file?.parseError && <Caption1>could not be parsed</Caption1>}
+        </div>
+        {(header.stringLists.length > 0 || header.entity) && (
+          <div className={styles.chips}>
+            {header.entity && (
+              <>
+                <Caption1 className={styles.muted}>Text for</Caption1>
+                <RefChip
+                  kind="sno"
+                  sno={header.entity.sno}
+                  group={header.entity.group}
+                  name={header.entity.name}
+                  display={header.entity.display}
+                  status="ok"
+                  onOpen={open}
+                />
+              </>
+            )}
+            {header.stringLists.length > 0 && <Caption1 className={styles.muted}>Strings in</Caption1>}
+            {header.stringLists.map((l) => (
+              <RefChip key={l.id} kind="sno" sno={l.sno} group={l.group} name={l.name} display={null} status="ok" onOpen={open} />
+            ))}
+          </div>
+        )}
       </div>
-    </>
+      <StatusNotice header={header} />
+      <TabList size="small" selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as EntityTab)} aria-label="Views">
+        {tabs.map((t) => (
+          <Tab key={t} value={t}>
+            {TAB_LABEL[t]}
+          </Tab>
+        ))}
+      </TabList>
+      <div className={styles.body}>{body}</div>
+    </div>
   );
 }

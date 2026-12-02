@@ -33,7 +33,7 @@ export function PlaceholderPage({ entry }: { entry: NavEntry }) {
             Coming in milestone {entry.milestone}
           </Badge>
         ) : null}
-        <Body1 className={styles.text}>This section needs an indexed build, which arrives in milestone M1.</Body1>
+        <Body1 className={styles.text}>Not built yet. Search, file pages and the reference graph work today.</Body1>
       </div>
     </>
   );

@@ -12,7 +12,7 @@ rust-version = "1.94"
 [workspace.dependencies]
 codex-core = { path = "crates/codex-core" }
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = { version = "1.0.154", features = ["preserve_order"] }
+serde_json = { version = "1.0.154", features = ["preserve_order", "raw_value"] }
 clap = { version = "4.6.10", features = ["derive"] }
 tauri = { version = "2.13.0", features = [] }
 tauri-build = { version = "2.8.0", features = [] }

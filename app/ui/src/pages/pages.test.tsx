@@ -1,34 +1,16 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { App } from '../App';
 import { createAppRouter } from '../router';
-import type { BuildRow, SearchResults } from '../api';
+import type { SearchResults } from '../api';
 import * as api from '../api';
+import { HEADERS, readyBuild, rootNodes, useFakeLayout } from '../test/fixtures';
 
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
-  return { ...actual, listBuilds: vi.fn(), search: vi.fn() };
+  return { ...actual, listBuilds: vi.fn(), search: vi.fn(), entityHeader: vi.fn(), jsonChildren: vi.fn(), groupCounts: vi.fn() };
 });
-
-// Invented example data (no game content).
-const readyBuild: BuildRow = {
-  id: 'test-build',
-  label: 'Test build',
-  folder: 'X:\\exports',
-  root: 'X:\\exports\\json',
-  version: '9.9.9.1',
-  state: 'ready',
-  files: 1234,
-  bytes: 5_000_000,
-  indexBytes: 2_000_000,
-  indexedAt: Math.floor(Date.now() / 1000) - 120,
-  indexMs: 61_000,
-  partial: false,
-  encrypted: 3,
-  running: false,
-  progress: null,
-};
 
 const results: SearchResults = {
   query: 'lantern',
@@ -50,19 +32,7 @@ const results: SearchResults = {
   ],
 };
 
-// jsdom has no layout; give elements a size so the virtualized result list renders rows.
-const sizeProps = ['clientHeight', 'clientWidth'] as const;
-beforeAll(() => {
-  for (const prop of sizeProps) {
-    Object.defineProperty(HTMLElement.prototype, prop, {
-      configurable: true,
-      get: () => (prop === 'clientHeight' ? 600 : 800),
-    });
-  }
-});
-afterAll(() => {
-  for (const prop of sizeProps) delete (HTMLElement.prototype as unknown as Record<string, unknown>)[prop];
-});
+useFakeLayout();
 
 function renderAt(path: string) {
   const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
@@ -73,6 +43,9 @@ function renderAt(path: string) {
 beforeEach(() => {
   vi.mocked(api.listBuilds).mockResolvedValue([readyBuild]);
   vi.mocked(api.search).mockResolvedValue(results);
+  vi.mocked(api.entityHeader).mockImplementation(async (_build, sno) => HEADERS[sno] ?? null);
+  vi.mocked(api.jsonChildren).mockResolvedValue({ pointer: [], total: rootNodes.length, offset: 0, nodes: rootNodes, hidden: 0 });
+  vi.mocked(api.groupCounts).mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -99,7 +72,7 @@ describe('search page', () => {
     const list = screen.getByRole('listbox', { name: 'Search results' });
     expect(within(list).getAllByRole('option')).toHaveLength(1);
     fireEvent.keyDown(list, { key: 'Enter' });
-    await screen.findByText('Coming in milestone M2');
+    expect(await screen.findByRole('heading', { name: 'Glow Lantern' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/entity/test-build/1001');
   });
 

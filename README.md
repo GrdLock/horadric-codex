@@ -31,8 +31,8 @@ Cross-file detective work that's impractical in a file browser:
 |---|---|---|
 | M0 | Repo, app shell (Fluent UI, Mica, light/dark), CLI stub, CI, data guard | ✅ done |
 | M1 | Indexer (per-build SQLite + full-text search), search | ✅ done |
-| M2 | Entity view, references, basic graph | next |
-| M3 | Two-build compare | |
+| M2 | Entity view, references, basic graph | ✅ done |
+| M3 | Two-build compare | next |
 | M4 | Plain-English conditions and quests | |
 | M5 | Compare+ and detective tools | |
 | M6 | Textures and world map | |
@@ -61,14 +61,13 @@ Command-line tool (`hcodex`, JSON on stdout):
 
 ```powershell
 cargo build --release -p codex-cli
-target
-elease\hcodex.exe index D:\exports\json --label "3.3.0 live"   # first run reads every file; later runs only changed ones
-target
-elease\hcodex.exe search "humming lantern" --build "3.3.0 live"
-target
-elease\hcodex.exe validate --build "3.3.0 live"                 # compare references with d4data's own list
-target
-elease\hcodex.exe hash Alpha_Row                                 # the ×33 hash used for GBIDs and labels
+target\release\hcodex.exe index D:\exports\json --label "3.3.0 live"   # first run reads every file; later runs only changed ones
+target\release\hcodex.exe search "humming lantern" --build "3.3.0 live"
+target\release\hcodex.exe validate --build "3.3.0 live"                 # compare references with d4data's own list
+target\release\hcodex.exe get QST_Example --build "3.3.0 live"          # header, strings and references of one file
+target\release\hcodex.exe refs Actor/Example --in --build "3.3.0 live"    # who references it, per group
+target\release\hcodex.exe graph QST_Example --depth 2 --build "3.3.0 live"
+target\release\hcodex.exe hash Alpha_Row                                 # the ×33 hash used for GBIDs and labels
 ```
 
 Indexing a full export (about 880,000 files, 20 GB) takes around 10 minutes the first time. Most of that is

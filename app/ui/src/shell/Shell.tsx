@@ -146,8 +146,27 @@ export function Shell() {
         setShortcutsOpen(true);
       }
     };
+    // Mouse side buttons: back (3) and forward (4). Cancelling the press stops WebView2's own navigation.
+    const onMouseDown = (event: MouseEvent) => {
+      if (event.button === 3 || event.button === 4) event.preventDefault();
+    };
+    const onMouseUp = (event: MouseEvent) => {
+      if (event.button === 3) {
+        event.preventDefault();
+        router.history.back();
+      } else if (event.button === 4) {
+        event.preventDefault();
+        router.history.forward();
+      }
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
   }, [navigate, router]);
 
   const submitSearch = () => {
