@@ -587,6 +587,21 @@ pub struct DocCache {
     max_bytes: usize,
 }
 
+/// Files at least this big are announced in the activity log when read.
+const LOG_FROM: u64 = 1024 * 1024;
+
+/// `Group/Name.ext.json` for log lines (the folders above stay out of the log).
+fn short_name(path: &Path) -> String {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy())
+        .unwrap_or_default();
+    match path.parent().and_then(Path::file_name) {
+        Some(group) => format!("{}/{name}", group.to_string_lossy()),
+        None => name.into_owned(),
+    }
+}
+
 struct CacheEntry {
     path: PathBuf,
     size: u64,
@@ -617,10 +632,23 @@ impl DocCache {
                 }
             }
         }
+        let started = std::time::Instant::now();
+        let loud = size >= LOG_FROM;
+        if loud {
+            log::info!(target: "doc", "reading {} ({})", short_name(path), crate::util::bytes(size));
+        }
         let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
         let doc = Arc::new(
             Doc::from_bytes(bytes).with_context(|| format!("reading {}", path.display()))?,
         );
+        if loud {
+            log::info!(
+                target: "doc",
+                "{} ready in {}",
+                short_name(path),
+                crate::util::elapsed(started.elapsed())
+            );
+        }
         let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         entries.retain(|e| e.path != path);
         entries.insert(

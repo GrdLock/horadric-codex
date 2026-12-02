@@ -35,6 +35,7 @@ tex-cache/
 *.webp
 *.tga
 !/assets/**/*.png
+!/assets/**/*.webp
 !/app/src-tauri/icons/*.png
 # Reports and investigation exports.
 reports/

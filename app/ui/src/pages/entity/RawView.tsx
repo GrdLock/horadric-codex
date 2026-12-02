@@ -3,6 +3,7 @@ import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } 
 import { Body1, Button, Caption1, Input, makeStyles, Spinner, tokens } from '@fluentui/react-components';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { jsonLines } from '../../api';
+import { useBusyTask } from '../../busy/Busy';
 import { formatCount } from '../../format';
 
 const PAGE = 500;
@@ -65,6 +66,11 @@ function Highlight({ line, styles }: { line: string; styles: ReturnType<typeof u
   }
   if (last < rest.length) parts.push(rest.slice(last));
   return <>{parts}</>;
+}
+
+function ReadingFile() {
+  useBusyTask({ title: 'Reading the file' });
+  return <Spinner size="small" label="Reading the file…" />;
 }
 
 export function RawView({ buildId, sno }: { buildId: string; sno: number }) {
@@ -130,7 +136,7 @@ export function RawView({ buildId, sno }: { buildId: string; sno: number }) {
   };
 
   if (error) return <Body1>{error}</Body1>;
-  if (total === null) return <Spinner size="small" label="Reading the file…" />;
+  if (total === null) return <ReadingFile />;
   return (
     <div className={styles.wrap}>
       <div className={styles.toolbar}>

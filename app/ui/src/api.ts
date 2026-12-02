@@ -631,6 +631,29 @@ export async function cancelCompareFields(a: string, b: string): Promise<void> {
 }
 
 /** Subscribes to field-diff progress for every pair of builds. Returns an unsubscribe function. */
+export interface ActivityLine {
+  seq: number;
+  /** Milliseconds since the Unix epoch. */
+  at: number;
+  level: 'info' | 'warn' | 'error';
+  /** What wrote it: index, compare, doc, graph, places or app. */
+  source: string;
+  message: string;
+}
+
+/** The activity lines the app still keeps (those after `after`, or all of them). */
+export async function activityLog(after?: number): Promise<ActivityLine[]> {
+  if (!inTauri()) return [];
+  return invoke<ActivityLine[]>('activity_log', { after: after ?? null });
+}
+
+/** New activity lines, delivered in small batches. */
+export async function onActivity(handler: (lines: ActivityLine[]) => void): Promise<() => void> {
+  if (!inTauri()) return () => undefined;
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<ActivityLine[]>('activity', (e) => handler(e.payload));
+}
+
 export async function onCompareEvent(handler: (event: CompareEvent) => void): Promise<() => void> {
   if (!inTauri()) return () => undefined;
   const { listen } = await import('@tauri-apps/api/event');

@@ -5,6 +5,7 @@ import { Button, Caption1, makeStyles, mergeClasses, Spinner, tokens } from '@fl
 import { ChevronDownRegular, ChevronRightRegular } from '@fluentui/react-icons';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { jsonChildren, type JsonNode } from '../../api';
+import { useBusyTask } from '../../busy/Busy';
 import { formatCount } from '../../format';
 import { RefChip } from './RefChip';
 
@@ -98,11 +99,14 @@ export function JsonTree({
   clean,
   onOpen,
   onReady,
+  name,
 }: {
   buildId: string;
   sno: number;
   clean: boolean;
   onOpen: (sno: number) => void;
+  /** The file's name, for the busy overlay while a big file is read. */
+  name?: string;
   /** Receives the expand/collapse controls once the tree exists. */
   onReady?: (handle: JsonTreeHandle) => void;
 }) {
@@ -168,6 +172,10 @@ export function JsonTree({
   }, [load]);
   const collapseAll = useCallback(() => setExpanded(new Set()), []);
   useEffect(() => onReady?.({ expandAll, collapseAll }), [onReady, expandAll, collapseAll]);
+
+  // Reading the top level of a big file (or expanding all of it) can take a moment.
+  const rootLoading = Boolean(store.current.get(keyOf([]))?.loading);
+  useBusyTask(rootLoading ? { title: name ? `Reading ${name}` : 'Reading the file' } : null);
 
   const rows = useMemo(() => {
     void version;

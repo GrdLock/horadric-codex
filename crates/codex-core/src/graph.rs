@@ -452,6 +452,15 @@ pub fn slice(conn: &Connection, req: &GraphRequest) -> Result<GraphSlice> {
         }
     }
 
+    log::info!(
+        target: "graph",
+        "walked {} levels: {} nodes, {} edges in {}{}",
+        max_depth,
+        crate::util::count(nodes.len() as u64),
+        crate::util::count(edges.len() as u64),
+        crate::util::elapsed(started.elapsed()),
+        if truncated { " (cut at the node limit)" } else { "" }
+    );
     Ok(GraphSlice {
         root: req.root,
         nodes,

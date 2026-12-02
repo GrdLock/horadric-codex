@@ -24,6 +24,11 @@ export async function getAppInfo(): Promise<AppInfo | null> {
 /** Makes the window frame and Mica follow the chosen theme (`system` follows Windows). */
 export async function setWindowTheme(mode: 'system' | 'light' | 'dark'): Promise<void> {
   if (!inTauri()) return;
-  const { getCurrentWindow } = await import('@tauri-apps/api/window');
-  await getCurrentWindow().setTheme(mode === 'system' ? null : mode);
+  await invoke('set_window_theme', { mode });
+}
+
+/** Shows the window, which starts hidden so the splash is the first thing on screen. */
+export async function showWindow(): Promise<void> {
+  if (!inTauri()) return;
+  await invoke('show_window');
 }

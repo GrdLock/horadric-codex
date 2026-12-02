@@ -47,6 +47,7 @@ import {
 import { formatCount } from '../format';
 import { GHOST_COLOR, groupColor, STATUS_TEXT } from '../groups';
 import { useThemeMode } from '../theme';
+import { useBusyTask } from '../busy/Busy';
 
 const useStyles = makeStyles({
   wrap: { display: 'flex', flexDirection: 'column', gap: '8px', flex: '1 1 auto', minHeight: 0 },
@@ -284,6 +285,7 @@ export function GraphView({
     placeholderData: keepPreviousData,
   });
   const { data: allGroups } = useQuery({ queryKey: ['groups', buildId], queryFn: () => groupCounts(buildId) });
+  useBusyTask(isFetching ? { title: 'Walking references', detail: `${depth} level${depth === 1 ? '' : 's'} deep` } : null);
 
   useEffect(() => {
     if (!notice) return;

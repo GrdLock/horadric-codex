@@ -16,7 +16,10 @@ use codex_core::placement::{self, PlacementCache};
 use codex_core::rusqlite::Connection;
 use codex_core::{index, layout, paths, registry, schema, search};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::window::{Effect, EffectsBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewWindow};
+
+mod activity;
 
 type CmdResult<T> = Result<T, String>;
 
@@ -878,9 +881,95 @@ fn cancel_compare_fields(jobs: State<CompareJobs>, a: String, b: String) -> CmdR
     Ok(())
 }
 
+/// Recent activity log lines (those after `after`, or all that are kept).
+#[tauri::command]
+fn activity_log(after: Option<u64>) -> Vec<activity::Line> {
+    activity::recent(after)
+}
+
+/// The window starts hidden so the page's splash is the first thing on screen; the page shows it once the
+/// splash has painted. If the page never gets that far, show the window anyway.
+const SHOW_WINDOW_FALLBACK: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// Re-applies Mica with an explicit light or dark tint matching the window's theme.
+///
+/// Mica takes its tint when the backdrop is set. Tauri sets it at window creation without a tint, so a
+/// window that starts hidden (or changes theme later) can end up with dark controls on a light backdrop.
+fn refresh_mica(window: &WebviewWindow) {
+    let dark = window.theme().map(|t| t == Theme::Dark).unwrap_or(false);
+    let effect = if dark {
+        Effect::MicaDark
+    } else {
+        Effect::MicaLight
+    };
+    if let Err(e) = window.set_effects(EffectsBuilder::new().effect(effect).build()) {
+        log::warn!("can't apply the Mica backdrop: {e}");
+    }
+}
+
+/// Shows the main window (called by the page once the splash is on screen).
+#[tauri::command]
+fn show_window(window: WebviewWindow) -> CmdResult<()> {
+    window.show().map_err(err)?;
+    refresh_mica(&window);
+    Ok(())
+}
+
+/// Sets the window's light/dark theme (`system` follows Windows) and the matching Mica tint.
+#[tauri::command]
+fn set_window_theme(window: WebviewWindow, mode: String) -> CmdResult<()> {
+    let theme = match mode.as_str() {
+        "light" => Some(Theme::Light),
+        "dark" => Some(Theme::Dark),
+        _ => None,
+    };
+    window.set_theme(theme).map_err(err)?;
+    refresh_mica(&window);
+    Ok(())
+}
+
+fn startup_lines() {
+    log::info!(
+        "Horadric Codex {} (core {}) starting",
+        env!("CARGO_PKG_VERSION"),
+        codex_core::VERSION
+    );
+    let Ok(dir) = builds_dir() else {
+        log::warn!("no app data folder: LOCALAPPDATA is not set");
+        return;
+    };
+    let builds = registry::list(&dir);
+    if builds.is_empty() {
+        log::info!("no builds indexed yet");
+    } else {
+        let labels: Vec<_> = builds.iter().map(|b| b.label.as_str()).collect();
+        log::info!(
+            "{} builds in the app data folder: {}",
+            builds.len(),
+            labels.join(", ")
+        );
+    }
+}
+
 /// Starts the app. Called from `main`.
 pub fn run() {
+    activity::init();
     tauri::Builder::default()
+        .setup(|app| {
+            activity::attach(app.handle().clone());
+            startup_lines();
+            if let Some(window) = app.get_webview_window("main") {
+                std::thread::spawn(move || {
+                    std::thread::sleep(SHOW_WINDOW_FALLBACK);
+                    if !window.is_visible().unwrap_or(true) {
+                        log::warn!("the page didn't show the window in time; showing it now");
+                        let _ = window.show();
+                        refresh_mica(&window);
+                    }
+                });
+            }
+            Ok(())
+        })
         .plugin(tauri_plugin_dialog::init())
         .manage(Jobs::default())
         .manage(CompareJobs::default())
@@ -917,7 +1006,10 @@ pub fn run() {
             compare_change_for,
             compare_jobs,
             start_compare_fields,
-            cancel_compare_fields
+            cancel_compare_fields,
+            activity_log,
+            show_window,
+            set_window_theme
         ])
         .run(tauri::generate_context!())
         .expect("Horadric Codex failed to start");

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo/logo.svg" width="128" height="128" alt="Horadric Codex logo">
+  <img src="assets/logo/logo.webp" width="240" alt="Horadric Codex logo">
 </p>
 
 <h1 align="center">Horadric Codex</h1>

@@ -243,7 +243,14 @@ export function EntityPage() {
             <Button size="small" appearance="subtle" icon={<ArrowCollapseAllRegular />} onClick={() => treeRef.current?.collapseAll()} />
           </Tooltip>
         </div>
-        <JsonTree buildId={buildId} sno={sno} clean={clean} onOpen={open} onReady={onTreeReady} />
+        <JsonTree
+          buildId={buildId}
+          sno={sno}
+          clean={clean}
+          onOpen={open}
+          onReady={onTreeReady}
+          name={header.file ? `${header.file.group}/${header.file.name}` : undefined}
+        />
       </>
     );
   } else if (tab === 'refs' && file) body = <RefsOut buildId={buildId} sno={sno} onOpen={open} />;

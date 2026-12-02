@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Button,
   Caption1,
@@ -22,7 +22,11 @@ import { ALL_NAV, MAIN_NAV, SETTINGS_NAV } from '../nav';
 import { useThemeMode } from '../theme';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { isSearchable, useBuilds } from '../builds';
-import logoUrl from '../../../../assets/logo/logo.svg';
+import { BusyHost, useBusyTask, type BusyTask } from '../busy/Busy';
+import { cancelIndex, type IndexProgress } from '../api';
+import { formatBytes, formatCount } from '../format';
+import { STEP_TEXT } from '../pages/home/BuildCard';
+import markUrl from '../../../src-tauri/icons/64x64.png';
 
 const useStyles = makeStyles({
   root: {
@@ -53,6 +57,7 @@ const useStyles = makeStyles({
   brandLogo: {
     width: '28px',
     height: '28px',
+    borderRadius: '6px',
   },
   main: {
     flex: '1 1 auto',
@@ -80,9 +85,20 @@ const useStyles = makeStyles({
   spacer: {
     flex: '1 1 auto',
   },
+  // Holds the content layer and, over it, the busy overlay.
+  contentWrap: {
+    flex: '1 1 auto',
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    minHeight: 0,
+    borderTopLeftRadius: tokens.borderRadiusXLarge,
+    overflow: 'hidden',
+  },
   // The content "layer" sits on Mica like Windows 11 apps: a translucent card with a rounded top-left corner.
   content: {
     flex: '1 1 auto',
+    minHeight: 0,
     overflow: 'auto',
     padding: '28px 36px',
     borderTopLeftRadius: tokens.borderRadiusXLarge,
@@ -105,6 +121,42 @@ const useStyles = makeStyles({
   },
 });
 
+function indexDetail(p: IndexProgress): string {
+  switch (p.phase) {
+    case 'scanning':
+      return 'Scanning the export folders…';
+    case 'parsing':
+      return `${formatCount(p.filesDone)} of ${formatCount(p.filesTotal)} files · ${formatBytes(p.bytesDone)} of ${formatBytes(p.bytesTotal)}`;
+    case 'finalizing':
+      return `Finishing: ${STEP_TEXT[p.step ?? ''] ?? p.step ?? ''}…`;
+    default:
+      return '';
+  }
+}
+
+/**
+ * While the only build is still on its first index, nothing but Settings can be used: cover the content
+ * with the busy overlay (it can be cancelled, or put in the background to watch the build card instead).
+ */
+function FirstIndexGate({ pathname }: { pathname: string }) {
+  const { builds, progress } = useBuilds();
+  const [hiddenFor, setHiddenFor] = useState<string | null>(null);
+  const job = builds.some(isSearchable) ? null : (builds.find((b) => progress[b.id] ?? (b.running ? b.progress : null)) ?? null);
+  const p = job ? (progress[job.id] ?? job.progress) : null;
+  let task: BusyTask | null = null;
+  if (job && p && hiddenFor !== job.id && !pathname.startsWith('/settings')) {
+    task = {
+      title: `Indexing ${job.label}`,
+      detail: indexDetail(p),
+      progress: p.phase === 'parsing' && p.bytesTotal > 0 ? p.bytesDone / p.bytesTotal : null,
+      onCancel: () => void cancelIndex(job.id),
+      onHide: () => setHiddenFor(job.id),
+    };
+  }
+  useBusyTask(task);
+  return null;
+}
+
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
@@ -119,6 +171,8 @@ export function Shell() {
   const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const onBusyShown = useCallback((shown: boolean) => setBusy(shown), []);
   const { builds, selected, select } = useBuilds();
   const searchable = builds.filter(isSearchable);
 
@@ -185,7 +239,7 @@ export function Shell() {
       >
         <NavDrawerHeader>
           <div className={styles.brand}>
-            <img src={logoUrl} alt="" className={styles.brandLogo} />
+            <img src={markUrl} alt="" className={styles.brandLogo} />
             <Subtitle2>Horadric Codex</Subtitle2>
           </div>
         </NavDrawerHeader>
@@ -239,11 +293,15 @@ export function Shell() {
             <Button appearance="subtle" icon={<KeyboardRegular />} onClick={() => setShortcutsOpen(true)} />
           </Tooltip>
         </header>
-        <main className={mergeClasses(styles.content, dark ? styles.layerDark : styles.layerLight)}>
-          <Outlet />
-        </main>
+        <div className={styles.contentWrap}>
+          <main className={mergeClasses(styles.content, dark ? styles.layerDark : styles.layerLight)} inert={busy}>
+            <Outlet />
+          </main>
+          <BusyHost onShownChange={onBusyShown} />
+        </div>
       </div>
 
+      <FirstIndexGate pathname={pathname} />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </div>
   );

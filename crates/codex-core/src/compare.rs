@@ -35,6 +35,8 @@ pub const MAX_ROWS: usize = 1000;
 const BYTE_BUDGET: u64 = 768 * 1024 * 1024;
 const COMMIT_EVERY: Duration = Duration::from_millis(1500);
 const PROGRESS_EVERY: Duration = Duration::from_millis(150);
+/// How often the field diff writes a progress line to the activity log.
+const LINE_EVERY: Duration = Duration::from_millis(2000);
 
 /// Audio and effect groups, judged like art (diffed, but left out of the "real changes" list).
 const AUDIO_GROUPS: &[&str] = &["EffectGroup", "Sound", "SoundTable", "wWiseSoundBank"];
@@ -239,6 +241,7 @@ pub fn ensure(builds_dir: &Path, compare_dir: &Path, a: &str, b: &str) -> Result
     }
 
     let started = Instant::now();
+    log::info!(target: "compare", "pairing the files of '{}' and '{}'", ia.label, ib.label);
     let (files_a, files_b) = std::thread::scope(|scope| {
         let la = scope.spawn(|| load_side(&registry::db_path(builds_dir, &ia.id)));
         let lb = scope.spawn(|| load_side(&registry::db_path(builds_dir, &ib.id)));
@@ -250,7 +253,24 @@ pub fn ensure(builds_dir: &Path, compare_dir: &Path, a: &str, b: &str) -> Result
         )
     });
     let (side_a, side_b) = (files_a?, files_b?);
+    log::info!(
+        target: "compare",
+        "read both file lists: {} and {} files",
+        util::count(side_a.files.len() as u64),
+        util::count(side_b.files.len() as u64)
+    );
     let pairing = pair(&side_a.files, &side_b.files);
+    let by_status = |s: i64| pairing.changes.iter().filter(|c| c.status == s).count() as u64;
+    log::info!(
+        target: "compare",
+        "paired by path and SNO: {} identical, {} modified, {} added, {} removed, {} renamed",
+        util::count(pairing.identical.values().sum::<i64>().max(0) as u64),
+        util::count(by_status(status::MODIFIED)),
+        util::count(by_status(status::ADDED)),
+        util::count(by_status(status::REMOVED)),
+        util::count(by_status(status::RENAMED))
+    );
+    log::info!(target: "compare", "writing the compare database");
 
     let conn = open_write(&path)?;
     conn.execute_batch("BEGIN IMMEDIATE")?;
@@ -283,6 +303,7 @@ pub fn ensure(builds_dir: &Path, compare_dir: &Path, a: &str, b: &str) -> Result
             return Err(e);
         }
     }
+    log::info!(target: "compare", "file pass done in {}", util::elapsed(started.elapsed()));
     Ok(path)
 }
 
@@ -678,6 +699,14 @@ pub fn run_fields(
         elapsed_ms: 0,
     };
     report(&progress);
+    if progress.files_total > 0 {
+        log::info!(
+            target: "compare",
+            "field diff: {} modified files to compare ({})",
+            util::count(progress.files_total),
+            util::bytes(progress.bytes_total)
+        );
+    }
 
     let threads = req
         .threads
@@ -719,6 +748,7 @@ pub fn run_fields(
 
         let mut last_commit = Instant::now();
         let mut last_report = Instant::now();
+        let mut last_line = Instant::now();
         conn.execute_batch("BEGIN")?;
         for (i, result) in rx {
             let p = &todo[i];
@@ -737,6 +767,16 @@ pub fn run_fields(
                 report(&progress);
                 last_report = Instant::now();
             }
+            if last_line.elapsed() >= LINE_EVERY {
+                log::info!(
+                    target: "compare",
+                    "field diff: {} / {} files · {}",
+                    util::count(progress.files_done),
+                    util::count(progress.files_total),
+                    p.relpath_b
+                );
+                last_line = Instant::now();
+            }
         }
         conn.execute_batch("COMMIT")?;
         Ok(())
@@ -751,6 +791,17 @@ pub fn run_fields(
         FieldPhase::Done
     };
     progress.elapsed_ms = started.elapsed().as_millis() as u64;
+    if progress.files_total > 0 {
+        log::info!(
+            target: "compare",
+            "field diff {} after {}: {} / {} files, {} errors",
+            if progress.phase == FieldPhase::Done { "done" } else { "stopped" },
+            util::elapsed(started.elapsed()),
+            util::count(progress.files_done),
+            util::count(progress.files_total),
+            util::count(progress.errors)
+        );
+    }
     schema::set_meta(&conn, "fields_at", &util::now_unix().to_string())?;
     report(&progress);
     Ok(progress)

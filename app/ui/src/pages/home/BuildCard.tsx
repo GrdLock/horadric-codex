@@ -53,7 +53,7 @@ const useStyles = makeStyles({
   error: { color: tokens.colorPaletteRedForeground1 },
 });
 
-const STEP_TEXT: Record<string, string> = {
+export const STEP_TEXT: Record<string, string> = {
   cleanup: 'Removing old entries',
   indexes: 'Building lookup indexes',
   toc: 'Reading the table of contents',

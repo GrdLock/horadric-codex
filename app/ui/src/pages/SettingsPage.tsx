@@ -3,6 +3,7 @@ import { Body1, Caption1, Field, makeStyles, Radio, RadioGroup, Subtitle2, token
 import { PageHeader } from './PageHeader';
 import { useThemeMode, type ThemeMode } from '../theme';
 import { getAppInfo, inTauri, type AppInfo } from '../tauri';
+import logoUrl from '../../../../assets/logo/logo.webp';
 
 const useStyles = makeStyles({
   section: {
@@ -29,6 +30,16 @@ const useStyles = makeStyles({
   },
   muted: {
     color: tokens.colorNeutralForeground2,
+  },
+  about: {
+    display: 'flex',
+    gap: '24px',
+    alignItems: 'flex-start',
+  },
+  logo: {
+    width: '120px',
+    flexShrink: 0,
+    borderRadius: tokens.borderRadiusLarge,
   },
 });
 
@@ -66,22 +77,25 @@ export function SettingsPage() {
 
       <section className={styles.section}>
         <Subtitle2 as="h2">About</Subtitle2>
-        <table className={styles.table}>
-          <tbody>
-            <tr>
-              <td className={styles.label}>App version</td>
-              <td className={styles.value}>{info?.appVersion ?? (inTauri() ? '…' : 'browser preview')}</td>
-            </tr>
-            <tr>
-              <td className={styles.label}>Core version</td>
-              <td className={styles.value}>{info?.coreVersion ?? '—'}</td>
-            </tr>
-            <tr>
-              <td className={styles.label}>App data folder</td>
-              <td className={styles.value}>{info?.appDataDir ?? '%LOCALAPPDATA%\\HoradricCodex'}</td>
-            </tr>
-          </tbody>
-        </table>
+        <div className={styles.about}>
+          <img src={logoUrl} alt="Horadric Codex logo" className={styles.logo} />
+          <table className={styles.table}>
+            <tbody>
+              <tr>
+                <td className={styles.label}>App version</td>
+                <td className={styles.value}>{info?.appVersion ?? (inTauri() ? '…' : 'browser preview')}</td>
+              </tr>
+              <tr>
+                <td className={styles.label}>Core version</td>
+                <td className={styles.value}>{info?.coreVersion ?? '—'}</td>
+              </tr>
+              <tr>
+                <td className={styles.label}>App data folder</td>
+                <td className={styles.value}>{info?.appDataDir ?? '%LOCALAPPDATA%\\HoradricCodex'}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
         <Body1 className={styles.muted}>
           Horadric Codex only reads your JSON folders and game install; everything it writes goes to the app data
           folder.

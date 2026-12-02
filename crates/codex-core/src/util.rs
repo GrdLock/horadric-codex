@@ -28,6 +28,47 @@ pub fn mtime_nanos(meta: &std::fs::Metadata) -> i64 {
         .unwrap_or(0)
 }
 
+/// A count with thousands separators: `877705` → `877,705`.
+pub fn count(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A byte size for people, in 1024 steps like the UI shows them: `75.1 MB`, `18.7 GB`.
+pub fn bytes(n: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut v = n as f64;
+    let mut unit = 0;
+    while v >= 1024.0 && unit < UNITS.len() - 1 {
+        v /= 1024.0;
+        unit += 1;
+    }
+    match unit {
+        0 => format!("{n} B"),
+        _ if v >= 100.0 => format!("{v:.0} {}", UNITS[unit]),
+        _ => format!("{v:.1} {}", UNITS[unit]),
+    }
+}
+
+/// Elapsed time for people: `850 ms`, `2.1 s`, `9 min 41 s`.
+pub fn elapsed(d: std::time::Duration) -> String {
+    let ms = d.as_millis();
+    if ms < 1000 {
+        format!("{ms} ms")
+    } else if ms < 60_000 {
+        format!("{:.1} s", ms as f64 / 1000.0)
+    } else {
+        format!("{} min {} s", ms / 60_000, (ms % 60_000) / 1000)
+    }
+}
+
 /// Lower-case ASCII slug for folder names: `3.3.0 own` → `3-3-0-own`.
 pub fn slugify(text: &str) -> String {
     let mut out = String::new();
@@ -61,5 +102,20 @@ mod tests {
         assert_eq!(slugify("3.3.0 own"), "3-3-0-own");
         assert_eq!(slugify("  PTR (3.3.0) "), "ptr-3-3-0");
         assert_eq!(slugify("!!"), "build");
+    }
+
+    #[test]
+    fn human_numbers() {
+        assert_eq!(count(0), "0");
+        assert_eq!(count(999), "999");
+        assert_eq!(count(1000), "1,000");
+        assert_eq!(count(877_705), "877,705");
+        assert_eq!(bytes(512), "512 B");
+        assert_eq!(bytes(1536), "1.5 KB");
+        assert_eq!(bytes(78_800_000), "75.1 MB");
+        assert_eq!(bytes(150 * 1024 * 1024), "150 MB");
+        assert_eq!(elapsed(std::time::Duration::from_millis(850)), "850 ms");
+        assert_eq!(elapsed(std::time::Duration::from_millis(2100)), "2.1 s");
+        assert_eq!(elapsed(std::time::Duration::from_secs(581)), "9 min 41 s");
     }
 }

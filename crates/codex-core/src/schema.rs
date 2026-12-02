@@ -182,6 +182,12 @@ pub fn get_meta(conn: &Connection, key: &str) -> Result<Option<String>> {
 }
 
 pub fn log(conn: &Connection, level: &str, message: &str) -> Result<()> {
+    let lvl = match level {
+        "error" => log::Level::Error,
+        "warn" => log::Level::Warn,
+        _ => log::Level::Info,
+    };
+    log::log!(target: "index", lvl, "{message}");
     conn.execute(
         "INSERT INTO log(at, level, message) VALUES (?1, ?2, ?3)",
         params![crate::util::now_unix(), level, message],

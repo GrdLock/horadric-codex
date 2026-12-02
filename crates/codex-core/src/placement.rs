@@ -275,7 +275,15 @@ impl PlacementCache {
         {
             return Ok(list.clone());
         }
+        let started = std::time::Instant::now();
+        log::info!(target: "places", "reading global_markers ({})", crate::util::bytes(len));
         let list = Arc::new(parse_global_markers(&std::fs::read(path)?)?);
+        log::info!(
+            target: "places",
+            "{} global markers ready in {}",
+            crate::util::count(list.len() as u64),
+            crate::util::elapsed(started.elapsed())
+        );
         *slot = Some((path.to_path_buf(), len, mtime, list.clone()));
         Ok(list)
     }

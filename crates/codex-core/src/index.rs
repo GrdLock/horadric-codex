@@ -21,7 +21,7 @@ use xxhash_rust::xxh3::xxh3_128;
 use crate::extract::{self, Extracted, status};
 use crate::layout::{self, BuildLayout};
 use crate::schema;
-use crate::util::{mtime_nanos, now_unix};
+use crate::util::{self, mtime_nanos, now_unix};
 
 /// Files at least this big are parsed one at a time on their own thread, so they don't stall the pool
 /// or hold several huge JSON trees in memory at once.
@@ -29,6 +29,8 @@ const BIG_FILE: u64 = 8 * 1024 * 1024;
 const COMMIT_EVERY_FILES: u64 = 4000;
 const COMMIT_EVERY: Duration = Duration::from_millis(1500);
 const PROGRESS_EVERY: Duration = Duration::from_millis(150);
+/// How often a progress line goes to the activity log while files are read.
+const LINE_EVERY: Duration = Duration::from_millis(1500);
 
 /// Groups whose floats are mostly geometry or art parameters; skipped by default to keep the index small.
 const FLOAT_SKIP_GROUPS: &[&str] = &[
@@ -225,6 +227,8 @@ struct Ctx<'a> {
     progress: Progress,
     started: Instant,
     last_emit: Instant,
+    /// When the last progress line went to the activity log.
+    last_line: Instant,
     report: &'a (dyn Fn(&Progress) + Sync),
 }
 
@@ -235,13 +239,48 @@ impl Ctx<'_> {
             (self.report)(&self.progress);
             self.last_emit = Instant::now();
         }
+        let p = &self.progress;
+        if p.phase == Phase::Parsing && self.last_line.elapsed() >= LINE_EVERY && p.files_done > 0 {
+            let secs = self.started.elapsed().as_secs_f64().max(0.001);
+            log::info!(
+                target: "index",
+                "read {} / {} files · {} / {} · {:.0} files/s",
+                util::count(p.files_done),
+                util::count(p.files_total),
+                util::bytes(p.bytes_done),
+                util::bytes(p.bytes_total),
+                p.files_parsed as f64 / secs
+            );
+            self.last_line = Instant::now();
+        }
     }
 
     fn step(&mut self, phase: Phase, step: Option<&str>) {
         self.progress.phase = phase;
         self.progress.step = step.map(str::to_owned);
+        if let Some(what) = step.and_then(step_text) {
+            log::info!(target: "index", "post-pass: {what}");
+        }
         self.emit(true);
     }
+}
+
+/// What each post-pass step does, for the activity log.
+fn step_text(step: &str) -> Option<&'static str> {
+    Some(match step {
+        "cleanup" => "dropping rows of changed and removed files",
+        "indexes" => "building table indexes",
+        "toc" => "reading CoreTOC and the encrypted SNO list",
+        "references" => {
+            "resolving reference targets (ok, encrypted, replaced, not exported, missing)"
+        }
+        "strings" => "linking string lists to their files",
+        "degrees" => "counting references in and out of every file",
+        "search" => "building the full-text search tables",
+        "stats" => "counting rows for the build summary",
+        "checks" => "checking our edges against outgoingSnoReferences.json",
+        _ => return None,
+    })
 }
 
 /// Indexes (or updates) a build. Returns when done or cancelled.
@@ -268,8 +307,13 @@ pub fn run(
         },
         started: Instant::now(),
         last_emit: Instant::now() - PROGRESS_EVERY,
+        last_line: Instant::now(),
         report,
     };
+    log::info!(target: "index", "indexing '{}' from {}", req.label, layout.root.display());
+    if wiped {
+        log::info!(target: "index", "the old index was made by an earlier version; starting fresh");
+    }
     ctx.emit(true);
 
     let was_ready = !wiped
@@ -296,6 +340,13 @@ pub fn run(
     write_groups(&conn, &groups)?;
     ctx.progress.files_total = disk.len() as u64;
     ctx.progress.bytes_total = disk.iter().map(|f| f.size).sum();
+    log::info!(
+        target: "index",
+        "found {} files ({}) in {} groups",
+        util::count(ctx.progress.files_total),
+        util::bytes(ctx.progress.bytes_total),
+        disk.iter().map(|f| f.group).collect::<HashSet<_>>().len()
+    );
     if cancel.load(Ordering::Relaxed) {
         return finish_cancelled(&conn, &mut ctx, wiped);
     }
@@ -324,6 +375,13 @@ pub fn run(
         tx.commit()?;
         ctx.progress.files_removed = existing.len() as u64;
     }
+    log::info!(
+        target: "index",
+        "{} files to read, {} unchanged since the last run, {} removed",
+        util::count(work.len() as u64),
+        util::count(ctx.progress.files_unchanged),
+        util::count(ctx.progress.files_removed)
+    );
 
     // Parse and write.
     ctx.step(Phase::Parsing, None);
@@ -381,6 +439,15 @@ pub fn run(
         schema::set_meta(&conn, "helpers_sig", &helpers)?;
     }
     ctx.step(Phase::Done, None);
+    log::info!(
+        target: "index",
+        "'{}' is ready: {} files read, {} unchanged, {} errors, in {}",
+        req.label,
+        util::count(ctx.progress.files_parsed),
+        util::count(ctx.progress.files_unchanged),
+        util::count(ctx.progress.errors),
+        util::elapsed(ctx.started.elapsed())
+    );
     Ok(summary(&ctx, "ready", wiped))
 }
 

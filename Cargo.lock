@@ -441,6 +441,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
+ "log",
  "rayon",
  "rusqlite",
  "serde",
@@ -1389,6 +1390,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "codex-core",
+ "log",
  "serde",
  "serde_json",
  "tauri",

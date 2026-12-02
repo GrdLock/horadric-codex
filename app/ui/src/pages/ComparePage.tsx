@@ -36,6 +36,7 @@ import {
   type GroupDelta,
 } from '../api';
 import { isSearchable, useBuilds } from '../builds';
+import { useBusyTask } from '../busy/Busy';
 import { formatCount, formatDuration } from '../format';
 import { groupColor } from '../groups';
 import { PageHeader } from './PageHeader';
@@ -586,6 +587,10 @@ export function ComparePage() {
     queryFn: () => compareSummary(a!, b!),
     enabled: pairOk,
   });
+  const labelOf = (id: string | undefined) => ready.find((x) => x.id === id)?.label ?? id ?? '';
+  useBusyTask(
+    pairOk && isLoading ? { title: 'Pairing the files of both builds', detail: `${labelOf(a)} → ${labelOf(b)}` } : null,
+  );
 
   const counts = useMemo(() => {
     const c: CompareCounts = { identical: 0, modified: 0, added: 0, removed: 0, renamed: 0, real: 0, noise: 0, same: 0, pending: 0, errors: 0 };
