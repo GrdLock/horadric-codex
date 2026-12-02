@@ -1,0 +1,228 @@
+# Enum values the export doesn't name.
+#
+# definitions.json declares every enum field with one generic type and no value names, so each name below was
+# inferred from how the data uses the value (checked against 3.3.0.74415 and 3.2.4). The app shows inferred
+# names with a "?" marker and always offers the raw number; these are seeds that can be overridden per build.
+#
+# confidence:
+#   high   - many independent uses agree (e.g. dozens of condition names spell out the tier they test)
+#   medium - the parameters and journal text fit, with fewer or less direct examples
+#   low    - a best guess from a handful of uses
+#
+# Field and type names only: no exported values or text belong in this file.
+
+# ---------------------------------------------------------------------------------------------------------
+# World tier: WorldTierSubcondition, PlayerWorldTierSubcondition, ItemSourceWorldTierSubcondition,
+# CriteriaModifier and WorldTierUnlockedMessage all use the same scale.
+[eWorldTier]
+0 = { name = "Normal", confidence = "high" }
+1 = { name = "Hard", confidence = "high" }
+2 = { name = "Expert", confidence = "high" }
+3 = { name = "Penitent", confidence = "high" }
+4 = { name = "Torment I", confidence = "high" }
+5 = { name = "Torment II", confidence = "high" }
+6 = { name = "Torment III", confidence = "high" }
+7 = { name = "Torment IV", confidence = "high" }
+8 = { name = "Torment V", confidence = "high" }
+9 = { name = "Torment VI", confidence = "high" }
+10 = { name = "Torment VII", confidence = "high" }
+11 = { name = "Torment VIII", confidence = "high" }
+12 = { name = "Torment IX", confidence = "high" }
+13 = { name = "Torment X", confidence = "high" }
+14 = { name = "Torment XI", confidence = "high" }
+15 = { name = "Torment XII", confidence = "high" }
+
+# Comparison in *Subcondition structs: value-in-game <op> value-in-condition.
+[eComparisonOp]
+0 = { name = "=", confidence = "high" }
+1 = { name = "≠", confidence = "low", note = "never appears in a condition whose name states the test" }
+2 = { name = "<", confidence = "high" }
+3 = { name = ">", confidence = "high" }
+4 = { name = "≤", confidence = "high" }
+5 = { name = "≥", confidence = "high" }
+
+# QuestSubcondition.eState (with nStepUID set, it is the state of that phase).
+["QuestSubcondition.eState"]
+1 = { name = "available", confidence = "low", note = "conditions using it are mostly named Available" }
+2 = { name = "active", confidence = "high" }
+3 = { name = "completed", confidence = "high" }
+
+# ---------------------------------------------------------------------------------------------------------
+# QuestPhase.eType. Phases are linked by arCallbackSets[].ptLink (eLinkType is always 1). A callback set
+# without links does not move the quest on; finishing it is left to the server script.
+["QuestPhase.eType"]
+0 = { name = "Step", confidence = "high", note = "the normal phase: journal description (Phase<UID>Description) and objectives; the only type that phases link into" }
+1 = { name = "Start trigger", confidence = "high", note = "hidden; nothing links into it; waits for the event that starts the quest (talk, pick up, another quest) and links into the first step" }
+2 = { name = "Global listener", confidence = "high", note = "hidden, no text; active for the whole quest; usually no links (a script hook), sometimes jumps to a step from anywhere" }
+3 = { name = "Empty phase", confidence = "low", note = "no callbacks, no links, never linked to or tested by conditions; mostly in bounties (1 or 5 per quest); possibly end states set by the server script" }
+4 = { name = "Bonus objective", confidence = "high", note = "event side goals tracked in parallel (keep the villagers alive, finish within a time); no links" }
+
+# ---------------------------------------------------------------------------------------------------------
+# ScriptMessageMap.eEventType: what a quest callback waits for. Its arEventFilters (ScriptEventParam*) narrow
+# it down, and nNeeded is how many times it must happen.
+["ScriptMessageMap.eEventType"]
+0 = { name = "Monster killed", confidence = "high", note = "filtered by actor or actor group" }
+1 = { name = "Monster family killed", confidence = "medium", note = "ScriptEventParamMonsterFamily; slay demons, collect a head" }
+2 = { name = "Destroyed", confidence = "low" }
+5 = { name = "Actor died", confidence = "low", note = "no journal text; common in global listeners" }
+8 = { name = "Health in range", confidence = "low", note = "ScriptEventParamFloatRangeEntered on a boss" }
+10 = { name = "Conversation started", confidence = "low" }
+11 = { name = "Conversation finished", confidence = "high", note = "Speak with ..." }
+12 = { name = "Conversation line played", confidence = "low", note = "ScriptEventParamConversation with a line number (DWORD)" }
+13 = { name = "Timer tick", confidence = "medium", note = "ScriptEventParamTimeInterval" }
+16 = { name = "Player rejoined", confidence = "low", note = "only in hidden ...Relog quests" }
+18 = { name = "Item picked up", confidence = "high" }
+19 = { name = "Item collected from enemies", confidence = "medium" }
+20 = { name = "Currency collected", confidence = "high" }
+21 = { name = "Item acquired", confidence = "medium" }
+22 = { name = "Item equipped", confidence = "low" }
+23 = { name = "Item bought", confidence = "high" }
+24 = { name = "Item crafted", confidence = "high" }
+28 = { name = "Achievement completed", confidence = "high" }
+32 = { name = "Interact", confidence = "high", note = "use a gizmo or actor" }
+33 = { name = "Gizmo used", confidence = "medium", note = "by the player on an actor: open a box, inspect a chest, exit through a portal" }
+34 = { name = "Gizmo opened", confidence = "medium" }
+36 = { name = "Server message", confidence = "high", note = "ScriptEventParamString; sent by server scripts" }
+41 = { name = "Quest state changed", confidence = "medium", note = "ScriptEventParamQuest" }
+42 = { name = "Script counter", confidence = "medium", note = "no filters; progress counted by the server script ({DONE_OVER_NEEDED} objectives)" }
+45 = { name = "Actor group killed", confidence = "medium" }
+46 = { name = "Actor group killed (all)", confidence = "medium" }
+47 = { name = "Prefab group killed", confidence = "medium" }
+48 = { name = "Prefab group killed (any)", confidence = "medium" }
+49 = { name = "World entered", confidence = "high" }
+50 = { name = "Level area entered", confidence = "high" }
+51 = { name = "Area entered", confidence = "medium", note = "ScriptEventParamFloatRangeInside around a marker" }
+52 = { name = "Marker reached", confidence = "medium" }
+53 = { name = "Near marker", confidence = "low", note = "the player inside a marker's area: investigate the town, find someone, enter a chamber" }
+55 = { name = "Level reached", confidence = "low" }
+57 = { name = "Power used", confidence = "medium", note = "ScriptEventParamPower; includes emotes" }
+60 = { name = "Spoken to", confidence = "medium", note = "speak with or return to an NPC (marker or actor)" }
+64 = { name = "Reputation reached", confidence = "medium" }
+65 = { name = "Reputation gained", confidence = "medium" }
+66 = { name = "Countdown", confidence = "medium", note = "ScriptEventParamGameTime" }
+67 = { name = "Reward chosen", confidence = "medium", note = "bounty meta quests" }
+69 = { name = "Area cleared (count)", confidence = "low", note = "ScriptEventParamDWORD; slay all enemies in an area" }
+70 = { name = "Area cleared (share)", confidence = "low", note = "ScriptEventParamFloatGreaterThan; slay all enemies in an area" }
+71 = { name = "Area reached", confidence = "low", note = "travel to, approach or enter a level area or world" }
+74 = { name = "Phase started", confidence = "high", note = "no filters; fires as soon as the phase is active. With snoCondition it branches: phases with several linked 74s use opposite conditions" }
+75 = { name = "Subzone entered", confidence = "high" }
+78 = { name = "Carried object placed", confidence = "medium", note = "return the carried object to its pedestal" }
+79 = { name = "Capture progress", confidence = "medium", note = "capture points; ScriptEventParamFloatGreaterThan near linked markers" }
+80 = { name = "Point captured or charged", confidence = "medium", note = "capture plates, satiate altars, charge siphons" }
+83 = { name = "Inspected", confidence = "medium", note = "read a note, inspect an object" }
+84 = { name = "Killed (counted)", confidence = "low", note = "filtered by marker, actor, actor group or monster family; most bounty and dungeon kill objectives" }
+85 = { name = "Event completed", confidence = "high" }
+86 = { name = "World boss killed", confidence = "high" }
+87 = { name = "Subzone completed", confidence = "high", note = "a dungeon or activity run" }
+88 = { name = "Keyed dungeon completed", confidence = "medium" }
+89 = { name = "Monster killed (specific)", confidence = "high", note = "bosses and named monsters" }
+90 = { name = "Monster family killed (counted)", confidence = "low", note = "kill bandits / beasts: n of n" }
+92 = { name = "Dungeon boss killed", confidence = "medium", note = "filtered by level area and world: defeat the dungeon's boss" }
+94 = { name = "Currency amount reached", confidence = "medium", note = "ScriptEventParamCurrency with ScriptEventParamDWORDGreaterThan" }
+96 = { name = "Gear upgraded", confidence = "medium", note = "temper or masterwork at the blacksmith" }
+97 = { name = "Item type crafted", confidence = "medium" }
+
+# ---------------------------------------------------------------------------------------------------------
+# Condition fields that came up while writing the condition templates (checked against condition names that
+# spell out what they test).
+
+# CurrentZoneSubcondition.eZone: the region the player is in.
+[eZone]
+0 = { name = "Scosglen", confidence = "high" }
+1 = { name = "Fractured Peaks", confidence = "high" }
+2 = { name = "Dry Steppes", confidence = "high" }
+3 = { name = "Kehjistan", confidence = "high" }
+4 = { name = "Hawezar", confidence = "high" }
+5 = { name = "Nahantu", confidence = "high" }
+6 = { name = "Skovos", confidence = "high" }
+8 = { name = "Hell", confidence = "medium" }
+
+# Which actor a subcondition looks at.
+[eActorToEvaluate]
+0 = { name = "this actor", confidence = "medium", note = "the monster or object the condition is attached to" }
+1 = { name = "the player", confidence = "medium" }
+
+# MonsterExtRaritySubcondition.eRarity.
+["MonsterExtRaritySubcondition.eRarity"]
+0 = { name = "Normal", confidence = "medium" }
+1 = { name = "Elite", confidence = "medium" }
+2 = { name = "Unique elite", confidence = "medium" }
+5 = { name = "Super elite", confidence = "medium" }
+6 = { name = "Champion", confidence = "medium" }
+7 = { name = "Minion", confidence = "medium" }
+
+# QuestChainSubcondition.eState (a different scale from QuestSubcondition.eState).
+["QuestChainSubcondition.eState"]
+1 = { name = "in progress", confidence = "low", note = "used by conditions named ...NotComplete" }
+2 = { name = "completed", confidence = "medium" }
+
+# QuestSubcondition.eStepComparison: how nStepUID is compared.
+["QuestSubcondition.eStepComparison"]
+0 = { name = "at", confidence = "medium" }
+1 = { name = "at or past", confidence = "low", note = "used by visibility and door conditions that stay true later in the quest" }
+
+# PlayerOwnsExpansionSubcondition.eEntitlement.
+["PlayerOwnsExpansionSubcondition.eEntitlement"]
+1 = { name = "Expansion 1", confidence = "medium" }
+2 = { name = "Expansion 2", confidence = "medium", note = "PTR cheat vendor menus for Expansion 2 test it" }
+
+# PlayerClassSubcondition.fPlayerClass is a list of 8 flags, one per class, in this order.
+[PlayerClass]
+0 = { name = "Sorcerer", confidence = "high" }
+1 = { name = "Druid", confidence = "high" }
+2 = { name = "Barbarian", confidence = "high" }
+3 = { name = "Rogue", confidence = "high" }
+4 = { name = "Necromancer", confidence = "high" }
+5 = { name = "Spiritborn", confidence = "high" }
+6 = { name = "Paladin", confidence = "high" }
+7 = { name = "Warlock", confidence = "high" }
+
+# MonsterRaritySubcondition.eRarity (a shorter scale than MonsterExtRaritySubcondition).
+["MonsterRaritySubcondition.eRarity"]
+0 = { name = "Normal", confidence = "high" }
+1 = { name = "Elite", confidence = "high" }
+4 = { name = "Boss", confidence = "high" }
+
+# ItemQualitySubcondition.eItemQualityLevel. Conditions name 1 and 2 "Magic" and 3 "Rare" with a number.
+[eItemQualityLevel]
+0 = { name = "Normal", confidence = "high" }
+1 = { name = "Magic", confidence = "medium" }
+2 = { name = "Magic (2)", confidence = "medium" }
+3 = { name = "Rare", confidence = "medium" }
+4 = { name = "Rare (4)", confidence = "low", note = "used with a comparison by a Normal-to-Rare armor condition" }
+5 = { name = "Legendary", confidence = "high" }
+8 = { name = "Mythic", confidence = "medium" }
+
+# ItemQualityModifierSubcondition.eItemQualityModifier.
+[eItemQualityModifier]
+1 = { name = "Basic", confidence = "medium", note = "Normal, Magic, Rare and basic Legendary conditions" }
+2 = { name = "Ancestral", confidence = "high" }
+3 = { name = "Seasonal", confidence = "medium" }
+5 = { name = "Mythic", confidence = "high" }
+
+# Item labels tested by Salvaged/UpgradedItemLabelSubcondition.
+[eItemLabel]
+0 = { name = "Weapon", confidence = "high" }
+8 = { name = "One-handed weapon", confidence = "medium" }
+9 = { name = "Two-handed weapon", confidence = "medium" }
+14 = { name = "Armor", confidence = "high" }
+18 = { name = "Jewelry", confidence = "high" }
+19 = { name = "Ring", confidence = "medium" }
+26 = { name = "Amulet", confidence = "medium" }
+
+# Mercenaries (PlayerMercenaryClassUnlocked / IsEquipped).
+[eMercenaryClass]
+0 = { name = "Shield bearer", confidence = "high" }
+1 = { name = "Berserker crone", confidence = "high" }
+2 = { name = "Cursed child", confidence = "high" }
+3 = { name = "Bounty hunter", confidence = "high" }
+
+# War Plans node rarity (PlayerAPSNodeRarityCompletion).
+[eAPSNodeRarity]
+1 = { name = "Magic", confidence = "high" }
+2 = { name = "Rare", confidence = "high" }
+3 = { name = "Legendary", confidence = "high" }
+
+# SubzoneTypeSubcondition.eType.
+["SubzoneTypeSubcondition.eType"]
+2 = { name = "Dungeon", confidence = "medium" }

@@ -39,6 +39,7 @@ export const lanternHeader: EntityHeader = {
   status: 'ok',
   stringLists: [{ id: 2, sno: 1002, group: 'StringList', name: 'Item_Test_Lantern_01', display: null }],
   entity: null,
+  logic: null,
 };
 
 export const actorHeader: EntityHeader = {
@@ -60,6 +61,7 @@ export const actorHeader: EntityHeader = {
   status: 'ok',
   stringLists: [],
   entity: null,
+  logic: null,
 };
 
 export const secretHeader: EntityHeader = {
@@ -69,6 +71,7 @@ export const secretHeader: EntityHeader = {
   status: 'encrypted',
   stringLists: [],
   entity: null,
+  logic: null,
 };
 
 export const HEADERS: Record<number, EntityHeader> = { 1001: lanternHeader, 1003: actorHeader, 1999: secretHeader };

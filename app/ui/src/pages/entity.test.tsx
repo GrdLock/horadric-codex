@@ -102,6 +102,8 @@ beforeEach(() => {
         condition: { sno: 1999, group: 'Condition', name: 'Test_Secret', display: null, status: 'encrypted' },
         pos: { x: 1, y: 2, z: 3 },
         data: 'Portal',
+        destWorld: null,
+        conditions: [],
       },
     ],
     globalNote: null,

@@ -1,5 +1,6 @@
-// One file: header, then tabs for its fields, what it references, what references it, its strings, the raw
-// text and a reference graph. The tab is part of the URL so back/forward and links keep it.
+// One file: header, then tabs for its fields, what it references, what references it, its strings, its logic
+// (conditions, quest flow, entrances), the raw text and a reference graph. The tab is part of the URL so
+// back/forward and links keep it.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Body1,
@@ -32,6 +33,7 @@ import { formatBytes, formatCount } from '../format';
 import { groupColor, STATUS_TEXT } from '../groups';
 import { addRecent, togglePin, useIsPinned } from '../recent';
 import { EXPAND_ALL_MAX_BYTES, JsonTree, type JsonTreeHandle } from './entity/JsonTree';
+import { LOGIC_TAB_LABEL, LogicView } from './entity/LogicView';
 import { PlacementsView } from './entity/PlacementsView';
 import { RawView } from './entity/RawView';
 import { RefChip } from './entity/RefChip';
@@ -42,7 +44,7 @@ import { StringsView } from './entity/StringsView';
 // sigma needs WebGL; load it only when the graph tab opens (and never in jsdom tests).
 const GraphView = lazy(() => import('../graph/GraphView'));
 
-export const ENTITY_TABS = ['fields', 'refs', 'in', 'strings', 'places', 'raw', 'graph'] as const;
+export const ENTITY_TABS = ['fields', 'refs', 'in', 'strings', 'logic', 'places', 'raw', 'graph'] as const;
 export type EntityTab = (typeof ENTITY_TABS)[number];
 
 const TAB_LABEL: Record<EntityTab, string> = {
@@ -50,6 +52,7 @@ const TAB_LABEL: Record<EntityTab, string> = {
   refs: 'References',
   in: 'Referenced by',
   strings: 'Strings',
+  logic: 'Logic',
   places: 'Placements',
   raw: 'Raw',
   graph: 'Graph',
@@ -61,6 +64,7 @@ export const TAB_KEYS: Record<string, EntityTab> = {
   o: 'refs',
   i: 'in',
   s: 'strings',
+  c: 'logic',
   l: 'places',
   r: 'raw',
   g: 'graph',
@@ -143,17 +147,23 @@ export function EntityPage() {
   });
   const pinned = useIsPinned(buildId, sno);
   const hasFile = Boolean(header?.file);
-  const tab: EntityTab = search.tab && ENTITY_TABS.includes(search.tab) ? search.tab : hasFile || !header ? 'fields' : 'in';
+  const logicKind = header?.logic ?? null;
+  // Conditions and quests open on their readable form; everything else on its fields.
+  const defaultTab: EntityTab =
+    logicKind === 'condition' || logicKind === 'quest' ? 'logic' : hasFile || !header ? 'fields' : 'in';
+  const available = (t: EntityTab) => (t === 'logic' ? logicKind !== null : hasFile || WITHOUT_FILE.has(t));
+  const tab: EntityTab =
+    search.tab && ENTITY_TABS.includes(search.tab) && (!header || available(search.tab)) ? search.tab : defaultTab;
 
   const setTab = useCallback(
     (next: EntityTab) =>
       void navigate({
         to: '/entity/$build/$sno',
         params: { build: buildId, sno: String(sno) },
-        search: next === 'fields' ? {} : { tab: next },
+        search: next === defaultTab ? {} : { tab: next },
         replace: true,
       }),
-    [navigate, buildId, sno],
+    [navigate, buildId, sno, defaultTab],
   );
 
   /** Following a reference keeps the reference tabs open, so you can hop from file to file. */
@@ -188,7 +198,7 @@ export function EntityPage() {
       if (event.ctrlKey || event.metaKey || event.altKey || isTypingTarget(event.target)) return;
       const key = event.key.toLowerCase();
       const next = TAB_KEYS[key];
-      if (next && (hasFile || WITHOUT_FILE.has(next))) {
+      if (next && (next === 'logic' ? logicKind !== null : hasFile || WITHOUT_FILE.has(next))) {
         event.preventDefault();
         setTab(next);
       } else if (key === 'p' && ref) {
@@ -198,7 +208,7 @@ export function EntityPage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setTab, ref, hasFile]);
+  }, [setTab, ref, hasFile, logicKind]);
 
   if (!Number.isFinite(sno)) return <Body1>That isn't an SNO id.</Body1>;
   if (isLoading) return <Spinner size="small" label="Opening…" />;
@@ -219,7 +229,7 @@ export function EntityPage() {
   const group = file?.group ?? header.toc?.group ?? null;
   const name = file?.name ?? header.toc?.name ?? null;
   const copy = (text: string) => void navigator.clipboard?.writeText(text);
-  const tabs = ENTITY_TABS.filter((t) => hasFile || WITHOUT_FILE.has(t));
+  const tabs = ENTITY_TABS.filter(available);
 
   let body;
   if (tab === 'fields' && file) {
@@ -256,6 +266,7 @@ export function EntityPage() {
   } else if (tab === 'refs' && file) body = <RefsOut buildId={buildId} sno={sno} onOpen={open} />;
   else if (tab === 'in') body = <RefsIn buildId={buildId} sno={sno} onOpen={open} />;
   else if (tab === 'strings' && file) body = <StringsView buildId={buildId} sno={sno} selfId={file.id} onOpen={open} />;
+  else if (tab === 'logic' && logicKind) body = <LogicView buildId={buildId} sno={sno} onOpen={open} />;
   else if (tab === 'places') body = <PlacementsView buildId={buildId} sno={sno} onOpen={open} />;
   else if (tab === 'raw' && file) body = <RawView buildId={buildId} sno={sno} />;
   else if (tab === 'graph')
@@ -334,7 +345,7 @@ export function EntityPage() {
       <TabList size="small" selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as EntityTab)} aria-label="Views">
         {tabs.map((t) => (
           <Tab key={t} value={t}>
-            {TAB_LABEL[t]}
+            {t === 'logic' && logicKind ? LOGIC_TAB_LABEL[logicKind] : TAB_LABEL[t]}
           </Tab>
         ))}
       </TabList>

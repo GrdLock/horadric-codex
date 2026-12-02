@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Body1, Caption1, Field, makeStyles, Radio, RadioGroup, Subtitle2, tokens } from '@fluentui/react-components';
 import { PageHeader } from './PageHeader';
+import { EnumEditor } from './settings/EnumEditor';
 import { useThemeMode, type ThemeMode } from '../theme';
 import { getAppInfo, inTauri, type AppInfo } from '../tauri';
 import logoUrl from '../../../../assets/logo/logo.webp';
@@ -73,6 +74,11 @@ export function SettingsPage() {
             <Radio value="dark" label="Dark" />
           </RadioGroup>
         </Field>
+      </section>
+
+      <section className={styles.section}>
+        <Subtitle2 as="h2">Enum names</Subtitle2>
+        <EnumEditor />
       </section>
 
       <section className={styles.section}>

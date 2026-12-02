@@ -1,0 +1,380 @@
+# Plain-English templates for condition leaves, keyed by the subcondition's __type__.
+#
+#   {field}                    the field's value: references become links, enums use their names (from
+#                              enums.seed.toml: "<Type>.<field>", then "<field>"), numbers stay numbers
+#   {a.b}                      a field inside an object field
+#   {field:Key}                names the value with enum Key (e.g. {eComp:eComparisonOp})
+#   {field:phase=snoQuest}     a phase UID of the quest in field snoQuest: "phase N" with its journal text
+#   {field:callback=snoQuest}  a callback UID of that quest: "objective N" with its objective text
+#   {field:flags=Key}          a list of 0/1 flags, named by position with enum Key
+#   {field:attr}               an attribute id, named from the build's attributeList.json
+#   {field:sno}                a number that is an SNO id
+#   {field:hash}               a name hash (0 counts as empty)
+#   {field:if=yes text|no text} a 0/1 field
+#   [ ... ]                    left out when a field inside is empty (missing, null, -1, 4294967295, "", [])
+#
+# `not` replaces `text` when bNegate is set; without it the sentence gets a NOT tag. Types without a template
+# are shown by name with their fields. Logic groups (All/Any/AtLeast/Not) and ConditionWrapper are handled in
+# code. Field and type names only: no exported values belong in this file.
+
+# --- Quests ---------------------------------------------------------------------------------------------
+
+[QuestSubcondition]
+text = "Quest {snoQuest} is {eState}[ ({eStepComparison} {nStepUID:phase=snoQuest})]"
+not = "Quest {snoQuest} is not {eState}[ ({eStepComparison} {nStepUID:phase=snoQuest})]"
+
+[QuestPartyWideSubcondition]
+text = "Quest {snoQuest} is {eState:QuestSubcondition.eState} for the party[ ({eStepComparison:QuestSubcondition.eStepComparison} {nStepUID:phase=snoQuest})]"
+not = "Quest {snoQuest} is not {eState:QuestSubcondition.eState} for the party[ ({eStepComparison:QuestSubcondition.eStepComparison} {nStepUID:phase=snoQuest})]"
+
+[QuestChainSubcondition]
+text = "Quest chain {snoQuestChain} is {eState}"
+not = "Quest chain {snoQuestChain} is not {eState}"
+
+[QuestCallbackSubcondition]
+text = "Quest {snoQuest} {nCallbackUID:callback=snoQuest}[ in {nStepUID:phase=snoQuest}]: count {eComp:eComparisonOp} {nCount}"
+
+[QuestPartyWideCallbackSubcondition]
+text = "Quest {snoQuest} {nCallbackUID:callback=snoQuest}[ in {nStepUID:phase=snoQuest}] for the party: count {eComp:eComparisonOp} {nCount}"
+
+[CampaignCallbackSubcondition]
+text = "Campaign quest {snoQuest} {nCallbackUID:callback=snoQuest}[ in {nStepUID:phase=snoQuest}]: count {eComp:eComparisonOp} {nCount}"
+
+[EventCallbackSubcondition]
+text = "Event {snoQuest} {nCallbackUID:callback=snoQuest}[ in {nStepUID:phase=snoQuest}]: count {eComp:eComparisonOp} {nCount}"
+
+[PostCampaignCompleteSubcondition]
+text = "The campaign is complete"
+not = "The campaign is not complete"
+
+# --- Variables and world state --------------------------------------------------------------------------
+
+[PlayerVariableIsSetSubcondition]
+text = "Player variable {gbidDesignerVariable} is set"
+not = "Player variable {gbidDesignerVariable} is not set"
+
+[PlayerVariableValueSubcondition]
+text = "Player variable {gbidDesignerVariable} {eComparisonOp} {nValue}"
+
+[PlayerVariableStringSubcondition]
+text = "Player variable {gbidDesignerVariable} = string hash {szValue}"
+
+[GameVariableIsSetSubcondition]
+text = "Game variable {gbidDesignerVariable} is set"
+not = "Game variable {gbidDesignerVariable} is not set"
+
+[GameVariableValueSubcondition]
+text = "Game variable {gbidDesignerVariable} {eComparisonOp} {nValue}"
+
+[GameVariableStringSubcondition]
+text = "Game variable {gbidDesignerVariable} = string hash {szValue}"
+
+[WorldStateSubcondition]
+text = "World state {snoWorldState} {eComparisonOp} {nValue}"
+
+[PlayerFlagSubcondition]
+text = "Player flag {szLabel} is set"
+not = "Player flag {szLabel} is not set"
+
+[DesignerWorldFeatureFlagSubcondition]
+text = "World feature flag {gbidFeatureFlag} is on"
+not = "World feature flag {gbidFeatureFlag} is off"
+
+[CommunityModifierSubcondition]
+text = "Community modifier {snoCommunityModifier} is active"
+not = "Community modifier {snoCommunityModifier} is not active"
+
+# --- Game type ------------------------------------------------------------------------------------------
+
+[PrivateGameSubcondition]
+text = "In a private game"
+not = "Not in a private game"
+
+[PublicGameSubcondition]
+text = "In a public game"
+not = "Not in a public game"
+
+[PTRSubcondition]
+text = "On the PTR"
+not = "Not on the PTR"
+
+[BlizzconSubcondition]
+text = "BlizzCon build"
+not = "Not a BlizzCon build"
+
+[SeasonalSubcondition]
+text = "Seasonal character"
+not = "Eternal (non-seasonal) character"
+
+[HardcoreSubcondition]
+text = "Hardcore character"
+not = "Not a hardcore character"
+
+[SoloSelfFoundSubcondition]
+text = "Solo self-found character"
+not = "Not a solo self-found character"
+
+[NonPremiumGameSubcondition]
+text = "Non-premium game"
+not = "Premium game"
+
+[PVPGameSubcondition]
+text = "PvP game"
+not = "Not a PvP game"
+
+[SeasonSubcondition]
+text = "Current season {eComparisonOp} {snoSeason}"
+
+[PlayerOwnsExpansionSubcondition]
+text = "Player owns {eEntitlement}"
+not = "Player doesn't own {eEntitlement}"
+
+[PlayerHasContentLicenseSubcondition]
+text = "Player has content license {eContentLicenseId}"
+not = "Player doesn't have content license {eContentLicenseId}"
+
+[AlwaysFalseSubcondition]
+text = "Never (always false)"
+not = "Always (negated always-false)"
+
+# --- Where ----------------------------------------------------------------------------------------------
+
+[CurrentWorldSubcondition]
+text = "{eActorToEvaluate} is in world {snoWorld}"
+not = "{eActorToEvaluate} is not in world {snoWorld}"
+
+[PlayerCurrentWorldSubcondition]
+text = "Player is in world {snoWorld}"
+not = "Player is not in world {snoWorld}"
+
+[CurrentLevelAreaSubcondition]
+text = "{eActorToEvaluate} is in level area {snoLevelArea}"
+not = "{eActorToEvaluate} is not in level area {snoLevelArea}"
+
+[PlayerCurrentLevelAreaSubcondition]
+text = "Player is in level area {snoLevelArea}"
+not = "Player is not in level area {snoLevelArea}"
+
+[CurrentZoneSubcondition]
+text = "Player is in {eZone}"
+not = "Player is not in {eZone}"
+
+[LevelAreaTagSubcondition]
+text = "Level area has tag {gbidRequiredLevelAreaTag}"
+not = "Level area doesn't have tag {gbidRequiredLevelAreaTag}"
+
+[ActiveSubzoneModifierSubcondition]
+text = "Subzone modifier {gbidSubzoneModifierTag} is active"
+not = "Subzone modifier {gbidSubzoneModifierTag} is not active"
+
+[PartyHasTrackedSubzoneSubcondition]
+text = "Party is tracking subzone {snoSubzone}"
+not = "Party is not tracking subzone {snoSubzone}"
+
+[SubzoneTypeSubcondition]
+text = "Subzone type is {eType} (PvP type {ePvPType})"
+not = "Subzone type is not {eType} (PvP type {ePvPType})"
+
+# --- Difficulty and dungeons ----------------------------------------------------------------------------
+
+[WorldTierSubcondition]
+text = "World tier {eComparisonOp} {eWorldTier}"
+
+[PlayerWorldTierSubcondition]
+text = "Player's world tier {eComparisonOp} {eWorldTier}"
+
+[ItemSourceWorldTierSubcondition]
+text = "World tier the item came from {eComparisonOp} {eWorldTier}"
+
+[DifficultyTierSubcondition]
+text = "Difficulty tier {eComparisonOp} {dwDifficultyTier}"
+
+[DungeonStateSubcondition]
+text = "Dungeon state is {gbidRequiredDungeonState}"
+not = "Dungeon state is not {gbidRequiredDungeonState}"
+
+[DungeonAffixSubcondition]
+text = "Dungeon has affix {snoDungeonAffix}"
+not = "Dungeon doesn't have affix {snoDungeonAffix}"
+
+[DungeonSigilTierSubcondition]
+text = "Dungeon sigil tier {eComparisonOp} {nTier}"
+
+[KeyedDungeonTypeSubcondition]
+text = "Keyed dungeon type is {gbidKeyedDungeonType}"
+not = "Keyed dungeon type is not {gbidKeyedDungeonType}"
+
+[KeyedDungeonTierSubcondition]
+text = "Keyed dungeon tier {eComparisonOp} {uKeyedDungeonTier}"
+
+[KeyedDungeonIsActiveSubcondition]
+text = "Keyed dungeon {gbidKeyedDungeonType} is active[ in world {snoWorld}]"
+not = "Keyed dungeon {gbidKeyedDungeonType} is not active[ in world {snoWorld}]"
+
+[MaxKeyedDungeonCompletedSubcondition]
+text = "Highest keyed dungeon completed: {nValue}"
+
+# --- The player -----------------------------------------------------------------------------------------
+
+[PlayerLevelSubcondition]
+text = "Player level {eComparisonOp} {nLevel}"
+
+[PlayerLevelRangeSubcondition]
+text = "Player level from {nMinLevel} to {nMaxLevel}"
+
+[LooteeLevelRangeSubcondition]
+text = "Looting player's level from {nMinLevel} to {nMaxLevel}"
+
+[PlayerIsMaxLevelSubcondition]
+text = "Player is at max level"
+not = "Player is not at max level"
+
+[PlayerClassSubcondition]
+text = "Player is a {fPlayerClass:flags=PlayerClass}"
+not = "Player is not a {fPlayerClass:flags=PlayerClass}"
+
+[PlayerClassIsInGameSubcondition]
+text = "A {fPlayerClass:flags=PlayerClass} is in the game"
+not = "No {fPlayerClass:flags=PlayerClass} is in the game"
+
+[PlayerHasEarnedAchievementSubcondition]
+text = "Player has earned {snoAchievement}"
+not = "Player hasn't earned {snoAchievement}"
+
+[PlayerTalentRankSubcondition]
+text = "Player's rank in {snoTalentPower} {eComparisonOp} {dwTalentRank}"
+
+[PlayerHasFoundHiddenCacheSubcondition]
+text = "Player has found hidden cache {gbidHiddenCache}"
+not = "Player hasn't found hidden cache {gbidHiddenCache}"
+
+[PlayerCollectiblePowerLevelSubcondition]
+text = "Player's level of {snoCollectiblePower} {eComparisonOp} {nValue}"
+
+[PlayerCollectiblePowerIsEquippedSubcondition]
+text = "Player has {snoCollectiblePower} equipped"
+not = "Player doesn't have {snoCollectiblePower} equipped"
+
+[ReputationLevelSubcondition]
+text = "Reputation {tPair.snoReputation} {eComparisonOp} {tPair.nValue}"
+
+[PlayerSeasonalRankingSubcondition]
+text = "Player's seasonal rank {eComparisonOp} {uRank}"
+
+[PlayerTrackedRewardSubcondition]
+text = "Player's rank in {snoTrackedReward} {eComparisonOp} {dwRank}"
+
+[PlayerHasFollowerSubcondition]
+text = "Player's follower count {eComparisonOp} {nNumFollowers}"
+
+[PlayerPotionDosesSubcondition]
+text = "Player's potion doses {eComparisonOp} {nPotionCount}"
+
+[PlayerHealthSubcondition]
+text = "Player's health % {eComparisonOp} {flHeathPercent}"
+
+[PlayerCodexUnlockCountSubcondition]
+text = "Codex of Power unlocks {eComparisonOp} {dwCodexUnlockCount}"
+
+[PlayerHasUnlockedMountsSubcondition]
+text = "Player has unlocked mounts"
+not = "Player hasn't unlocked mounts"
+
+[PlayerOwnsAMountSubcondition]
+text = "Player owns a mount"
+not = "Player doesn't own a mount"
+
+[PlayerHasUnlockedSpiritBondSubcondition]
+text = "Player has unlocked spirit bonds"
+not = "Player hasn't unlocked spirit bonds"
+
+[PlayerIsInLocalCoopSubcondition]
+text = "Player is in local co-op"
+not = "Player is not in local co-op"
+
+[LocalCoopPlayerSubcondition]
+text = "A local co-op player (qualifier {eQualifier}) meets"
+
+[PartySizeSubcondition]
+text = "Party size {eComparisonOp} {nPartySize}"
+
+# --- Actors, buffs and attributes -----------------------------------------------------------------------
+
+[AttributeSubcondition]
+text = "{eActorToEvaluate}: attribute {eAttribute:attr}[ (param {nParam:sno})] {eComparisonOp} {flValue}[ (formula {szAttributeFormula})]"
+
+[BuffSubcondition]
+text = "{eActorToEvaluate} has buff {snoBuffPower}[ (data {szBuffDataID:hash})]"
+not = "{eActorToEvaluate} doesn't have buff {snoBuffPower}[ (data {szBuffDataID:hash})]"
+
+[BuffStackCountSubcondition]
+text = "{eActorToEvaluate}'s stacks of {snoBuffPower} {eComparisonOp} {nStackCount}"
+
+[MonsterSubcondition]
+text = "{eActorToEvaluate} is {snoMonsterActor}"
+not = "{eActorToEvaluate} is not {snoMonsterActor}"
+
+[MonsterFamilySubcondition]
+text = "{eActorToEvaluate} is in monster family {snoMonsterFamily}[ (archetype {szArchetype:hash})]"
+not = "{eActorToEvaluate} is not in monster family {snoMonsterFamily}[ (archetype {szArchetype:hash})]"
+
+[MonsterExtRaritySubcondition]
+text = "Rarity of {eActorToEvaluate} is {eRarity}"
+not = "Rarity of {eActorToEvaluate} is not {eRarity}"
+
+[MonsterRaritySubcondition]
+text = "{eActorToEvaluate} has rarity {eRarity}"
+not = "{eActorToEvaluate} doesn't have rarity {eRarity}"
+
+[MonsterTagSubcondition]
+text = "{eActorToEvaluate} has monster tag {gbidMonsterTag}"
+not = "{eActorToEvaluate} doesn't have monster tag {gbidMonsterTag}"
+
+[ActorGroupSubcondition]
+text = "{eActorToEvaluate} is in actor group {gbidActorGroup}"
+not = "{eActorToEvaluate} is not in actor group {gbidActorGroup}"
+
+# --- Items ----------------------------------------------------------------------------------------------
+
+[ItemCountSubcondition]
+text = "Player's count of {snoItem} {eComparisonOp} {nItemCount}"
+
+[QuestItemCountSubcondition]
+text = "Player's count of quest item {snoItem} {eComparisonOp} {nItemCount}"
+
+[ItemPowerSubcondition]
+text = "Item power {eComparisonOp} {nIPower}"
+
+[ItemQualitySubcondition]
+text = "Item quality {eComparisonOp} {eItemQualityLevel}"
+
+[ItemQualityModifierSubcondition]
+text = "Item quality modifier {eComparisonOp} {eItemQualityModifier}"
+
+[UpgradedItemLabelSubcondition]
+text = "Upgraded item has label {eItemLabel}"
+
+[SalvagedItemLabelSubcondition]
+text = "Salvaged item has label {eItemLabel}"
+
+[ItemLabelSubcondition]
+text = "Item has label {nItemLabel}"
+
+[PlayerMercenaryClassUnlocked]
+text = "Mercenary {eMercenaryClass} is unlocked"
+not = "Mercenary {eMercenaryClass} is not unlocked"
+
+[PlayerMercenaryClassIsEquipped]
+text = "Mercenary {eMercenaryClass} is hired{bIsReinforcement:if= as reinforcement|}"
+not = "Mercenary {eMercenaryClass} is not hired{bIsReinforcement:if= as reinforcement|}"
+
+[PlayerAPSActivityTypeCompletion]
+text = "Player completed the War Plans activity of {snoQuest}"
+not = "Player hasn't completed the War Plans activity of {snoQuest}"
+
+[PlayerAPSNodeRarityCompletion]
+text = "Completed War Plans node rarity {eComparisonOp} {eAPSNodeRarity}"
+
+[PlayerPlayingChallengerRift]
+text = "Player is in a challenger rift"
+not = "Player is not in a challenger rift"

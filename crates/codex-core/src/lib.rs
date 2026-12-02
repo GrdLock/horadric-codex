@@ -3,12 +3,14 @@
 pub mod compare;
 pub mod doc;
 pub mod entity;
+pub mod enums;
 pub mod extract;
 pub mod fielddiff;
 pub mod graph;
 pub mod hash;
 pub mod index;
 pub mod layout;
+pub mod logic;
 pub mod paths;
 pub mod placement;
 pub mod registry;

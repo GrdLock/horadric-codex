@@ -1,0 +1,135 @@
+# Plain-English templates for the filters on quest callbacks (ScriptEventParam* in arEventFilters), keyed by
+# __type__. Same syntax as conditions.toml. `skip = true` hides filters that add nothing (any, self).
+# Field and type names only: no exported values belong in this file.
+
+[ScriptEventParamAllowAny]
+skip = true
+
+[ScriptEventParamSelf]
+skip = true
+
+[ScriptEventParamPlayer]
+text = "{bIsPlayer:if=by a player|by a non-player}"
+
+[ScriptEventParamPlayerAlly]
+text = "{bIsPlayerAlly:if=by a player ally|by a non-ally}"
+
+[ScriptEventParamOwnerParty]
+text = "by the owner's party"
+
+[ScriptEventParamOwnerFollower]
+text = "owner's follower {snoActor}"
+
+[ScriptEventParamActor]
+text = "actor {snoActor}"
+
+[ScriptEventParamActorGroup]
+text = "actor group {gbidActorGroup}"
+
+[ScriptEventParamPrefabScopedActorGroup]
+text = "prefab actor group {gbidPrefabScopedActorGroup}"
+
+[ScriptEventParamMonsterFamily]
+text = "monster family {snoMonsterFamily}"
+
+[ScriptEventParamMonsterFamilyArchetypeRarity]
+text = "monster family {snoMonsterFamily}[ archetype {szArchetype:hash}][ rarity {eOptionalRarity}]"
+
+[ScriptEventParamMonsterRarity]
+text = "monster rarity {eMonsterRarity}"
+
+[ScriptEventParamMarkerHandle]
+text = "at {tMarkerHandle}"
+
+[ScriptEventParamSpawnerParentMarkerHandle]
+text = "spawned by {tMarkerHandle}"
+
+[ScriptEventParamSpawnerParentSelf]
+text = "spawned by this marker"
+
+[ScriptEventParamMarkerHandleHasLinkedMarkerInGroup]
+text = "{tMarkerHandle} with a linked marker in group “{szGroup}”"
+
+[ScriptEventParamLinkedMarkerInGroup]
+text = "linked marker in group “{szGroup}”"
+
+[ScriptEventParamLinkedMarkerAny]
+text = "any linked marker"
+
+[ScriptEventParamConversation]
+text = "conversation {snoConversation}"
+
+[ScriptEventParamString]
+text = "message “{szString}”"
+
+[ScriptEventParamHashedString]
+text = "“{szString}”"
+
+[ScriptEventParamQuest]
+text = "quest {snoQuest}"
+
+[ScriptEventParamWorld]
+text = "world {snoWorld}"
+
+[ScriptEventParamLevelArea]
+text = "level area {snoLevelArea}"
+
+[ScriptEventParamSubzone]
+text = "subzone {snoSubzone}"
+
+[ScriptEventParamKeyedDungeon]
+text = "keyed dungeon {gbidKeyedDungeon}"
+
+[ScriptEventParamItem]
+text = "item {snoItem}"
+
+[ScriptEventParamItemType]
+text = "item type {snoItemType}"
+
+[ScriptEventParamRecipe]
+text = "recipe {snoRecipe}"
+
+[ScriptEventParamRecipeType]
+text = "recipe type {eType}"
+
+[ScriptEventParamCrafter]
+text = "crafter {snoCrafter}"
+
+[ScriptEventParamCurrency]
+text = "currency type {eType}"
+
+[ScriptEventParamPower]
+text = "power {snoPower}"
+
+[ScriptEventParamEffectGroup]
+text = "effect group {snoEffectGroup}"
+
+[ScriptEventParamReputation]
+text = "reputation {snoReputation}"
+
+[ScriptEventParamAchievement]
+text = "achievement {snoAchievement}"
+
+[ScriptEventParamGizmoType]
+text = "gizmo type {eType:eGizmoType}"
+
+[ScriptEventParamGameTime]
+text = "after {flTime} s"
+
+[ScriptEventParamTimeInterval]
+text = "every {flTimeInterval} s"
+
+[ScriptEventParamFloatRangeEntered]
+text = "value enters {flMinValue}–{flMaxValue}"
+
+[ScriptEventParamFloatRangeInside]
+text = "within {flRange}"
+
+[ScriptEventParamFloatGreaterThan]
+text = "value > {flValue}"
+
+[ScriptEventParamDWORD]
+text = "value = {dwValue}"
+
+[ScriptEventParamDWORDGreaterThan]
+text = "value > {dwValue}"

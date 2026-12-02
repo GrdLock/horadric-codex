@@ -5,6 +5,8 @@ import { Badge, Body1, Button, Caption1, makeStyles, Spinner, Subtitle2, tokens 
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { entityPlacements, type RefTarget, type Vec3 } from '../../api';
 import { formatCount } from '../../format';
+import { ConditionChip } from './logic/ConditionTree';
+import { LogicContext } from './logic/Sentence';
 import { RefChip } from './RefChip';
 
 const PAGE = 50;
@@ -54,7 +56,13 @@ const ROLE_TEXT: Record<string, string> = {
   markerSet: 'as the marker set',
   world: 'as the world',
   levelArea: 'as the level area',
-  condition: 'as the enabling condition',
+  condition: 'as a condition',
+  destWorld: 'as the world a portal leads to',
+};
+
+const CONDITION_ROLE: Record<string, string> = {
+  visibility: 'visible when',
+  gizmo: 'usable when',
 };
 
 export function PlacementsView({ buildId, sno, onOpen }: { buildId: string; sno: number; onOpen: (sno: number) => void }) {
@@ -79,6 +87,7 @@ export function PlacementsView({ buildId, sno, onOpen }: { buildId: string; sno:
     );
   }
   return (
+    <LogicContext.Provider value={{ buildId, onOpen, showFields: false }}>
     <div className={styles.wrap}>
       {first.globalTotal > 0 && (
         <section>
@@ -94,7 +103,7 @@ export function PlacementsView({ buildId, sno, onOpen }: { buildId: string; sno:
             <span className={styles.th}>Actor</span>
             <span className={styles.th}>World · level area</span>
             <span className={styles.th}>Position</span>
-            <span className={styles.th}>Enabled by</span>
+            <span className={styles.th}>Conditions</span>
             {first.global.map((g) => (
               <Fragment key={g.index}>
                 <span title={g.roles.map((r) => ROLE_TEXT[r] ?? r).join(', ')}>
@@ -108,9 +117,21 @@ export function PlacementsView({ buildId, sno, onOpen }: { buildId: string; sno:
                 <span className={styles.cell}>
                   <Chip target={g.world} onOpen={onOpen} />
                   {g.levelArea && <Chip target={g.levelArea} onOpen={onOpen} />}
+                  {g.destWorld && (
+                    <>
+                      <Caption1 className={styles.muted}>leads to</Caption1>
+                      <Chip target={g.destWorld} onOpen={onOpen} />
+                    </>
+                  )}
                 </span>
                 <span className={styles.pos}>{formatPos(g.pos)}</span>
-                <span className={styles.cell}>{g.condition ? <Chip target={g.condition} onOpen={onOpen} /> : <Caption1 className={styles.muted}>always</Caption1>}</span>
+                <span className={styles.cell}>
+                  {g.condition && <ConditionChip target={g.condition} role="enabled by" />}
+                  {g.conditions.map(([role, t]) => (
+                    <ConditionChip key={`${role}-${t.sno}`} target={t} role={CONDITION_ROLE[role] ?? role} />
+                  ))}
+                  {!g.condition && g.conditions.length === 0 && <Caption1 className={styles.muted}>always</Caption1>}
+                </span>
               </Fragment>
             ))}
           </div>
@@ -163,5 +184,6 @@ export function PlacementsView({ buildId, sno, onOpen }: { buildId: string; sno:
         </section>
       )}
     </div>
+    </LogicContext.Provider>
   );
 }

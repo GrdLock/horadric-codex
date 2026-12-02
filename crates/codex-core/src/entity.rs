@@ -72,6 +72,8 @@ pub struct Header {
     pub string_lists: Vec<FileBrief>,
     /// For a StringList: the entity it names.
     pub entity: Option<FileBrief>,
+    /// Which Logic view the file has: condition / quest / world / inline (see `logic::logic_kind`).
+    pub logic: Option<&'static str>,
 }
 
 fn file_info(r: &Row) -> rusqlite::Result<FileInfo> {
@@ -224,6 +226,10 @@ pub fn header(conn: &Connection, sno: i64) -> Result<Option<Header>> {
         }
         None => (Vec::new(), None),
     };
+    let logic = match &file {
+        Some(f) => crate::logic::logic_kind(conn, f.id, &f.group)?,
+        None => None,
+    };
     Ok(Some(Header {
         sno,
         file,
@@ -231,6 +237,7 @@ pub fn header(conn: &Connection, sno: i64) -> Result<Option<Header>> {
         status,
         string_lists,
         entity,
+        logic,
     }))
 }
 
@@ -778,7 +785,17 @@ pub fn resolve_links(conn: &Connection, file_id: Option<i64>, nodes: &mut [Node]
     resolve_rec(conn, file_id, nodes, &mut seen)
 }
 
-type LinkCache = HashMap<(RefKind, i64, i64), Option<Link>>;
+/// What the index said about links already resolved, so repeated targets are looked up once.
+pub type LinkCache = HashMap<(RefKind, i64, i64), Option<Link>>;
+
+/// Fills in one link outside a file page (logic views); handles aren't resolved without a file.
+pub fn resolve_link_cached(
+    conn: &Connection,
+    link: &mut Link,
+    cache: &mut LinkCache,
+) -> Result<()> {
+    resolve_link(conn, None, link, cache)
+}
 
 fn resolve_rec(
     conn: &Connection,

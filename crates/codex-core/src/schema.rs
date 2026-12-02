@@ -124,6 +124,12 @@ pub fn open_for_write(db_path: &Path) -> Result<(Connection, bool)> {
     Ok((conn, wiped))
 }
 
+/// Creates the tables in an empty database (tests use an in-memory one).
+pub fn create_tables(conn: &Connection) -> Result<()> {
+    conn.execute_batch(TABLES)?;
+    Ok(())
+}
+
 /// Opens an index read-only (safe while the app is indexing it).
 pub fn open_read(db_path: &Path) -> Result<Connection> {
     let conn = Connection::open_with_flags(

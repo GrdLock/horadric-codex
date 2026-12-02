@@ -13,8 +13,10 @@ use clap::{Parser, Subcommand};
 use codex_core::compare::{self, FieldProgress, Filter};
 use codex_core::doc::{ChildOptions, Doc};
 use codex_core::entity::{self, RefKind};
+use codex_core::enums::{self, EnumTable};
 use codex_core::graph::{self, Direction, GraphRequest};
-use codex_core::{index, layout, paths, registry, schema, search};
+use codex_core::placement::PlacementCache;
+use codex_core::{index, layout, logic, paths, registry, schema, search};
 use serde::Serialize;
 
 #[derive(Parser)]
@@ -129,6 +131,35 @@ enum Command {
         limit: i64,
         #[arg(long, default_value_t = 0)]
         offset: i64,
+    },
+    /// Readable logic. A Condition reads as a tree of plain-English tests, a Quest as its phases and what each
+    /// waits for, a World as "how do I get in?" (portals, arrival points, quests); any other file lists the
+    /// conditions inside it.
+    #[command(visible_aliases = ["cond", "quest", "entrances"])]
+    Logic {
+        key: String,
+        #[arg(long)]
+        build: Option<String>,
+        /// Print readable text instead of JSON.
+        #[arg(long)]
+        text: bool,
+    },
+    /// Enum names in use: inferred seeds, the export's enum files and your own names. With KEY, one enum.
+    Enums {
+        key: Option<String>,
+        /// The build whose enum files to include.
+        #[arg(long)]
+        build: Option<String>,
+    },
+    /// Name an enum value (kept in enums.json in the app data folder), or drop your name with --reset.
+    EnumSet {
+        key: String,
+        value: i64,
+        name: Option<String>,
+        #[arg(long)]
+        note: Option<String>,
+        #[arg(long)]
+        reset: bool,
     },
     /// Compare two builds: A is the older one, B the newer. Prints a summary per group, or with --list (or any
     /// filter) the changed files. Results are kept in the app data folder.
@@ -427,6 +458,65 @@ fn run(cli: Cli) -> Result<String> {
                 offset.max(0),
                 limit.clamp(1, 1000),
             )?)?
+        }
+        Command::Logic { key, build, text } => {
+            let (b, conn) = open_build(build.as_deref())?;
+            let sno = resolve_key(&conn, &key)?;
+            let home = paths::app_data_dir();
+            let view = logic::logic_for(
+                &conn,
+                Path::new(&b.root),
+                home.as_deref(),
+                &PlacementCache::new(),
+                sno,
+            )?
+            .with_context(|| format!("'{key}' has no logic view (Conditions, Quests, Worlds and files that use conditions do)"))?;
+            if text {
+                logic::plain_view(&view)
+            } else {
+                serde_json::to_string_pretty(&view)?
+            }
+        }
+        Command::Enums { key, build } => {
+            let root = match open_build(build.as_deref()) {
+                Ok((b, _)) => Some(PathBuf::from(b.root)),
+                Err(_) if build.is_none() => None,
+                Err(e) => return Err(e),
+            };
+            let home = paths::app_data_dir();
+            let table = EnumTable::load(home.as_deref(), root.as_deref());
+            let groups: Vec<_> = table
+                .groups()
+                .into_iter()
+                .filter(|g| key.as_deref().is_none_or(|k| g.key == k))
+                .collect();
+            if let Some(k) = &key
+                && groups.is_empty()
+            {
+                bail!("no enum named '{k}'");
+            }
+            serde_json::to_string_pretty(&groups)?
+        }
+        Command::EnumSet {
+            key,
+            value,
+            name,
+            note,
+            reset,
+        } => {
+            let home = paths::app_data_dir()
+                .context("can't find the app data folder (LOCALAPPDATA or HORADRIC_CODEX_HOME)")?;
+            if !reset && name.as_deref().is_none_or(|n| n.trim().is_empty()) {
+                bail!("give a name, or --reset to drop yours");
+            }
+            let name = if reset { None } else { name.as_deref() };
+            enums::set_override(&home, &key, value, name, note.as_deref())?;
+            let table = EnumTable::load(Some(&home), None);
+            serde_json::to_string_pretty(&serde_json::json!({
+                "key": key,
+                "value": value,
+                "name": table.get(&key, value),
+            }))?
         }
         Command::Compare {
             a,

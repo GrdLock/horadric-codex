@@ -11,7 +11,9 @@ use std::sync::{Arc, Mutex};
 use codex_core::compare::{self, FieldPhase, FieldProgress};
 use codex_core::doc::{self, ChildOptions, DocCache};
 use codex_core::entity::{self, RefKind};
+use codex_core::enums::{self, EnumTable};
 use codex_core::graph;
+use codex_core::logic;
 use codex_core::placement::{self, PlacementCache};
 use codex_core::rusqlite::Connection;
 use codex_core::{index, layout, paths, registry, schema, search};
@@ -582,6 +584,69 @@ async fn save_png(app: AppHandle, request: tauri::ipc::Request<'_>) -> CmdResult
     .await
 }
 
+/// The Logic view of a file: a condition tree, a quest flow, a world's entrances, or the conditions inside it.
+#[tauri::command]
+async fn entity_logic(
+    cache: State<'_, Arc<PlacementCache>>,
+    build_id: String,
+    sno: i64,
+) -> CmdResult<Option<logic::LogicView>> {
+    let cache = cache.inner().clone();
+    blocking(move || {
+        let (conn, root) = open_build(&build_id)?;
+        let home = paths::app_data_dir();
+        logic::logic_for(&conn, &root, home.as_deref(), &cache, sno).map_err(anyhow_err)
+    })
+    .await
+}
+
+/// Condition trees for Condition files shown next to what uses them (placements, global markers).
+#[tauri::command]
+async fn condition_trees(
+    build_id: String,
+    snos: Vec<i64>,
+) -> CmdResult<Vec<logic::ConditionEntry>> {
+    blocking(move || {
+        let (conn, root) = open_build(&build_id)?;
+        let home = paths::app_data_dir();
+        let snos: Vec<i64> = snos.into_iter().take(200).collect();
+        Ok(logic::conditions_for(&conn, &root, home.as_deref(), &snos))
+    })
+    .await
+}
+
+/// Every enum name in use (seeds, the build's enum files, the user's names), for the Settings editor.
+#[tauri::command]
+async fn enum_table(build_id: Option<String>) -> CmdResult<Vec<enums::EnumGroup>> {
+    blocking(move || {
+        let root = match build_id {
+            Some(id) => Some(open_build(&id)?.1),
+            None => None,
+        };
+        let home = paths::app_data_dir();
+        Ok(EnumTable::load(home.as_deref(), root.as_deref()).groups())
+    })
+    .await
+}
+
+/// Names an enum value, or (with no name) drops the user's name so the inferred one shows again.
+#[tauri::command]
+async fn set_enum_name(
+    key: String,
+    value: i64,
+    name: Option<String>,
+    note: Option<String>,
+) -> CmdResult<()> {
+    blocking(move || {
+        let home = paths::app_data_dir().ok_or_else(|| {
+            "Can't find the app data folder (LOCALAPPDATA is not set).".to_owned()
+        })?;
+        enums::set_override(&home, &key, value, name.as_deref(), note.as_deref())
+            .map_err(anyhow_err)
+    })
+    .await
+}
+
 /// Where a file is placed: a page of the MarkerSets that place it, and global markers involving it.
 #[tauri::command]
 async fn entity_placements(
@@ -999,6 +1064,10 @@ pub fn run() {
             json_lines,
             graph_slice,
             entity_placements,
+            entity_logic,
+            condition_trees,
+            enum_table,
+            set_enum_name,
             save_png,
             compare_summary,
             compare_changes,

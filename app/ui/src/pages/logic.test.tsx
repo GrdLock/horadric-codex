@@ -1,0 +1,364 @@
+// Readable logic views with invented data (no game content): condition trees, quest flow, entrances and
+// conditions on placements.
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { createMemoryHistory } from '@tanstack/react-router';
+import { App } from '../App';
+import { createAppRouter } from '../router';
+import * as api from '../api';
+import type { CondNode, EntityHeader, JsonLink, LogicPart, LogicView, RefTarget } from '../api';
+import { readyBuild, useFakeLayout } from '../test/fixtures';
+import { layoutFlow } from './entity/logic/flowLayout';
+
+vi.mock('../api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api')>();
+  return {
+    ...actual,
+    listBuilds: vi.fn(),
+    entityHeader: vi.fn(),
+    entityLogic: vi.fn(),
+    conditionTrees: vi.fn(),
+    entityPlacements: vi.fn(),
+  };
+});
+
+useFakeLayout();
+
+function header(sno: number, group: string, name: string, logic: EntityHeader['logic']): EntityHeader {
+  return {
+    sno,
+    file: {
+      id: sno,
+      sno,
+      group,
+      name,
+      display: null,
+      typeName: null,
+      size: 500,
+      relpath: `base/meta/${group}/${name}.json`,
+      inDeg: 0,
+      outDeg: 1,
+      parseError: false,
+    },
+    toc: null,
+    status: 'ok',
+    stringLists: [],
+    entity: null,
+    logic,
+  };
+}
+
+const HEADERS: Record<number, EntityHeader> = {
+  2001: header(2001, 'Condition', 'Test_Cond_Gate', 'condition'),
+  2002: header(2002, 'Quest', 'Test_Quest_Lantern', 'quest'),
+  2003: header(2003, 'World', 'Test_World_Cave', 'world'),
+  2004: header(2004, 'Actor', 'Test_Portal_Actor', null),
+};
+
+const text = (t: string): LogicPart => ({ t: 'text', text: t });
+const named = (field: string, value: number, name: string | null, uncertain = false): LogicPart => ({
+  t: 'enum',
+  field,
+  key: name ? field : null,
+  value,
+  name,
+  uncertain,
+  confidence: uncertain ? 'low' : 'high',
+  note: null,
+  source: name ? 'seed' : null,
+});
+const link = (sno: number, group: string, name: string): JsonLink => ({
+  kind: 'sno',
+  sno,
+  group,
+  name,
+  display: null,
+  status: 'ok',
+  value: null,
+  gbType: null,
+  detail: null,
+});
+const target = (sno: number, group: string, name: string): RefTarget => ({ sno, group, name, display: null, status: 'ok' });
+const leaf = (ty: string, parts: LogicPart[], extra: Partial<CondNode> = {}): CondNode => ({
+  ty,
+  kind: 'leaf',
+  negate: false,
+  negationInText: false,
+  parts,
+  children: [],
+  templated: true,
+  fields: [],
+  ...extra,
+});
+
+const CONDITION: LogicView = {
+  kind: 'condition',
+  unknownTypes: ['TestMadeUpSubcondition'],
+  roots: [
+    {
+      ty: 'AllLogicSubcondition',
+      kind: 'all',
+      negate: false,
+      negationInText: false,
+      parts: [text('All of')],
+      templated: true,
+      fields: [],
+      children: [
+        leaf('PlayerWorldTierSubcondition', [text("Player's world tier "), named('eComparisonOp', 5, '≥'), text(' '), named('eWorldTier', 13, 'Torment X')], {
+          fields: [
+            ['eComparisonOp', '5'],
+            ['eWorldTier', '13'],
+          ],
+        }),
+        leaf('TestMadeUpSubcondition', [text('Test made up: count '), { t: 'value', text: '3' }], { negate: true, templated: false }),
+        leaf('QuestSubcondition', [text('Quest step '), { t: 'step', kind: 'phase', quest: 2002, uid: 3, text: 'Find the lantern' }, text(' state '), named('eState', 7, null)]),
+        {
+          ty: 'ConditionWrapper',
+          kind: 'ref',
+          negate: false,
+          negationInText: false,
+          parts: [text('Condition '), { t: 'link', link: link(2005, 'Condition', 'Test_Cond_Inner') }],
+          children: [],
+          templated: true,
+          fields: [],
+        },
+      ],
+    },
+  ],
+};
+
+const QUEST: LogicView = {
+  kind: 'quest',
+  startCondition: link(2001, 'Condition', 'Test_Cond_Gate'),
+  requiredQuests: [],
+  unknownTypes: [],
+  phases: [
+    {
+      uid: 0,
+      kind: named('eType', 0, 'Step'),
+      kindValue: 0,
+      text: 'Bring the lantern home.',
+      linkedFrom: [3],
+      sets: [
+        {
+          uid: 4,
+          goesTo: [],
+          callbacks: [
+            {
+              uid: 5,
+              event: named('eEventType', 11, 'Conversation finished'),
+              needed: 1,
+              filters: [[text('by a player')]],
+              condition: null,
+              world: null,
+              objective: 'Speak with the keeper',
+            },
+          ],
+        },
+      ],
+    },
+    {
+      uid: 3,
+      kind: named('eType', 1, 'Start trigger'),
+      kindValue: 1,
+      text: null,
+      linkedFrom: [],
+      sets: [
+        {
+          uid: 11,
+          goesTo: [0],
+          callbacks: [{ uid: 12, event: named('eEventType', 18, 'Item picked up'), needed: 2, filters: [], condition: null, world: null, objective: null }],
+        },
+      ],
+    },
+    { uid: 8, kind: named('eType', 3, 'Empty phase', true), kindValue: 3, text: null, linkedFrom: [], sets: [] },
+  ],
+};
+
+const WORLD: LogicView = {
+  kind: 'world',
+  portals: [
+    {
+      index: 3,
+      fromWorld: target(2006, 'World', 'Test_World_Outside'),
+      levelArea: target(2007, 'LevelArea', 'Test_Area_Gate'),
+      actor: target(2004, 'Actor', 'Test_Portal_Actor'),
+      markerSet: null,
+      pos: { x: -10.5, y: 20, z: 1 },
+      archetype: { ...link(2008, 'GameBalance', 'Test_Archetypes'), kind: 'gbid', name: 'TestDungeon', value: 77, gbType: 90 },
+      destLevelArea: null,
+      destSubzone: null,
+      objectiveQuest: null,
+      conditions: [['visibility', target(2001, 'Condition', 'Test_Cond_Gate')]],
+      entrance: null,
+      arrivals: [],
+    },
+  ],
+  arrivals: [],
+  markerPortals: [],
+  referencedBy: [
+    { kind: 'sno', source: { id: 2002, sno: 2002, group: 'Quest', name: 'Test_Quest_Lantern', display: null }, paths: ['.snoWorld'], count: 1, detail: null },
+  ],
+  notes: [],
+};
+
+function renderAt(path: string) {
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
+  render(<App router={router} />);
+  return router;
+}
+
+beforeEach(() => {
+  vi.mocked(api.listBuilds).mockResolvedValue([readyBuild]);
+  vi.mocked(api.entityHeader).mockImplementation(async (_build, sno) => HEADERS[sno] ?? null);
+  vi.mocked(api.entityLogic).mockImplementation(async (_build, sno) =>
+    sno === 2001 ? CONDITION : sno === 2002 ? QUEST : sno === 2003 ? WORLD : null,
+  );
+  vi.mocked(api.conditionTrees).mockImplementation(async (_build, snos) =>
+    snos.map((sno) => ({
+      sno,
+      view: { roots: [leaf('TestInnerSubcondition', [text('Player is in a test rift')])], unknownTypes: [] },
+      error: null,
+    })),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  vi.clearAllMocks();
+});
+
+describe('flow layout', () => {
+  test('columns follow the links from the start trigger; unlinked phases are set apart', () => {
+    const layout = layoutFlow([
+      { uid: 0, kindValue: 0, sets: [{ goesTo: [5] }] },
+      { uid: 3, kindValue: 1, sets: [{ goesTo: [0] }] },
+      { uid: 5, kindValue: 0, sets: [{ goesTo: [0] }, { goesTo: [99] }] },
+      { uid: 8, kindValue: 3, sets: [] },
+    ]);
+    expect(layout.nodes).toEqual([
+      { uid: 3, rank: 0, row: 0 },
+      { uid: 0, rank: 1, row: 0 },
+      { uid: 5, rank: 2, row: 0 },
+    ]);
+    expect(layout.unlinked).toEqual([8]);
+    expect(layout.edges).toEqual([
+      { from: 0, to: 5, back: false },
+      { from: 3, to: 0, back: false },
+      { from: 5, to: 0, back: true },
+    ]);
+    expect([layout.ranks, layout.rows]).toEqual([3, 1]);
+  });
+
+  test('without a start trigger, phases nothing links into start the flow', () => {
+    const layout = layoutFlow([
+      { uid: 1, kindValue: 0, sets: [{ goesTo: [2, 3] }] },
+      { uid: 2, kindValue: 0, sets: [] },
+      { uid: 3, kindValue: 0, sets: [] },
+    ]);
+    expect(layout.nodes.map((n) => [n.uid, n.rank, n.row])).toEqual([
+      [1, 0, 0],
+      [2, 1, 0],
+      [3, 1, 1],
+    ]);
+  });
+});
+
+describe('logic tab', () => {
+  test('a condition opens on its plain-English tree', async () => {
+    renderAt('/entity/test-build/2001');
+    expect(await screen.findByText('All of')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Logic' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Torment X')).toBeInTheDocument();
+    expect(screen.getByText('NOT')).toBeInTheDocument();
+    expect(screen.getByText('(by name)')).toBeInTheDocument();
+    expect(screen.getByText('eState 7')).toBeInTheDocument();
+    expect(screen.getByText('phase 3')).toBeInTheDocument();
+    expect(screen.getByText(/No template yet for TestMadeUpSubcondition/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Show fields' }));
+    expect(screen.getByText('PlayerWorldTierSubcondition')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show this condition' }));
+    expect(await screen.findByText('Player is in a test rift')).toBeInTheDocument();
+    expect(api.conditionTrees).toHaveBeenCalledWith('test-build', [2005]);
+  });
+
+  test('the Fields tab is still one click away and keeps its URL', async () => {
+    const router = renderAt('/entity/test-build/2001');
+    await screen.findByText('All of');
+    fireEvent.click(screen.getByRole('tab', { name: 'Fields' }));
+    expect(router.state.location.search).toEqual({ tab: 'fields' });
+    fireEvent.keyDown(window, { key: 'c' });
+    expect(await screen.findByText('All of')).toBeInTheDocument();
+    expect(router.state.location.search).toEqual({});
+  });
+
+  test('a quest shows its phases, links and objectives', async () => {
+    renderAt('/entity/test-build/2002');
+    const start = await screen.findByRole('region', { name: 'Phase 3' });
+    expect(screen.getByRole('tab', { name: 'Quest flow' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('img', { name: 'Phases and the links between them' })).toBeInTheDocument();
+    expect(within(start).getByText('Item picked up')).toBeInTheDocument();
+    expect(within(start).getByText('×2')).toBeInTheDocument();
+    expect(within(start).getByRole('button', { name: 'phase 0' })).toBeInTheDocument();
+
+    const step = screen.getByRole('region', { name: 'Phase 0' });
+    expect(within(step).getByText('Bring the lantern home.')).toBeInTheDocument();
+    expect(within(step).getByText('Speak with the keeper')).toBeInTheDocument();
+    expect(within(step).getByText('by a player')).toBeInTheDocument();
+    expect(within(step).getByText(/no link/)).toBeInTheDocument();
+    expect(screen.getByText(/Not linked to other phases/)).toBeInTheDocument();
+    expect(screen.getByText('Starts when')).toBeInTheDocument();
+  });
+
+  test('a world answers "how do I get in?"', async () => {
+    renderAt('/entity/test-build/2003?tab=logic');
+    expect(await screen.findByText('Portals into this world')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'How do I get in?' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('global marker #3')).toBeInTheDocument();
+    expect(screen.getByText('visible when')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Test_Cond_Gate/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /TestDungeon/ })).toBeInTheDocument();
+    expect(screen.getByText(/at -10\.5, 20\.0, 1\.0/)).toBeInTheDocument();
+    expect(screen.getByText("the world's default start")).toBeInTheDocument();
+    expect(screen.getByText('Quests and conditions that name it')).toBeInTheDocument();
+  });
+
+  test('files without logic have no Logic tab', async () => {
+    vi.mocked(api.entityPlacements).mockResolvedValue({
+      setsTotal: 0,
+      setsOffset: 0,
+      sets: [],
+      globalTotal: 1,
+      global: [
+        {
+          index: 3,
+          roles: ['actor'],
+          actor: target(2004, 'Actor', 'Test_Portal_Actor'),
+          markerSet: null,
+          world: target(2006, 'World', 'Test_World_Outside'),
+          levelArea: null,
+          condition: null,
+          pos: { x: 1, y: 2, z: 3 },
+          data: 'Portal',
+          destWorld: target(2003, 'World', 'Test_World_Cave'),
+          conditions: [['visibility', target(2001, 'Condition', 'Test_Cond_Gate')]],
+        },
+      ],
+      globalNote: null,
+      elapsedMs: 1,
+    });
+    renderAt('/entity/test-build/2004?tab=places');
+    expect(await screen.findByText('Global markers')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Logic|Quest flow|How do I get in/ })).not.toBeInTheDocument();
+    expect(screen.getByText('leads to')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Test_World_Cave/ })).toBeInTheDocument();
+    expect(screen.getByText('visible when')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Read this condition' }));
+    expect(await screen.findByText('Player is in a test rift')).toBeInTheDocument();
+    expect(api.conditionTrees).toHaveBeenCalledWith('test-build', [2001]);
+  });
+});

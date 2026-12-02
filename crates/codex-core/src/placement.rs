@@ -11,7 +11,8 @@ use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-use crate::entity::{Target, target_of};
+use crate::doc::Link;
+use crate::entity::{RefKind, Target, target_of};
 use crate::search::{BRIEF_COLS, FileBrief, brief};
 
 /// Field path of a marker's placed file inside a MarkerSet.
@@ -67,6 +68,10 @@ pub struct GlobalPlacement {
     pub pos: Option<Vec3>,
     /// Data type without the `GlobalMarkerActor` prefix and `Data` suffix: Portal, PortalDest, Waypoint…
     pub data: Option<String>,
+    /// Where a portal leads.
+    pub dest_world: Option<Target>,
+    /// Conditions on the marker besides the campaign one: role (visibility / gizmo) and the Condition file.
+    pub conditions: Vec<(&'static str, Target)>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -103,18 +108,59 @@ struct TypeOnly {
 
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum OneOrMany {
-    Many(Vec<TypeOnly>),
-    One(TypeOnly),
+enum OneOrMany<T> {
+    Many(Vec<T>),
+    One(T),
 }
 
-impl OneOrMany {
-    fn first_type(&self) -> Option<&str> {
+impl<T> OneOrMany<T> {
+    fn first(&self) -> Option<&T> {
         match self {
-            OneOrMany::Many(v) => v.first().and_then(|t| t.ty.as_deref()),
-            OneOrMany::One(t) => t.ty.as_deref(),
+            OneOrMany::Many(v) => v.first(),
+            OneOrMany::One(t) => Some(t),
         }
     }
+}
+
+impl OneOrMany<TypeOnly> {
+    fn first_type(&self) -> Option<&str> {
+        self.first().and_then(|t| t.ty.as_deref())
+    }
+}
+
+#[derive(Deserialize)]
+struct GbidField {
+    #[serde(rename = "__raw__")]
+    raw: Option<i64>,
+    group: Option<i64>,
+    name: Option<String>,
+}
+
+/// `ptData` of a global marker: portal, arrival point (PortalDest), waypoint, hidden cache…
+#[derive(Deserialize)]
+struct RawGlobalData {
+    #[serde(rename = "__type__")]
+    ty: Option<String>,
+    #[serde(rename = "snoSpecifiedWorld")]
+    world: Option<SnoField>,
+    #[serde(rename = "dwEntranceNameToFind")]
+    entrance_to_find: Option<i64>,
+    #[serde(rename = "dwEntranceName")]
+    entrance_name: Option<i64>,
+    #[serde(rename = "snoPortalDestSubzone")]
+    dest_subzone: Option<SnoField>,
+    #[serde(rename = "snoPortalDestLevelArea")]
+    dest_level_area: Option<SnoField>,
+    #[serde(rename = "snoPhasingVisibilityCondition")]
+    phasing_condition: Option<SnoField>,
+    #[serde(rename = "snoGizmoCondition")]
+    gizmo_condition: Option<SnoField>,
+    #[serde(rename = "snoPortalDestObjectiveQuest")]
+    objective_quest: Option<SnoField>,
+    #[serde(rename = "snoVisibilityCondition")]
+    visibility_condition: Option<SnoField>,
+    #[serde(rename = "gbidDungeonArchetype")]
+    archetype: Option<GbidField>,
 }
 
 #[derive(Deserialize)]
@@ -126,7 +172,7 @@ struct RawMarker {
     transform: Option<Transform>,
     snoname: Option<SnoField>,
     #[serde(rename = "ptBase", default)]
-    base: Option<OneOrMany>,
+    base: Option<OneOrMany<TypeOnly>>,
 }
 
 #[derive(Deserialize)]
@@ -150,7 +196,7 @@ struct RawGlobalMarker {
     #[serde(rename = "tWorldTransform")]
     transform: Option<Transform>,
     #[serde(rename = "ptData", default)]
-    data: Option<OneOrMany>,
+    data: Option<OneOrMany<RawGlobalData>>,
 }
 
 #[derive(Deserialize)]
@@ -169,6 +215,20 @@ fn sno(f: &Option<SnoField>) -> Option<i64> {
     f.as_ref().and_then(|s| s.raw).filter(|&v| v > 0)
 }
 
+/// Where a portal leads and what gates it.
+#[derive(Debug, Clone)]
+pub struct PortalInfo {
+    pub world: Option<i64>,
+    /// `dwEntranceNameToFind`: the arrival point it looks for (None: the world's default start).
+    pub entrance: Option<u32>,
+    pub dest_subzone: Option<i64>,
+    pub dest_level_area: Option<i64>,
+    pub visibility_condition: Option<i64>,
+    pub gizmo_condition: Option<i64>,
+    pub objective_quest: Option<i64>,
+    pub archetype: Option<Link>,
+}
+
 /// A global marker with its references as plain SNO ids.
 #[derive(Debug, Clone)]
 pub struct GlobalMarker {
@@ -176,9 +236,15 @@ pub struct GlobalMarker {
     pub actor: Option<i64>,
     pub world: Option<i64>,
     pub level_area: Option<i64>,
+    /// `snoCampaignEnableCondition`.
     pub condition: Option<i64>,
     pub pos: Option<Vec3>,
     pub data: Option<String>,
+    pub portal: Option<PortalInfo>,
+    /// `dwEntranceName` of an arrival point or waypoint.
+    pub entrance_name: Option<u32>,
+    /// `snoVisibilityCondition` of map-icon markers.
+    pub visibility_condition: Option<i64>,
 }
 
 impl GlobalMarker {
@@ -190,12 +256,87 @@ impl GlobalMarker {
             (self.world, "world"),
             (self.level_area, "levelArea"),
             (self.condition, "condition"),
+            (self.portal.as_ref().and_then(|p| p.world), "destWorld"),
         ] {
-            if value == Some(sno) {
+            if value == Some(sno) && !roles.contains(&role) {
                 roles.push(role);
             }
         }
+        let gated = [
+            self.visibility_condition,
+            self.portal.as_ref().and_then(|p| p.visibility_condition),
+            self.portal.as_ref().and_then(|p| p.gizmo_condition),
+        ];
+        if gated.contains(&Some(sno)) && !roles.contains(&"condition") {
+            roles.push("condition");
+        }
         roles
+    }
+
+    /// Conditions besides the campaign one, by role.
+    pub fn extra_conditions(&self) -> Vec<(&'static str, i64)> {
+        let mut out = Vec::new();
+        let portal = self.portal.as_ref();
+        for (role, c) in [
+            ("visibility", self.visibility_condition),
+            ("visibility", portal.and_then(|p| p.visibility_condition)),
+            ("gizmo", portal.and_then(|p| p.gizmo_condition)),
+        ] {
+            if let Some(c) = c {
+                out.push((role, c));
+            }
+        }
+        out
+    }
+}
+
+/// `dwEntranceName*` values; all bits set means none.
+fn entrance(v: Option<i64>) -> Option<u32> {
+    v.and_then(|v| u32::try_from(v).ok())
+        .filter(|&v| v != u32::MAX)
+}
+
+fn archetype_link(g: &GbidField) -> Option<Link> {
+    let gbid = g.raw.filter(|&v| v != 0 && v != -1 && v != 0xFFFF_FFFF)?;
+    Some(Link {
+        kind: RefKind::Gbid,
+        sno: None,
+        group: None,
+        name: g.name.clone(),
+        display: None,
+        status: None,
+        value: Some(gbid),
+        gb_type: g.group,
+        detail: None,
+    })
+}
+
+fn global_marker(m: RawGlobalMarker) -> GlobalMarker {
+    let data = m.data.as_ref().and_then(|d| d.first());
+    let ty = data.and_then(|d| d.ty.as_deref());
+    let portal = data
+        .filter(|_| ty == Some("GlobalMarkerActorPortalData"))
+        .map(|d| PortalInfo {
+            world: sno(&d.world),
+            entrance: entrance(d.entrance_to_find),
+            dest_subzone: sno(&d.dest_subzone),
+            dest_level_area: sno(&d.dest_level_area),
+            visibility_condition: sno(&d.phasing_condition),
+            gizmo_condition: sno(&d.gizmo_condition),
+            objective_quest: sno(&d.objective_quest),
+            archetype: d.archetype.as_ref().and_then(archetype_link),
+        });
+    GlobalMarker {
+        marker_set: sno(&m.marker_set),
+        actor: sno(&m.actor),
+        world: sno(&m.world),
+        level_area: sno(&m.level_area),
+        condition: sno(&m.condition),
+        pos: m.transform.and_then(|t| t.wp),
+        data: ty.map(data_name),
+        portal,
+        entrance_name: data.and_then(|d| entrance(d.entrance_name)),
+        visibility_condition: data.and_then(|d| sno(&d.visibility_condition)),
     }
 }
 
@@ -212,15 +353,7 @@ pub fn parse_global_markers(bytes: &[u8]) -> Result<Vec<GlobalMarker>> {
         .content
         .into_iter()
         .flat_map(|c| c.actors)
-        .map(|m| GlobalMarker {
-            marker_set: sno(&m.marker_set),
-            actor: sno(&m.actor),
-            world: sno(&m.world),
-            level_area: sno(&m.level_area),
-            condition: sno(&m.condition),
-            pos: m.transform.and_then(|t| t.wp),
-            data: m.data.as_ref().and_then(|d| d.first_type()).map(data_name),
-        })
+        .map(global_marker)
         .collect())
 }
 
@@ -289,7 +422,39 @@ impl PlacementCache {
     }
 }
 
-/// A file inside the build's json folder; index paths that would leave it are refused.
+/// The build's parsed `global_markers` (cached); None when the build has no such file.
+pub fn global_markers_of(
+    conn: &Connection,
+    root: &Path,
+    cache: &PlacementCache,
+) -> Result<Option<Arc<Vec<GlobalMarker>>>> {
+    let rel: Option<String> = conn
+        .query_row(
+            "SELECT f.relpath FROM file f JOIN grp g ON g.id = f.grp
+             WHERE g.name = 'Global' AND f.name = 'global_markers' LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match rel {
+        None => Ok(None),
+        Some(rel) => {
+            let path = crate::util::inside(root, &rel)?;
+            Ok(Some(cache.global_markers(&path)?))
+        }
+    }
+}
+
+/// True when a Subzone lists the MarkerSet as authored in world coordinates.
+pub fn is_world_set(conn: &Connection, marker_set: i64) -> Result<bool> {
+    let Some(p) = path_id(conn, WORLD_SET_PATH)? else {
+        return Ok(false);
+    };
+    Ok(conn
+        .prepare_cached("SELECT 1 FROM sno_ref WHERE dst = ?1 AND path = ?2 LIMIT 1")?
+        .exists(params![marker_set, p])?)
+}
+
 fn path_id(conn: &Connection, path: &str) -> Result<Option<i64>> {
     Ok(conn
         .prepare_cached("SELECT id FROM path WHERE path = ?1")?
@@ -324,7 +489,6 @@ pub fn placements(
             params![sno_id, marker_path],
             |r| r.get(0),
         )?;
-        let world_path = path_id(conn, WORLD_SET_PATH)?;
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT {BRIEF_COLS}, f.relpath FROM (SELECT DISTINCT src FROM sno_ref WHERE dst = ?1 AND path = ?2) s
              JOIN file f ON f.id = s.src JOIN grp g ON g.id = f.grp
@@ -336,12 +500,7 @@ pub fn placements(
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         for (set, relpath) in rows {
-            let world_coords = match world_path {
-                Some(p) => conn
-                    .prepare_cached("SELECT 1 FROM sno_ref WHERE dst = ?1 AND path = ?2 LIMIT 1")?
-                    .exists(params![set.sno, p])?,
-                None => false,
-            };
+            let world_coords = is_world_set(conn, set.sno)?;
             let read = crate::util::inside(root, &relpath)
                 .and_then(|path| Ok(std::fs::read(path)?))
                 .and_then(|bytes| markers_placing(&bytes, sno_id));
@@ -358,52 +517,51 @@ pub fn placements(
         }
     }
 
-    let gm_rel: Option<String> = conn
-        .query_row(
-            "SELECT f.relpath FROM file f JOIN grp g ON g.id = f.grp
-             WHERE g.name = 'Global' AND f.name = 'global_markers' LIMIT 1",
-            [],
-            |r| r.get(0),
-        )
-        .optional()?;
-    match gm_rel {
-        None => out.global_note = Some("This build has no global_markers file.".into()),
-        Some(rel) => match crate::util::inside(root, &rel).and_then(|p| cache.global_markers(&p)) {
-            Err(e) => out.global_note = Some(format!("Couldn't read global_markers: {e:#}")),
-            Ok(list) => {
-                let mut targets: HashMap<i64, Option<Target>> = HashMap::new();
-                let mut target = |id: Option<i64>| -> Result<Option<Target>> {
-                    let Some(id) = id else { return Ok(None) };
-                    if let Some(t) = targets.get(&id) {
-                        return Ok(t.clone());
-                    }
-                    let t = target_of(conn, id)?;
-                    targets.insert(id, t.clone());
-                    Ok(t)
-                };
-                for (index, m) in list.iter().enumerate() {
-                    let roles = m.roles(sno_id);
-                    if roles.is_empty() {
-                        continue;
-                    }
-                    out.global_total += 1;
-                    if out.global.len() >= MAX_GLOBAL {
-                        continue;
-                    }
-                    out.global.push(GlobalPlacement {
-                        index,
-                        roles,
-                        actor: target(m.actor)?,
-                        marker_set: target(m.marker_set)?,
-                        world: target(m.world)?,
-                        level_area: target(m.level_area)?,
-                        condition: target(m.condition)?,
-                        pos: m.pos,
-                        data: m.data.clone(),
-                    });
+    match global_markers_of(conn, root, cache) {
+        Ok(None) => out.global_note = Some("This build has no global_markers file.".into()),
+        Err(e) => out.global_note = Some(format!("Couldn't read global_markers: {e:#}")),
+        Ok(Some(list)) => {
+            let mut targets: HashMap<i64, Option<Target>> = HashMap::new();
+            let mut target = |id: Option<i64>| -> Result<Option<Target>> {
+                let Some(id) = id else { return Ok(None) };
+                if let Some(t) = targets.get(&id) {
+                    return Ok(t.clone());
                 }
+                let t = target_of(conn, id)?;
+                targets.insert(id, t.clone());
+                Ok(t)
+            };
+            for (index, m) in list.iter().enumerate() {
+                let roles = m.roles(sno_id);
+                if roles.is_empty() {
+                    continue;
+                }
+                out.global_total += 1;
+                if out.global.len() >= MAX_GLOBAL {
+                    continue;
+                }
+                out.global.push(GlobalPlacement {
+                    index,
+                    roles,
+                    actor: target(m.actor)?,
+                    marker_set: target(m.marker_set)?,
+                    world: target(m.world)?,
+                    level_area: target(m.level_area)?,
+                    condition: target(m.condition)?,
+                    pos: m.pos,
+                    data: m.data.clone(),
+                    dest_world: target(m.portal.as_ref().and_then(|p| p.world))?,
+                    conditions: m
+                        .extra_conditions()
+                        .into_iter()
+                        .map(|(role, c)| Ok(target(Some(c))?.map(|t| (role, t))))
+                        .collect::<Result<Vec<_>>>()?
+                        .into_iter()
+                        .flatten()
+                        .collect(),
+                });
             }
-        },
+        }
     }
     out.elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
     Ok(out)
@@ -424,10 +582,15 @@ mod tests {
     const GLOBAL: &str = r#"{"__fileName__": "__synthetic__", "ptContent": [{"arGlobalMarkerActors": [
       {"snoMarkerSet": {"__raw__": 9100}, "snoActor": {"__raw__": 9006}, "snoWorld": {"__raw__": 9200},
        "tWorldTransform": {"wp": {"x": 10, "y": 20, "z": 30}}, "snoCampaignEnableCondition": null,
-       "snoLevelArea": {"__raw__": 9300}, "ptData": [{"__type__": "GlobalMarkerActorPortalData"}]},
+       "snoLevelArea": {"__raw__": 9300}, "ptData": [{"__type__": "GlobalMarkerActorPortalData",
+         "snoSpecifiedWorld": {"__raw__": 9400}, "dwEntranceNameToFind": 4294967295,
+         "snoPhasingVisibilityCondition": {"__raw__": 9500}, "snoGizmoCondition": null,
+         "gbidDungeonArchetype": {"__raw__": 77, "__type__": "DT_GBID", "group": 90, "name": "SynthArchetype"}}]},
       {"snoMarkerSet": null, "snoActor": {"__raw__": 9007}, "snoWorld": {"__raw__": 9200},
        "tWorldTransform": {"wp": {"x": 1, "y": 2, "z": 3}}, "snoCampaignEnableCondition": {"__raw__": 9006},
-       "ptData": []}
+       "ptData": []},
+      {"snoActor": {"__raw__": 9008}, "snoWorld": {"__raw__": 9400}, "tWorldTransform": {"wp": {"x": 0, "y": 0, "z": 0}},
+       "ptData": [{"__type__": "GlobalMarkerActorPortalDestData", "dwEntranceName": 5150}]}
     ]}]}"#;
 
     #[test]
@@ -451,7 +614,17 @@ mod tests {
     #[test]
     fn global_markers_and_roles() {
         let g = parse_global_markers(GLOBAL.as_bytes()).unwrap();
-        assert_eq!(g.len(), 2);
+        assert_eq!(g.len(), 3);
+        let portal = g[0].portal.as_ref().unwrap();
+        assert_eq!(portal.world, Some(9400));
+        assert_eq!(portal.entrance, None);
+        assert_eq!(portal.archetype.as_ref().unwrap().value, Some(77));
+        assert_eq!(g[0].extra_conditions(), vec![("visibility", 9500)]);
+        assert_eq!(g[0].roles(9400), vec!["destWorld"]);
+        assert_eq!(g[0].roles(9500), vec!["condition"]);
+        assert_eq!(g[2].data.as_deref(), Some("PortalDest"));
+        assert_eq!(g[2].entrance_name, Some(5150));
+        assert!(g[2].portal.is_none());
         assert_eq!(g[0].data.as_deref(), Some("Portal"));
         assert_eq!(
             g[0].pos,

@@ -207,6 +207,8 @@ export interface EntityHeader {
   status: RefStatus;
   stringLists: FileBrief[];
   entity: FileBrief | null;
+  /** Which Logic view the file has, if any. */
+  logic: LogicKind | null;
 }
 
 export interface RefTarget {
@@ -443,6 +445,10 @@ export interface GlobalPlacement {
   condition: RefTarget | null;
   pos: Vec3 | null;
   data: string | null;
+  /** Where a portal leads. */
+  destWorld: RefTarget | null;
+  /** Conditions besides the campaign one: [role (visibility / gizmo), Condition file]. */
+  conditions: [string, RefTarget][];
 }
 
 export interface Placements {
@@ -458,6 +464,186 @@ export interface Placements {
 export async function entityPlacements(buildId: string, sno: number, offset = 0, limit = 50): Promise<Placements> {
   requireTauri();
   return invoke<Placements>('entity_placements', { buildId, sno, offset, limit });
+}
+
+// ---- Readable logic (M4) ----
+
+export type LogicKind = 'condition' | 'quest' | 'world' | 'inline';
+export type EnumSource = 'seed' | 'export' | 'user';
+
+/** One piece of a sentence. */
+export type LogicPart =
+  | { t: 'text'; text: string }
+  | { t: 'value'; text: string }
+  | { t: 'link'; link: JsonLink }
+  | {
+      t: 'enum';
+      field: string;
+      key: string | null;
+      value: number;
+      name: string | null;
+      /** Inferred with less than high confidence: shown with a "?". */
+      uncertain: boolean;
+      confidence: string | null;
+      note: string | null;
+      source: EnumSource | null;
+    }
+  | { t: 'step'; kind: 'phase' | 'callback'; quest: number | null; uid: number; text: string | null };
+
+export interface CondNode {
+  ty: string;
+  kind: 'all' | 'any' | 'atLeast' | 'not' | 'leaf' | 'ref';
+  negate: boolean;
+  /** The sentence already reads negatively, so no NOT tag. */
+  negationInText: boolean;
+  parts: LogicPart[];
+  children: CondNode[];
+  /** False when the type has no template and is shown by name with its fields. */
+  templated: boolean;
+  fields: [string, string][];
+}
+
+export interface ConditionView {
+  roots: CondNode[];
+  unknownTypes: string[];
+}
+
+export interface QuestCallback {
+  uid: number;
+  event: LogicPart;
+  needed: number;
+  filters: LogicPart[][];
+  condition: JsonLink | null;
+  world: JsonLink | null;
+  objective: string | null;
+}
+
+export interface CallbackSet {
+  uid: number;
+  /** Phases this set moves the quest to (empty: left to the server script). */
+  goesTo: number[];
+  callbacks: QuestCallback[];
+}
+
+export interface QuestPhase {
+  uid: number;
+  kind: LogicPart;
+  kindValue: number;
+  text: string | null;
+  sets: CallbackSet[];
+  linkedFrom: number[];
+}
+
+export interface QuestFlow {
+  startCondition: JsonLink | null;
+  requiredQuests: JsonLink[];
+  phases: QuestPhase[];
+  unknownTypes: string[];
+}
+
+export interface PortalIn {
+  index: number;
+  fromWorld: RefTarget | null;
+  levelArea: RefTarget | null;
+  actor: RefTarget | null;
+  markerSet: RefTarget | null;
+  pos: Vec3 | null;
+  archetype: JsonLink | null;
+  destLevelArea: RefTarget | null;
+  destSubzone: RefTarget | null;
+  objectiveQuest: RefTarget | null;
+  conditions: [string, RefTarget][];
+  entrance: number | null;
+  arrivals: number[];
+}
+
+export interface Arrival {
+  index: number;
+  actor: RefTarget | null;
+  markerSet: RefTarget | null;
+  levelArea: RefTarget | null;
+  pos: Vec3 | null;
+  entrance: number | null;
+}
+
+export interface MarkerPortal {
+  markerSet: FileBrief;
+  nid: number;
+  actor: RefTarget | null;
+  kind: string | null;
+  pos: Vec3 | null;
+  worldCoords: boolean;
+}
+
+export interface Entrances {
+  portals: PortalIn[];
+  arrivals: Arrival[];
+  markerPortals: MarkerPortal[];
+  referencedBy: InRef[];
+  notes: string[];
+}
+
+export interface InlineCondition {
+  path: string;
+  nodes: CondNode[];
+}
+
+export interface InlineConditions {
+  inline: InlineCondition[];
+  referenced: OutRef[];
+  unknownTypes: string[];
+}
+
+export type LogicView =
+  | ({ kind: 'condition' } & ConditionView)
+  | ({ kind: 'quest' } & QuestFlow)
+  | ({ kind: 'world' } & Entrances)
+  | ({ kind: 'inline' } & InlineConditions);
+
+export interface ConditionEntry {
+  sno: number;
+  view: ConditionView | null;
+  error: string | null;
+}
+
+export interface EnumName {
+  name: string;
+  confidence: string | null;
+  note: string | null;
+  source: EnumSource;
+}
+
+export interface EnumValue {
+  value: number;
+  current: EnumName;
+  /** The inferred or exported name underneath your own. */
+  base: EnumName | null;
+}
+
+export interface EnumGroup {
+  key: string;
+  values: EnumValue[];
+}
+
+export async function entityLogic(buildId: string, sno: number): Promise<LogicView | null> {
+  requireTauri();
+  return invoke<LogicView | null>('entity_logic', { buildId, sno });
+}
+
+export async function conditionTrees(buildId: string, snos: number[]): Promise<ConditionEntry[]> {
+  requireTauri();
+  return invoke<ConditionEntry[]>('condition_trees', { buildId, snos });
+}
+
+export async function enumTable(buildId: string | null): Promise<EnumGroup[]> {
+  if (!inTauri()) return [];
+  return invoke<EnumGroup[]>('enum_table', { buildId });
+}
+
+/** Names an enum value; an empty name drops yours so the inferred one shows again. */
+export async function setEnumName(key: string, value: number, name: string | null, note: string | null = null): Promise<void> {
+  requireTauri();
+  await invoke('set_enum_name', { key, value, name, note });
 }
 
 // ---- Compare (M3) ----
