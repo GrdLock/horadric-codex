@@ -12,45 +12,237 @@
 > **Fan-made tool.** Not affiliated with, endorsed or sponsored by Blizzard Entertainment.
 > Diablo, Diablo IV and the Diablo IV logo (shown in the app's startup and loading animations) are trademarks of
 > Blizzard Entertainment, Inc. **This repository contains no game data**:
-> the app reads the JSON files and game install on your own machine and never bundles or uploads them.
+> the app reads the JSON files on your own machine and never bundles or uploads them.
 
-## What it's for
+Diablo IV's data is spread over almost 900,000 files that point at each other by number. A quest names a
+condition, the condition names a world tier and another quest, the world is reached through a portal placed in a
+marker set somewhere else. Horadric Codex indexes an export once and then lets you search it, follow those links
+in both directions, read quest and condition logic in plain English, and see exactly what changed between two
+patches.
 
-Cross-file detective work that's impractical in a file browser:
+It's meant for anyone curious about how the game is put together. If you've never looked at game data before,
+the [Getting started](#getting-started) section walks you through it. If you have, skip to
+[Tips for dataminers](#tips-for-dataminers).
 
-- **Search** internal names, display names, string text, SNO IDs, hashes and raw numbers from one box.
-- **Follow references** between files, both ways, and open any file as an interactive **reference graph**.
-- **Read logic in plain English**: conditions, quest phases and "how do I get into this world?".
-- **Compare builds**: added, removed, changed and format-only files, field-level and label-level diffs, watch lists.
-- **Detective tools**: dangling references, files nothing references, SNO ID neighbours.
-- **Textures and maps**: decode textures from your game install and plot world coordinates.
-- **Notebooks** with Markdown export, and a command-line tool (`hcodex`) plus MCP server so Claude can query the same index.
+## What you can do with it
 
-## Status
+- **Search everything from one box**: internal file names, in-game display names, text, SNO IDs, GBIDs,
+  label hashes and raw numbers.
+- **Open any file** as a readable tree in which every reference is a clickable link, and see what references it in
+  return, grouped by type and by the field that holds the reference.
+- **Explore a reference graph** that grows outward from a file, filtered by depth, direction and group.
+- **Read logic in plain English**:
+  - conditions as a tree of tests ("Player's world tier ≥ Torment X");
+  - quests as a flow chart of phases with what each one waits for;
+  - worlds with a "How do I get in?" view that lists the portals leading there and the conditions that gate them.
+- **Compare two builds**: added, removed, renamed and modified files, and for each modified file whether anything
+  changed beyond formatting noise, down to the field and the word.
+- **See where things are placed**: the marker sets and global markers that put an actor in the world, with world
+  coordinates and the conditions that switch them on.
 
-| Milestone | Scope | State |
-|---|---|---|
-| M0 | Repo, app shell (Fluent UI, Mica, light/dark), CLI stub, CI, data guard | ✅ done |
-| M1 | Indexer (per-build SQLite + full-text search), search | ✅ done |
-| M2 | Entity view, references, basic graph | ✅ done |
-| M3 | Two-build compare | ✅ done |
-| M4 | Plain-English conditions and quests | next |
-| M5 | Compare+ and detective tools | |
-| M6 | Textures and world map | |
-| M7 | Graph+, notebooks, full CLI and MCP server | |
+## Why it reads JSON exports instead of the game files
 
-## Build from source
+The game keeps its data in Blizzard's CASC archives: about 200 compressed files of 1 GB each, partly
+encrypted, holding records in binary formats that change with every patch. Reading them means locating each
+record, decompressing it and decoding it with the format definitions for that exact build. d4data already does
+that work and keeps up with every patch, and its output is plain JSON with readable field names.
 
-Requirements: Windows 11, [Rust](https://rustup.rs) (stable, MSVC), Visual Studio C++ Build Tools, Node.js 24.
-WebView2 ships with Windows 11.
+Horadric Codex is built for questions that touch the whole data set at once. Who references this file? Which
+files contain this number? What changed across 46,000 modified files between two patches? Each of those means
+looking at every one of the ~880,000 records. Decoding them from the archives for every question would be far too
+slow. Instead, d4data decodes them once, Horadric Codex indexes the JSON once into a local database, and from
+then on most questions take milliseconds.
+
+Working from exports has other benefits too:
+
+- **Several builds side by side.** Your game install only holds the current patch. An export folder keeps a patch
+  around, so you can compare 3.2.4 with 3.3.0 long after you've updated, or look at a PTR build next to live.
+- **No game needed.** The app works without Diablo IV installed and never touches the game or Battle.net.
+- **The same names everyone else uses.** File and field names are d4data's, so what you find lines up with what
+  other dataminers and tools refer to.
+
+## Getting started
+
+### What you need
+
+- Windows 11.
+- A d4data JSON export. A full export is about 20 GB.
+- About 1.5 GB of free space per build you index (more with decimal numbers), on the drive that holds your user
+  profile.
+
+### 1. Get the data
+
+The d4data project publishes exports of the current patch in its GitHub repository. The easiest way to get one is
+with [Git for Windows](https://git-scm.com/download/win):
 
 ```powershell
-npm install          # also enables the pre-commit data guard
-npm run dev          # run the app with hot reload
-npm run build        # release build + installer (NSIS)
+git clone --depth 1 https://github.com/DiabloTools/d4data.git
 ```
 
-Checks (the same ones CI runs):
+This downloads only the latest version (no history) into a `d4data` folder. Inside, the `json` folder (with
+`base`, `enUS_Text` and `enUS_Speech` in it) is what Horadric Codex reads. To update later, run `git pull` in that
+folder.
+
+Want to compare patches? Keep a copy of the `json` folder before you update, for example `json_3.2.4`. Each copy
+can be indexed as its own build.
+
+### 2. Install the app
+
+Download the latest `…_x64-setup.exe` from the [Releases](https://github.com/GrdLock/horadric-codex/releases) page
+and run it. It installs for your Windows account only. If no release is listed yet, see
+[Build it yourself](#build-it-yourself).
+
+The installer isn't code-signed, so Windows SmartScreen may say "Windows protected your PC". Choose **More info**,
+then **Run anyway**.
+
+### 3. Index a build
+
+1. On **Home**, choose **Add build…**, then **Choose folder…** and pick the `json` folder (or the folder above
+   it).
+2. The dialog shows what it found: the game version, the sections and the helper files. Give the build a name you'll
+   recognise, such as "3.3.0 live" or "3.3.0 PTR".
+3. Start indexing. The first index of a full export takes around 10 minutes. Much of that time is Windows Defender
+   scanning each file as it's opened. A progress bar and a live log show what's happening, and you can keep using
+   the app.
+
+You can cancel at any time and resume later. When the export updates, add the same folder again: only files whose
+size or date changed are read again, so it's much faster.
+
+The option **Index decimal numbers so they can be searched** makes the index larger. Turn it on if you want to
+find files by values like `0.35`.
+
+### 4. Find something
+
+Pick your build in the switcher at the top, then type in the search box (Ctrl+K jumps there). You can type:
+
+- part of a file name: `Lantern`, `QST_`, `Bounty`
+- an in-game name or a phrase from item, quest or dialogue text
+- an SNO ID (the number every game file has) or a `Group/Name` such as `Quest/QST_Example`
+- a number that appears in a file
+
+Results are grouped by kind (Files, Display names, Text, GBIDs & hashes, Numbers), and the chips at the top filter
+them. Move with the arrow keys or J/K and press Enter to open one.
+
+### 5. Read a file
+
+Opening a file shows its group, SNO ID and display name, and a set of tabs:
+
+| Tab | What it shows |
+|---|---|
+| **Fields** | The file as a tree. References to other files are chips you can click. A chip also tells you when its target is encrypted, replaced, not exported or missing. |
+| **References** | Everything this file points at. |
+| **Referenced by** | Everything that points at this file, grouped by group and by the field that holds the reference. |
+| **Strings** | The file's text (names, descriptions, dialogue) with the game's colour and icon markup rendered. |
+| **Logic** | Plain-English logic, when the file has any (see below). |
+| **Placements** | Where it's placed in the world: marker sets, global markers, world coordinates and conditions. |
+| **Raw** | The JSON exactly as exported. |
+| **Graph** | A reference graph starting from this file. |
+
+The Logic tab appears only on files that have logic. Alt+← and Alt+→ (or the mouse side buttons) go back and
+forward, and **P** pins the file to Home.
+
+### 6. Read logic in plain English
+
+The Logic tab changes with the kind of file:
+
+- **Conditions** read as a tree: "All of", "Any of", "None of", each test in words. A condition that uses another
+  condition can be expanded in place. **Show fields** reveals the raw values behind each line.
+- **Quests** show a **Quest flow**: a diagram of the phases and the links between them, then a card per phase with
+  its journal text, the events it waits for (with counts, filters and conditions) and the phase it leads to. Click a
+  phase in the diagram to jump to its card.
+- **Worlds** answer **How do I get in?**: the portals that lead into the world, where they stand, what makes
+  them visible or usable, and where you arrive. It also lists other markers, quests and conditions that mention the
+  world.
+- **Other files** that contain conditions (items, actors, and so on) list them under **Conditions**.
+
+**About the names in these views.** The export stores many settings as plain numbers. Some of their meanings come
+from d4data's enum files. The rest the app infers from how the data uses them. Guesses are marked with an orange
+**?**. If you know better, rename a value in **Settings → Enum names**. Your names take priority and apply
+everywhere. A number with no known name stays a number, so nothing is hidden.
+
+### 7. Explore the graph
+
+**Graph** (or the Graph tab of any file) draws a file and its neighbours. Set the depth, the direction
+(References, Referenced by or Both ways), which groups to include and how many nodes to allow. **Hide art** drops
+textures, materials and similar files that mostly add clutter. Double-click a node to expand or collapse it, and
+click one to see its details. You can save the picture as a PNG or copy it.
+
+### 8. Compare two builds
+
+With two builds indexed, open **Compare** and pick the older and the newer build. Pairing the files takes a few
+seconds. Files are matched by path, and renames are recognised by their SNO ID. Then every modified file is
+compared field by field in the background, which takes about a minute for a typical patch. Each modified file gets
+a verdict:
+
+- **Real change**: at least one change that isn't formatting noise.
+- **Format only**: every change is a known kind of noise, such as renumbered marker IDs or rebaked data.
+- **Same content**: only ignored bookkeeping fields differ.
+
+Filter by group, kind of change or file name, and open a file to see a side-by-side diff of its fields and its text
+(word by word). Art and audio groups are hidden by default. Turn on **Include art and audio groups** to see them.
+Results are saved, so reopening a comparison is instant. Home also shows what changed in the selected build since
+another one.
+
+### Keyboard shortcuts
+
+Press **?** in the app for the full list. The most useful:
+
+| Keys | Action |
+|---|---|
+| Ctrl+K | Search |
+| Ctrl+1 … Ctrl+9 | Switch section |
+| Alt+← / Alt+→ | Back / forward |
+| J / K or ↑ / ↓, Enter | Move through results and open one |
+| F, O, I, S, C, L, R, G | On a file: Fields, References, Referenced by, Strings, Logic, Placements, Raw, Graph |
+| P | Pin the open file |
+
+The Detective, Map, Textures and Notebooks sections in the left rail aren't available yet.
+
+## Tips for dataminers
+
+- **Keys.** Anywhere a file is asked for, an SNO ID, `Group/Name` or a bare internal name works.
+- **References are detected only from d4data's type markers** (`DT_SNO`, `DT_SNO_NAME`, `DT_GBID`,
+  `MarkerHandle`), never guessed from numbers. File-level edges are checked against d4data's own
+  `outgoingSnoReferences.json` after every index, and the result is in the build's log.
+- **Reference status.** A target that can't be shown is labelled **encrypted** (listed in
+  `EncryptedSNOs.dat`), **replaced**, **not exported** (its group isn't in the export) or **missing**.
+  Encrypted content can't be read, and the app says so instead of guessing.
+- **GBIDs and label hashes** are resolved with the game's ×33 name hash, so a GameBalance row or StringList label
+  can be found from its name and vice versa. When a label hash appears in more than one StringList, the app shows
+  the most likely list and how many others use the same label.
+- **Placements.** World positions are composed from scene chunks, prefab marker sets and marker transforms. Zone
+  marker sets that a Subzone lists are already in world coordinates. Global markers carry their own world
+  transform and conditions.
+- **Noise rules** in Compare cover things like `__typeHash__`, renumbered marker `nID`s, rebaked bounds and the
+  3.3.0 `eAttribute` shift. A file's diff has a switch to show the rows they filtered out.
+- **Inferred names are opinions.** Every inferred enum name carries a confidence. When the meaning matters, check
+  **Show fields** or the Raw tab.
+
+## Privacy and safety
+
+- The app only **reads** your JSON folders. It never changes, moves or deletes anything in them.
+- Everything it writes (indexes, comparison results, your enum names, logs) goes to
+  `%LOCALAPPDATA%\HoradricCodex`. The only exception is the window's own browser data (your theme and your pinned
+  and recent files), which WebView2 keeps in `%LOCALAPPDATA%\io.github.grdlock.horadriccodex`.
+- **Remove index…** on a build's card deletes that build's index. To remove everything, uninstall the app and
+  delete both folders.
+- It makes **no network connections**: no telemetry, no update checks, no accounts.
+
+## Build it yourself
+
+You need Windows 11, [Rust](https://rustup.rs) (stable, MSVC toolchain), the Visual Studio C++ Build Tools
+(the "Desktop development with C++" workload) and [Node.js](https://nodejs.org) 24. WebView2 ships with
+Windows 11.
+
+```powershell
+git clone https://github.com/GrdLock/horadric-codex.git
+cd horadric-codex
+npm install          # also turns on the pre-commit data guard
+npm run dev          # run the app with hot reload
+npm run build        # optimised build plus the NSIS installer, in target\release\bundle\nsis
+```
+
+The checks CI runs:
 
 ```powershell
 npm run ui:build; npm run ui:test
@@ -58,48 +250,52 @@ cargo fmt --all --check; cargo clippy --workspace --all-targets -- -D warnings; 
 npm run guard; pwsh scripts/guard.tests.ps1
 ```
 
-Command-line tool (`hcodex`, JSON on stdout):
+On a clean checkout, run `npm run ui:build` before the cargo commands: the Tauri crate embeds the built UI.
+
+### Command-line tool
+
+`hcodex` uses the same index as the app and prints JSON, which makes it handy for scripts and AI assistants.
 
 ```powershell
 cargo build --release -p codex-cli
-target\release\hcodex.exe index D:\exports\json --label "3.3.0 live"   # first run reads every file; later runs only changed ones
-target\release\hcodex.exe search "humming lantern" --build "3.3.0 live"
-target\release\hcodex.exe validate --build "3.3.0 live"                 # compare references with d4data's own list
-target\release\hcodex.exe get QST_Example --build "3.3.0 live"          # header, strings and references of one file
-target\release\hcodex.exe refs Actor/Example --in --build "3.3.0 live"    # who references it, per group
-target\release\hcodex.exe graph QST_Example --depth 2 --build "3.3.0 live"
-target\release\hcodex.exe hash Alpha_Row                                 # the ×33 hash used for GBIDs and labels
-target\release\hcodex.exe compare "3.2.4 live" "3.3.0 live" --fields     # pair the files, then diff the modified ones
-target\release\hcodex.exe compare "3.2.4 live" "3.3.0 live" --verdict real --group Quest
-target\release\hcodex.exe diff QST_Example --build "3.3.0 live" --vs "3.2.4 live"   # one file, field by field
+$env:Path += ";$PWD\target\release"
+
+hcodex index D:\d4data\json --label "3.3.0 live"         # Ctrl+C stops; run again to resume
+hcodex builds
+hcodex search "humming lantern" --build "3.3.0 live"
+hcodex get Quest/QST_Example --build "3.3.0 live"         # header, strings and references
+hcodex refs Actor/Example --in --build "3.3.0 live"       # who references it, per group
+hcodex graph QST_Example --depth 2 --build "3.3.0 live"
+hcodex placements Actor/Example --build "3.3.0 live"
+hcodex cond Some_Condition --text --build "3.3.0 live"    # also: quest, entrances (aliases of logic)
+hcodex enums                                              # enum names in use; enum-set to rename one
+hcodex hash Alpha_Row                                     # the ×33 hash used for GBIDs and labels
+hcodex compare "3.2.4 live" "3.3.0 live" --fields         # pair the files, then diff the modified ones
+hcodex compare "3.2.4 live" "3.3.0 live" --verdict real --group Quest
+hcodex diff QST_Example --build "3.3.0 live" --vs "3.2.4 live"
+hcodex validate --build "3.3.0 live"                      # check references against d4data's list
 ```
 
-Compare pairs the files of two builds by path (renames by SNO) in a couple of seconds, then diffs the modified
-files field by field in the background (about a minute for 46,000 files). Each modified file is judged a real
-change, format only (every change matches a noise rule, such as a renumbered marker ID or rebaked data), or
-the same content. The results are kept per pair of builds, and only changed files are diffed again after a
-re-index.
+`hcodex --help` and `hcodex <command> --help` describe every option. Set `HORADRIC_CODEX_HOME` to use a different
+data folder, for example to keep test indexes apart from your real ones.
 
-Indexing a full export (about 880,000 files, 20 GB) takes around 10 minutes the first time. Most of that is
-Windows Defender scanning each file as it is opened; re-indexing after an update only reads files whose size or
-timestamp changed. Ctrl+C (or Cancel in the app) stops after the current batch, and the next run resumes.
-`scripts/bench.ps1` times a run and reports peak memory and index size.
+### Project layout
 
-## Where things live
+- `crates/codex-core`: all the real work (indexing, queries, references, compare, logic), shared by the app and
+  the CLI.
+- `crates/codex-cli`: `hcodex`.
+- `app/src-tauri`: the Tauri 2 shell. `app/ui`: the React 19 and Fluent UI v9 front end.
+- `rules/`: the plain-English templates for conditions and quest events, and the inferred enum names.
+  These files hold only field and type names. Improvements are welcome.
+- `scripts/`: the data guard and a benchmark script.
 
-- `crates/codex-core` — all the real work (index, queries, diffs, logic, textures), shared by app and CLI.
-- `crates/codex-cli` — `hcodex`, JSON output for scripts and Claude; MCP server later.
-- `app/src-tauri` — the Tauri 2 shell. `app/ui` — React + Fluent UI v9.
-- `scripts/` — the data guard and its self-test (later: fixture builder and benchmarks).
-- The app writes only to `%LOCALAPPDATA%\HoradricCodex` (override with `HORADRIC_CODEX_HOME`).
-  Your JSON folders and game install are only ever read.
+### Keeping game data out of this repository
 
-## Keeping game data out of this repo
-
-`scripts/guard.ps1` runs as a pre-commit hook (enabled by `npm install`) and in CI. It blocks exported
-files, d4data helper files, indexes, raw game formats, images outside `assets/`, files over 1 MB, and any
-text carrying exported values. Test data made from real files stays in the git-ignored `fixtures/local/`;
-committed fixtures in `fixtures/synthetic/` are invented and marked `__synthetic__`.
+Nothing derived from game files may be committed: exports, d4data helper files, indexes, text, textures,
+screenshots of game content. `scripts/guard.ps1` runs as a pre-commit hook (turned on by `npm install`) and in CI,
+and blocks exported files, indexes, raw game formats, images outside `assets/`, files over 1 MB, and any text that
+carries exported values. Tests use invented fixtures in `fixtures/synthetic/`, marked `__synthetic__`. Samples
+made from real files belong in the git-ignored `fixtures/local/`.
 
 ## License
 
