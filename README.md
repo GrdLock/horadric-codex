@@ -10,7 +10,8 @@
 </p>
 
 > **Fan-made tool.** Not affiliated with, endorsed or sponsored by Blizzard Entertainment.
-> Diablo is a trademark of Blizzard Entertainment, Inc. **This repository contains no game data**:
+> Diablo, Diablo IV and the Diablo IV logo (shown in the app's startup and loading animations) are trademarks of
+> Blizzard Entertainment, Inc. **This repository contains no game data**:
 > the app reads the JSON files and game install on your own machine and never bundles or uploads them.
 
 ## What it's for

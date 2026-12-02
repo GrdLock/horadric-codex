@@ -40,7 +40,7 @@ body {
 
 .hc-splash-art {
   height: min(68vh, 728px);
-  aspect-ratio: 560 / 728;
+  aspect-ratio: 704 / 728;
   object-fit: contain;
   pointer-events: none;
 }

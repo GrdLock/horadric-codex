@@ -61,7 +61,7 @@ const useStyles = makeStyles({
   },
   art: {
     height: 'clamp(150px, 34vh, 330px)',
-    aspectRatio: '448 / 518',
+    aspectRatio: '562 / 518',
     objectFit: 'contain',
     pointerEvents: 'none',
     flexShrink: 1,

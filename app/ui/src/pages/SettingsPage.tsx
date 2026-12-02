@@ -101,8 +101,9 @@ export function SettingsPage() {
           folder.
         </Body1>
         <Caption1 className={styles.muted}>
-          Fan-made tool. Not affiliated with, endorsed or sponsored by Blizzard Entertainment. Diablo is a trademark of
-          Blizzard Entertainment, Inc. Game data is read from your own files and is never bundled with the app.
+          Fan-made tool. Not affiliated with, endorsed or sponsored by Blizzard Entertainment. Diablo, Diablo IV and the
+          Diablo IV logo are trademarks of Blizzard Entertainment, Inc. Game data is read from your own files and is
+          never bundled with the app.
         </Caption1>
       </section>
     </>
