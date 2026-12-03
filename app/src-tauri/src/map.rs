@@ -18,6 +18,7 @@ use codex_core::install::{self, BuildInstall, InstallInfo};
 use codex_core::map::{self, Area, AreaSpec};
 use codex_core::mesh::Heightfield;
 use codex_core::placement::{self, PlacementCache};
+use codex_core::source::Source;
 use codex_core::{paths, registry};
 use serde::Serialize;
 use tauri::State;
@@ -155,7 +156,7 @@ impl MapState {
         Ok(Some(casc))
     }
 
-    fn shared(&self, build_id: &str, root: &Path) -> Arc<SharedPayloads> {
+    fn shared(&self, build_id: &str, root: &Source) -> Arc<SharedPayloads> {
         lock(&self.shared)
             .entry(build_id.to_string())
             .or_insert_with(|| Arc::new(SharedPayloads::load(root)))
@@ -191,7 +192,7 @@ impl MapState {
 /// What the build's index, export folder and install give a map request.
 struct Ctx {
     conn: codex_core::rusqlite::Connection,
-    root: PathBuf,
+    root: Source,
     casc: Option<Arc<Casc>>,
     shared: Arc<SharedPayloads>,
 }

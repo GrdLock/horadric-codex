@@ -17,9 +17,10 @@ use codex_core::entity::{self, RefKind};
 use codex_core::enums::{self, EnumTable};
 use codex_core::graph::{self, Direction, GraphRequest};
 use codex_core::placement::PlacementCache;
+use codex_core::source::Source;
 use codex_core::{
     detective, index, install, layout, logic, map, markerdiff, paths, registry, reports, schema,
-    search,
+    search, snapshot,
 };
 use serde::Serialize;
 
@@ -127,6 +128,15 @@ enum Command {
         limit: usize,
         #[arg(long, default_value_t = 0)]
         offset: usize,
+    },
+    /// Keep a compressed copy of a build's export in the app data folder, so the build stays readable after its
+    /// folder is deleted or replaced (run again to update or resume it).
+    Snapshot {
+        #[arg(long)]
+        build: Option<String>,
+        /// Delete the snapshot instead (the index and the export folder stay).
+        #[arg(long)]
+        remove: bool,
     },
     /// Compare the index's file-level references with d4data's outgoingSnoReferences.json.
     Validate {
@@ -522,7 +532,10 @@ fn run(cli: Cli) -> Result<String> {
             let dir = builds_dir()?;
             let b = pick_build(&dir, build.as_deref())?;
             let conn = schema::open_read(&registry::db_path(&dir, &b.id))?;
-            serde_json::to_string_pretty(&index::validate_edges(&conn, Path::new(&b.root))?)?
+            serde_json::to_string_pretty(&index::validate_edges(
+                &conn,
+                &registry::source(&dir, &b),
+            )?)?
         }
         Command::Get {
             key,
@@ -538,7 +551,7 @@ fn run(cli: Cli) -> Result<String> {
                 Some(f) => {
                     let json = match json_depth {
                         Some(depth) => {
-                            let bytes = std::fs::read(Path::new(&b.root).join(&f.relpath))?;
+                            let bytes = src(&b)?.read(&f.relpath)?;
                             let doc = Doc::from_bytes(bytes)?;
                             let mut nodes = doc
                                 .children(
@@ -674,11 +687,10 @@ fn run(cli: Cli) -> Result<String> {
             limit,
             offset,
         } => {
-            let (_, conn) = open_build(build.as_deref())?;
-            let root = schema::get_meta(&conn, "root")?.unwrap_or_default();
+            let (b, conn) = open_build(build.as_deref())?;
             serde_json::to_string_pretty(&detective::value_files(
                 &conn,
-                std::path::Path::new(&root),
+                &src(&b)?,
                 &value,
                 group.as_deref(),
                 offset,
@@ -717,18 +729,28 @@ fn run(cli: Cli) -> Result<String> {
                 limit,
             )?)?
         }
+        Command::Snapshot { build, remove } => {
+            let dir = builds_dir()?;
+            let b = pick_build(&dir, build.as_deref())?;
+            let build_dir = dir.join(&b.id);
+            if remove {
+                snapshot::remove(&build_dir)?;
+                serde_json::to_string_pretty(&serde_json::json!({ "removed": b.id }))?
+            } else {
+                serde_json::to_string_pretty(&run_snapshot(&build_dir)?)?
+            }
+        }
         Command::Placements {
             key,
             build,
             limit,
             offset,
         } => {
-            let (_, conn) = open_build(build.as_deref())?;
+            let (b, conn) = open_build(build.as_deref())?;
             let sno = resolve_key(&conn, &key)?;
-            let root = schema::get_meta(&conn, "root")?.unwrap_or_default();
             serde_json::to_string_pretty(&codex_core::placement::placements(
                 &conn,
-                std::path::Path::new(&root),
+                &src(&b)?,
                 &codex_core::placement::PlacementCache::new(),
                 sno,
                 offset.max(0),
@@ -741,7 +763,7 @@ fn run(cli: Cli) -> Result<String> {
             let home = paths::app_data_dir();
             let view = logic::logic_for(
                 &conn,
-                Path::new(&b.root),
+                &src(&b)?,
                 home.as_deref(),
                 &PlacementCache::new(),
                 sno,
@@ -755,12 +777,12 @@ fn run(cli: Cli) -> Result<String> {
         }
         Command::Enums { key, build } => {
             let root = match open_build(build.as_deref()) {
-                Ok((b, _)) => Some(PathBuf::from(b.root)),
+                Ok((b, _)) => Some(src(&b)?),
                 Err(_) if build.is_none() => None,
                 Err(e) => return Err(e),
             };
             let home = paths::app_data_dir();
-            let table = EnumTable::load(home.as_deref(), root.as_deref());
+            let table = EnumTable::load(home.as_deref(), root.as_ref());
             let groups: Vec<_> = table
                 .groups()
                 .into_iter()
@@ -834,7 +856,7 @@ fn run(cli: Cli) -> Result<String> {
             let cmp_dir = compare::compare_dir().context("can't find the app data folder")?;
             let db = compare::ensure(&dir, &cmp_dir, &ba.id, &bb.id)?;
             if fields {
-                run_fields(&db, Path::new(&ba.root), Path::new(&bb.root))?;
+                run_fields(&db, &src(&ba)?, &src(&bb)?)?;
             }
             if watch.is_some() || report.is_some() {
                 let cmp = compare::open_read(&db)?;
@@ -869,7 +891,7 @@ fn run(cli: Cli) -> Result<String> {
             }
             if global_markers {
                 return Ok(serde_json::to_string_pretty(
-                    &markerdiff::global_marker_changes(Path::new(&ba.root), Path::new(&bb.root))?,
+                    &markerdiff::global_marker_changes(&src(&ba)?, &src(&bb)?)?,
                 )?);
             }
             let conn = compare::open_read(&db)?;
@@ -950,7 +972,7 @@ fn diff_one(key: &str, a: &str, b: &str, noise: bool) -> Result<DiffResult> {
         });
     };
     drop(conn);
-    let fd = compare::diff_now(&db, Path::new(&ba.root), Path::new(&bb.root), change.id)?
+    let fd = compare::diff_now(&db, &src(&ba)?, &src(&bb)?, change.id)?
         .context("the change disappeared while diffing")?;
     let strings = compare::string_diff(&conn_a, &conn_b, fd.change.sno_a, fd.change.sno_b)?;
     let strings = (!strings.changes.is_empty()).then_some(strings);
@@ -969,7 +991,7 @@ fn diff_one(key: &str, a: &str, b: &str, noise: bool) -> Result<DiffResult> {
     })
 }
 
-fn run_fields(db: &Path, a_root: &Path, b_root: &Path) -> Result<FieldProgress> {
+fn run_fields(db: &Path, a_root: &Source, b_root: &Source) -> Result<FieldProgress> {
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let cancel = cancel.clone();
@@ -1016,6 +1038,45 @@ fn run_fields(db: &Path, a_root: &Path, b_root: &Path) -> Result<FieldProgress> 
     }
     // then the markers of the modified marker sets
     markerdiff::run_markers(&req, &cancel, &report)
+}
+
+fn run_snapshot(build_dir: &Path) -> Result<snapshot::Summary> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let cancel = cancel.clone();
+        ctrlc::set_handler(move || {
+            eprintln!(
+                "
+hcodex: stopping after the current chunk; run again to continue…"
+            );
+            cancel.store(true, Ordering::Relaxed);
+        })?;
+    }
+    let last = std::sync::Mutex::new(Instant::now() - Duration::from_secs(10));
+    let report = |p: &snapshot::Progress| {
+        let Ok(mut last) = last.lock() else { return };
+        if last.elapsed() < Duration::from_secs(2) && p.phase == snapshot::Phase::Packing {
+            return;
+        }
+        *last = Instant::now();
+        eprintln!(
+            "  {:>7.1}s {:?} {}/{} files, {:.2} of {:.2} GB read, pack {:.2} GB, {} errors",
+            p.elapsed_ms as f64 / 1000.0,
+            p.phase,
+            p.files_done,
+            p.files_total,
+            p.bytes_done as f64 / 1e9,
+            p.bytes_total as f64 / 1e9,
+            p.pack_bytes as f64 / 1e9,
+            p.errors
+        );
+    };
+    snapshot::write(build_dir, &cancel, &report)
+}
+
+/// Where a build's export files are read from (its folder, or its snapshot).
+fn src(b: &registry::BuildInfo) -> Result<Source> {
+    Ok(registry::source(&builds_dir()?, b))
 }
 
 fn open_build(
@@ -1307,7 +1368,7 @@ fn run_map(command: MapCommand) -> Result<String> {
             install,
         } => {
             let (b, conn, casc) = open_map_build(build.as_deref(), install)?;
-            let root = PathBuf::from(&b.root);
+            let root = src(&b)?;
             let shared = SharedPayloads::load(&root);
             let mut assets = Assets::new(&conn, &root, casc.as_ref(), &shared);
             let mut out = Vec::new();
@@ -1351,7 +1412,7 @@ fn run_map(command: MapCommand) -> Result<String> {
             max,
         } => {
             let (b, conn, casc) = open_map_build(build.as_deref(), install)?;
-            let root = PathBuf::from(&b.root);
+            let root = src(&b)?;
             let shared = SharedPayloads::load(&root);
             let mut assets = Assets::new(&conn, &root, casc.as_ref(), &shared);
             let mut out = Vec::new();
@@ -1376,7 +1437,7 @@ fn run_map(command: MapCommand) -> Result<String> {
             scan,
         } => {
             let (b, conn, casc) = open_map_build(build.as_deref(), install)?;
-            let root = PathBuf::from(&b.root);
+            let root = src(&b)?;
             let shared = SharedPayloads::load(&root);
             let mut assets = Assets::new(&conn, &root, casc.as_ref(), &shared);
             let snos: Vec<i64> = conn
@@ -1443,7 +1504,7 @@ fn run_map(command: MapCommand) -> Result<String> {
             let dir = builds_dir()?;
             let b = pick_build(&dir, build.as_deref())?;
             let conn = schema::open_read(&registry::db_path(&dir, &b.id))?;
-            let root = PathBuf::from(&b.root);
+            let root = src(&b)?;
             let shared = SharedPayloads::load(&root);
             let assets = Assets::new(&conn, &root, None, &shared);
             let world = resolve_in(&conn, &key, "World")?;
@@ -1481,7 +1542,7 @@ fn run_map(command: MapCommand) -> Result<String> {
             full,
         } => {
             let (b, conn, casc) = open_map_build(build.as_deref(), install)?;
-            let root = PathBuf::from(&b.root);
+            let root = src(&b)?;
             let shared = SharedPayloads::load(&root);
             let mut assets = Assets::new(&conn, &root, casc.as_ref(), &shared);
             let spec = match (scene, world, center) {

@@ -17,7 +17,10 @@ use codex_core::graph;
 use codex_core::logic;
 use codex_core::placement::{self, PlacementCache};
 use codex_core::rusqlite::Connection;
-use codex_core::{index, layout, markerdiff, paths, patterns, registry, reports, schema, search};
+use codex_core::source::Source;
+use codex_core::{
+    index, layout, markerdiff, paths, patterns, registry, reports, schema, search, snapshot,
+};
 use serde::{Deserialize, Serialize};
 use tauri::window::{Effect, EffectsBuilder};
 use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewWindow};
@@ -103,23 +106,165 @@ struct BuildRow {
     info: registry::BuildInfo,
     running: bool,
     progress: Option<index::Progress>,
+    snapshot_running: bool,
+    snapshot_progress: Option<snapshot::Progress>,
 }
 
 #[tauri::command]
-fn list_builds(jobs: State<Jobs>) -> CmdResult<Vec<BuildRow>> {
+fn list_builds(jobs: State<Jobs>, snaps: State<SnapJobs>) -> CmdResult<Vec<BuildRow>> {
     let dir = builds_dir()?;
     let jobs = jobs.inner.lock().map_err(err)?;
+    let snaps = snaps.inner.lock().map_err(err)?;
     Ok(registry::list(&dir)
         .into_iter()
         .map(|info| {
             let job = jobs.get(&info.id);
+            let snap = snaps.get(&info.id);
             BuildRow {
                 running: job.is_some(),
                 progress: job.and_then(|j| j.progress.clone()),
+                snapshot_running: snap.is_some(),
+                snapshot_progress: snap.and_then(|j| j.progress.clone()),
                 info,
             }
         })
         .collect())
+}
+
+/// Snapshot jobs in progress, keyed by build id.
+#[derive(Default)]
+struct SnapJobs {
+    inner: Mutex<HashMap<String, SnapJob>>,
+}
+
+struct SnapJob {
+    cancel: Arc<AtomicBool>,
+    progress: Option<snapshot::Progress>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+enum SnapEvent {
+    #[serde(rename_all = "camelCase")]
+    Progress {
+        build_id: String,
+        progress: snapshot::Progress,
+    },
+    #[serde(rename_all = "camelCase")]
+    Finished {
+        build_id: String,
+        summary: snapshot::Summary,
+    },
+    #[serde(rename_all = "camelCase")]
+    Failed { build_id: String, error: String },
+}
+
+const SNAPSHOT_EVENT: &str = "snapshot-event";
+
+/// Makes or updates a build's snapshot in the background. Progress arrives as `snapshot-event` events.
+fn spawn_snapshot(app: &AppHandle, build_id: &str) -> CmdResult<()> {
+    let dir = builds_dir()?;
+    let id = checked_id(build_id)?.to_owned();
+    if app
+        .state::<Jobs>()
+        .inner
+        .lock()
+        .map_err(err)?
+        .contains_key(&id)
+    {
+        return Err("Wait for indexing to finish before keeping a snapshot.".into());
+    }
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let snaps = app.state::<SnapJobs>();
+        let mut map = snaps.inner.lock().map_err(err)?;
+        if map.contains_key(&id) {
+            return Err("A snapshot of this build is already being made.".into());
+        }
+        map.insert(
+            id.clone(),
+            SnapJob {
+                cancel: cancel.clone(),
+                progress: None,
+            },
+        );
+    }
+    let handle = app.clone();
+    let build_id = id.clone();
+    let spawned = std::thread::Builder::new()
+        .name(format!("hc-snapshot-{id}"))
+        .spawn(move || {
+            let app = handle;
+            let snaps = app.state::<SnapJobs>();
+            let report = |p: &snapshot::Progress| {
+                if let Ok(mut map) = snaps.inner.lock()
+                    && let Some(job) = map.get_mut(&build_id)
+                {
+                    job.progress = Some(p.clone());
+                }
+                let _ = app.emit(
+                    SNAPSHOT_EVENT,
+                    SnapEvent::Progress {
+                        build_id: build_id.clone(),
+                        progress: p.clone(),
+                    },
+                );
+            };
+            let result = snapshot::write(&dir.join(&build_id), &cancel, &report);
+            if let Ok(mut map) = snaps.inner.lock() {
+                map.remove(&build_id);
+            }
+            let event = match result {
+                Ok(summary) => SnapEvent::Finished {
+                    build_id: build_id.clone(),
+                    summary,
+                },
+                Err(e) => {
+                    log::warn!(target: "snapshot", "{e:#}");
+                    SnapEvent::Failed {
+                        build_id: build_id.clone(),
+                        error: anyhow_err(e),
+                    }
+                }
+            };
+            let _ = app.emit(SNAPSHOT_EVENT, event);
+        });
+    if let Err(e) = spawned {
+        if let Ok(mut map) = app.state::<SnapJobs>().inner.lock() {
+            map.remove(&id);
+        }
+        return Err(err(e));
+    }
+    Ok(())
+}
+
+/// Keeps (or updates, or resumes) a compressed copy of a build's export in the app data folder.
+#[tauri::command]
+fn start_snapshot(app: AppHandle, build_id: String) -> CmdResult<()> {
+    spawn_snapshot(&app, &build_id)
+}
+
+#[tauri::command]
+fn cancel_snapshot(snaps: State<SnapJobs>, build_id: String) -> CmdResult<()> {
+    if let Some(job) = snaps.inner.lock().map_err(err)?.get(&build_id) {
+        job.cancel.store(true, Ordering::Relaxed);
+    }
+    Ok(())
+}
+
+/// Deletes a build's snapshot (never the export folder or the index).
+#[tauri::command]
+async fn remove_snapshot(snaps: State<'_, SnapJobs>, build_id: String) -> CmdResult<()> {
+    if snaps.inner.lock().map_err(err)?.contains_key(&build_id) {
+        return Err("Stop the snapshot before removing it.".into());
+    }
+    blocking(move || {
+        let dir = builds_dir()?;
+        snapshot::remove(&dir.join(checked_id(&build_id)?)).map_err(anyhow_err)?;
+        log::info!(target: "snapshot", "removed the snapshot");
+        Ok(())
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -172,12 +317,30 @@ fn start_index(
         return Err("Give the build a name.".into());
     }
     let folder = PathBuf::from(folder);
-    layout::detect(&folder).map_err(anyhow_err)?;
     let dir = builds_dir()?;
-    let id = match registry::find(&dir, &label) {
-        Ok(b) => b.id,
-        Err(_) => registry::new_id(&dir, &label),
+    let existing = registry::find(&dir, &label).ok();
+    if let Err(e) = layout::detect(&folder) {
+        // A build whose folder is gone can still be indexed again from its snapshot.
+        let has_snapshot = existing
+            .as_ref()
+            .is_some_and(|b| b.snapshot.as_ref().is_some_and(|s| s.state != "writing"));
+        if !has_snapshot {
+            return Err(anyhow_err(e));
+        }
+    }
+    let id = match existing {
+        Some(b) => b.id,
+        None => registry::new_id(&dir, &label),
     };
+    if app
+        .state::<SnapJobs>()
+        .inner
+        .lock()
+        .map_err(err)?
+        .contains_key(&id)
+    {
+        return Err("Wait for the snapshot to finish (or stop it) before indexing.".into());
+    }
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut jobs = jobs.inner.lock().map_err(err)?;
@@ -227,6 +390,9 @@ fn start_index(
             if let Ok(mut map) = jobs.inner.lock() {
                 map.remove(&build_id);
             }
+            // A snapshot follows its index: update it once the index is ready.
+            let follow = result.as_ref().is_ok_and(|s| s.state == "ready")
+                && registry::info(&dir, &build_id).is_ok_and(|b| b.snapshot.is_some());
             let event = match result {
                 Ok(summary) => IndexEvent::Finished {
                     build_id: build_id.clone(),
@@ -238,6 +404,9 @@ fn start_index(
                 },
             };
             let _ = app.emit(INDEX_EVENT, event);
+            if follow && let Err(e) = spawn_snapshot(&app, &build_id) {
+                log::warn!(target: "snapshot", "couldn't update the snapshot: {e}");
+            }
         });
     if let Err(e) = spawned {
         if let Ok(mut map) = jobs.inner.lock() {
@@ -266,9 +435,12 @@ fn cancel_index(jobs: State<Jobs>, build_id: String) -> CmdResult<()> {
 
 /// Deletes a build's index (never the export folder).
 #[tauri::command]
-fn remove_build(jobs: State<Jobs>, build_id: String) -> CmdResult<()> {
+fn remove_build(jobs: State<Jobs>, snaps: State<SnapJobs>, build_id: String) -> CmdResult<()> {
     if jobs.inner.lock().map_err(err)?.contains_key(&build_id) {
         return Err("Cancel indexing before removing this build.".into());
+    }
+    if snaps.inner.lock().map_err(err)?.contains_key(&build_id) {
+        return Err("Stop the snapshot before removing this build.".into());
     }
     let dir = builds_dir()?;
     registry::remove(&dir, checked_id(&build_id)?).map_err(anyhow_err)
@@ -330,35 +502,23 @@ async fn blocking<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(f).await.map_err(err)?
 }
 
-/// Opens a build's index read-only and returns it with the build's `json` folder.
-fn open_build(build_id: &str) -> CmdResult<(Connection, PathBuf)> {
+/// Opens a build's index read-only and returns it with where its export files are read from (the build's `json`
+/// folder, or its snapshot).
+fn open_build(build_id: &str) -> CmdResult<(Connection, Source)> {
     let dir = builds_dir()?;
-    let conn =
-        schema::open_read(&registry::db_path(&dir, checked_id(build_id)?)).map_err(anyhow_err)?;
-    let root = schema::get_meta(&conn, "root")
-        .map_err(anyhow_err)?
-        .unwrap_or_default();
-    Ok((conn, PathBuf::from(root)))
+    let id = checked_id(build_id)?;
+    let conn = schema::open_read(&registry::db_path(&dir, id)).map_err(anyhow_err)?;
+    let meta = |k: &str| schema::get_meta(&conn, k).map_err(anyhow_err);
+    let root = meta("root")?.unwrap_or_default();
+    let indexed_at = meta("indexed_at")?.and_then(|v| v.parse().ok());
+    let src = Source::for_build(&dir.join(id), Path::new(&root), indexed_at);
+    Ok((conn, src))
 }
 
 fn file_of(conn: &Connection, sno: i64) -> CmdResult<entity::FileInfo> {
     entity::file_by_sno(conn, sno)
         .map_err(anyhow_err)?
         .ok_or_else(|| format!("SNO {sno} has no file in this build."))
-}
-
-/// The export file of an SNO. Paths come from the index; anything that would leave the build folder
-/// is refused.
-fn export_path(root: &Path, relpath: &str) -> CmdResult<PathBuf> {
-    let rel = Path::new(relpath);
-    if rel.is_absolute()
-        || rel
-            .components()
-            .any(|c| !matches!(c, std::path::Component::Normal(_)))
-    {
-        return Err(format!("Refusing to open '{relpath}'."));
-    }
-    Ok(root.join(rel))
 }
 
 #[tauri::command]
@@ -463,9 +623,7 @@ async fn json_children(
     blocking(move || {
         let (conn, root) = open_build(&build_id)?;
         let file = file_of(&conn, sno)?;
-        let doc = docs
-            .open(&export_path(&root, &file.relpath)?)
-            .map_err(anyhow_err)?;
+        let doc = docs.open(&root, &file.relpath).map_err(anyhow_err)?;
         let mut children = doc
             .children(
                 &pointer,
@@ -497,9 +655,7 @@ async fn json_lines(
     blocking(move || {
         let (conn, root) = open_build(&build_id)?;
         let file = file_of(&conn, sno)?;
-        let doc = docs
-            .open(&export_path(&root, &file.relpath)?)
-            .map_err(anyhow_err)?;
+        let doc = docs.open(&root, &file.relpath).map_err(anyhow_err)?;
         Ok(doc.lines(start, count.min(5000)))
     })
     .await
@@ -626,7 +782,7 @@ async fn enum_table(build_id: Option<String>) -> CmdResult<Vec<enums::EnumGroup>
             None => None,
         };
         let home = paths::app_data_dir();
-        Ok(EnumTable::load(home.as_deref(), root.as_deref()).groups())
+        Ok(EnumTable::load(home.as_deref(), root.as_ref()).groups())
     })
     .await
 }
@@ -832,9 +988,11 @@ fn compare_db(a: &str, b: &str) -> CmdResult<PathBuf> {
     .map_err(anyhow_err)
 }
 
-fn build_root(id: &str) -> CmdResult<PathBuf> {
-    let info = registry::info(&builds_dir()?, checked_id(id)?).map_err(anyhow_err)?;
-    Ok(PathBuf::from(info.root))
+/// Where a build's export files are read from (its folder, or its snapshot).
+fn build_root(id: &str) -> CmdResult<Source> {
+    let dir = builds_dir()?;
+    let info = registry::info(&dir, checked_id(id)?).map_err(anyhow_err)?;
+    Ok(registry::source(&dir, &info))
 }
 
 #[derive(Serialize)]
@@ -1294,6 +1452,7 @@ pub fn run() {
         })
         .plugin(tauri_plugin_dialog::init())
         .manage(Jobs::default())
+        .manage(SnapJobs::default())
         .manage(CompareJobs::default())
         // Recently opened export files (their text only), so paging through a big file stays fast.
         .manage(Arc::new(DocCache::new(512 * 1024 * 1024)))
@@ -1308,6 +1467,9 @@ pub fn run() {
             start_index,
             reindex_build,
             cancel_index,
+            start_snapshot,
+            cancel_snapshot,
+            remove_snapshot,
             remove_build,
             build_log,
             search,

@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicBool;
 use codex_core::assets::{Assets, SharedPayloads};
 use codex_core::index::{self, IndexRequest, Progress};
 use codex_core::map::{self, AreaSpec, INSTANCE_BYTES};
+use codex_core::source::Source;
 use codex_core::{registry, schema};
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -250,8 +251,9 @@ fn builds_world_areas() {
     assert_eq!(worlds.len(), 1);
     assert_eq!((worlds[0].sno, worlds[0].scenes), (9001, 2));
 
-    let shared = SharedPayloads::load(&root);
-    let mut assets = Assets::new(&conn, &root, None, &shared);
+    let src = Source::folder(&root);
+    let shared = SharedPayloads::load(&src);
+    let mut assets = Assets::new(&conn, &src, None, &shared);
     let overview = map::world_overview(&assets, &conn, 9001, None).unwrap();
     assert_eq!(overview.tiles.len(), 3);
     assert_eq!(overview.bounds, [0.0, 0.0, 1056.0, 96.0]);
@@ -332,8 +334,9 @@ fn builds_world_areas() {
 #[test]
 fn builds_scenes() {
     let (_tmp, root, conn) = export();
-    let shared = SharedPayloads::load(&root);
-    let mut assets = Assets::new(&conn, &root, None, &shared);
+    let src = Source::folder(&root);
+    let shared = SharedPayloads::load(&src);
+    let mut assets = Assets::new(&conn, &src, None, &shared);
     let area = map::build_area(&mut assets, &conn, &AreaSpec::Scene { scene: 9002 }).unwrap();
     assert!(area.interior);
     assert_eq!(area.bounds, [0.0, 0.0, 96.0, 96.0]);

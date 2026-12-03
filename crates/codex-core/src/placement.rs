@@ -3,9 +3,9 @@
 //! the files are read when asked for.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime};
+use std::time::Instant;
 
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::doc::Link;
 use crate::entity::{RefKind, Target, target_of};
 use crate::search::{BRIEF_COLS, FileBrief, brief};
+use crate::source::{Source, Stamp};
 
 /// Field path of a marker's placed file inside a MarkerSet.
 pub const MARKER_PATH: &str = ".tMarkerSet[].snoname";
@@ -387,7 +388,7 @@ pub fn markers_placing(bytes: &[u8], sno_id: i64) -> Result<Vec<MarkerPlacement>
 }
 
 /// A parsed `global_markers` with the path, size and timestamp it was read from.
-type GlobalSlot = Option<(PathBuf, u64, Option<SystemTime>, Arc<Vec<GlobalMarker>>)>;
+type GlobalSlot = Option<(PathBuf, Stamp, Arc<Vec<GlobalMarker>>)>;
 
 /// Keeps the parsed `global_markers` of the most recently used build (it is ~10 MB of text).
 #[derive(Default)]
@@ -400,28 +401,28 @@ impl PlacementCache {
         PlacementCache::default()
     }
 
-    fn global_markers(&self, path: &Path) -> Result<Arc<Vec<GlobalMarker>>> {
-        let meta =
-            std::fs::metadata(path).with_context(|| format!("reading {}", path.display()))?;
-        let (len, mtime) = (meta.len(), meta.modified().ok());
+    fn global_markers(&self, src: &Source, rel: &str) -> Result<Arc<Vec<GlobalMarker>>> {
+        let path = src.path(rel)?;
+        let stamp = src
+            .stamp(rel)?
+            .with_context(|| format!("reading {}: the file isn't there", path.display()))?;
         let mut slot = self.global.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((p, l, m, list)) = slot.as_ref()
-            && p == path
-            && *l == len
-            && *m == mtime
+        if let Some((p, st, list)) = slot.as_ref()
+            && *p == path
+            && *st == stamp
         {
             return Ok(list.clone());
         }
         let started = std::time::Instant::now();
-        log::info!(target: "places", "reading global_markers ({})", crate::util::bytes(len));
-        let list = Arc::new(parse_global_markers(&std::fs::read(path)?)?);
+        log::info!(target: "places", "reading global_markers ({})", crate::util::bytes(stamp.size));
+        let list = Arc::new(parse_global_markers(&src.read(rel)?)?);
         log::info!(
             target: "places",
             "{} global markers ready in {}",
             crate::util::count(list.len() as u64),
             crate::util::elapsed(started.elapsed())
         );
-        *slot = Some((path.to_path_buf(), len, mtime, list.clone()));
+        *slot = Some((path, stamp, list.clone()));
         Ok(list)
     }
 }
@@ -429,7 +430,7 @@ impl PlacementCache {
 /// The build's parsed `global_markers` (cached); None when the build has no such file.
 pub fn global_markers_of(
     conn: &Connection,
-    root: &Path,
+    src: &Source,
     cache: &PlacementCache,
 ) -> Result<Option<Arc<Vec<GlobalMarker>>>> {
     let rel: Option<String> = conn
@@ -442,10 +443,7 @@ pub fn global_markers_of(
         .optional()?;
     match rel {
         None => Ok(None),
-        Some(rel) => {
-            let path = crate::util::inside(root, &rel)?;
-            Ok(Some(cache.global_markers(&path)?))
-        }
+        Some(rel) => Ok(Some(cache.global_markers(src, &rel)?)),
     }
 }
 
@@ -492,7 +490,7 @@ fn path_id(conn: &Connection, path: &str) -> Result<Option<i64>> {
 /// `global_markers` entry that involves it (up to [`MAX_GLOBAL`]).
 pub fn placements(
     conn: &Connection,
-    root: &Path,
+    src: &Source,
     cache: &PlacementCache,
     sno_id: i64,
     offset: i64,
@@ -527,8 +525,8 @@ pub fn placements(
             .collect::<rusqlite::Result<Vec<_>>>()?;
         for (set, relpath) in rows {
             let world_coords = is_world_set(conn, set.sno)?;
-            let read = crate::util::inside(root, &relpath)
-                .and_then(|path| Ok(std::fs::read(path)?))
+            let read = src
+                .read(&relpath)
                 .and_then(|bytes| markers_placing(&bytes, sno_id));
             let (markers, error) = match read {
                 Ok(m) => (m, None),
@@ -549,7 +547,7 @@ pub fn placements(
         }
     }
 
-    match global_markers_of(conn, root, cache) {
+    match global_markers_of(conn, src, cache) {
         Ok(None) => out.global_note = Some("This build has no global_markers file.".into()),
         Err(e) => out.global_note = Some(format!("Couldn't read global_markers: {e:#}")),
         Ok(Some(list)) => {

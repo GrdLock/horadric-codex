@@ -7,7 +7,6 @@
 //! so the map can count it and draw a placeholder.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension};
@@ -16,8 +15,8 @@ use serde::de::DeserializeOwned;
 
 use crate::casc::{Casc, CascError, PayloadKind};
 use crate::mesh::{self, AppearanceDoc, Heightfield, MaterialDoc, MaterialInfo, Model, SnoRef};
+use crate::source::Source;
 use crate::tex::{self, Image, TextureDoc};
-use crate::util;
 
 /// Why an asset couldn't be loaded.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -91,10 +90,11 @@ pub struct SharedPayloads {
 impl SharedPayloads {
     pub const FILE: &'static str = "CoreTOCSharedPayloadsMapping.dat.json";
 
-    /// Reads the mapping from an export's `json` folder (empty if it isn't there or can't be read).
-    pub fn load(root: &Path) -> SharedPayloads {
-        let path = root.join("base").join(Self::FILE);
-        let Ok(bytes) = std::fs::read(&path) else {
+    /// Reads the mapping from an export (empty if it isn't there or can't be read).
+    pub fn load(src: &Source) -> SharedPayloads {
+        let rel = format!("base/{}", Self::FILE);
+        let path = src.root().join(&rel);
+        let Ok(Some(bytes)) = src.read_opt(&rel) else {
             return SharedPayloads::default();
         };
         let raw: HashMap<String, String> = match serde_json::from_slice(&bytes) {
@@ -138,7 +138,7 @@ fn key(group: &str, name: &str) -> String {
 
 pub struct Assets<'a> {
     conn: &'a Connection,
-    root: &'a Path,
+    src: &'a Source,
     casc: Option<&'a Casc>,
     shared: &'a SharedPayloads,
     materials: HashMap<i64, Option<(MaterialDoc, String)>>,
@@ -148,13 +148,13 @@ pub struct Assets<'a> {
 impl<'a> Assets<'a> {
     pub fn new(
         conn: &'a Connection,
-        root: &'a Path,
+        src: &'a Source,
         casc: Option<&'a Casc>,
         shared: &'a SharedPayloads,
     ) -> Assets<'a> {
         Assets {
             conn,
-            root,
+            src,
             casc,
             shared,
             materials: HashMap::new(),
@@ -162,28 +162,26 @@ impl<'a> Assets<'a> {
         }
     }
 
-    /// The export file of an SNO: (internal name, path).
-    pub fn file(&self, sno: i64) -> Result<Option<(String, PathBuf)>> {
+    /// The export file of an SNO: (internal name, path in the export).
+    pub fn file(&self, sno: i64) -> Result<Option<(String, String)>> {
         let row: Option<(String, String)> = self
             .conn
             .prepare_cached("SELECT name, relpath FROM file WHERE sno = ?1 ORDER BY id LIMIT 1")?
             .query_row([sno], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
         match row {
-            Some((name, rel)) => Ok(Some((name, util::inside(self.root, &rel)?))),
+            Some((name, rel)) => Ok(Some((name, rel))),
             None => Ok(None),
         }
     }
 
     /// Reads and parses an SNO's export file into `T` (only the fields `T` names are kept).
     pub fn json<T: DeserializeOwned>(&self, sno: i64) -> Result<Option<(String, T)>> {
-        let Some((name, path)) = self.file(sno)? else {
+        let Some((name, rel)) = self.file(sno)? else {
             return Ok(None);
         };
-        let bytes = match std::fs::read(&path) {
-            Ok(b) => b,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e.into()),
+        let Some(bytes) = self.src.read_opt(&rel)? else {
+            return Ok(None);
         };
         Ok(Some((name, serde_json::from_slice(&bytes)?)))
     }

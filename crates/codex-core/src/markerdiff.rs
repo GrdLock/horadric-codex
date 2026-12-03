@@ -7,8 +7,6 @@
 //! fade and look overrides, baked mesh data and scale tweaks, which reproduces `markerset_gameplay_changes.txt`.
 
 use std::collections::{HashMap, HashSet};
-use std::fs;
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -18,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::compare::{self, Budget, FieldPhase, FieldProgress, FieldRequest};
+use crate::source::Source;
 use crate::{schema, util};
 
 /// Bump when the matching, the comparison or the stored format changes (marker diffs are redone).
@@ -485,9 +484,8 @@ pub fn pending(conn: &Connection) -> Result<i64> {
     Ok(conn.query_row(&sql, [], |r| r.get(0))?)
 }
 
-fn read_json(root: &Path, rel: &str) -> Result<Value> {
-    let path = util::inside(root, rel)?;
-    let bytes = fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+fn read_json(src: &Source, rel: &str) -> Result<Value> {
+    let bytes = src.read(rel)?;
     serde_json::from_slice(&bytes).with_context(|| format!("parsing {rel}"))
 }
 
@@ -1013,7 +1011,7 @@ pub fn diff_global_markers(a: &Value, b: &Value) -> GmReport {
 }
 
 /// Reads `global_markers` from both build folders and compares them.
-pub fn global_marker_changes(a_root: &Path, b_root: &Path) -> Result<GmReport> {
+pub fn global_marker_changes(a_root: &Source, b_root: &Source) -> Result<GmReport> {
     let a = read_json(a_root, GLOBAL_MARKERS)?;
     let b = read_json(b_root, GLOBAL_MARKERS)?;
     Ok(diff_global_markers(&a, &b))

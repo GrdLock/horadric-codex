@@ -16,8 +16,12 @@ export const readyBuild: BuildRow = {
   indexMs: 61_000,
   partial: false,
   encrypted: 3,
+  folderMissing: false,
+  snapshot: null,
   running: false,
   progress: null,
+  snapshotRunning: false,
+  snapshotProgress: null,
 };
 
 export const lanternHeader: EntityHeader = {

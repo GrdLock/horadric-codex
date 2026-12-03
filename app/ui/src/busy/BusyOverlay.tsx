@@ -23,6 +23,7 @@ const SOURCE_COLOURS: Record<string, string> = {
   places: '#e7a56b',
   map: '#6fd3c4',
   casc: '#e88fb4',
+  snapshot: '#b8c76f',
   app: '#9aa7b8',
 };
 

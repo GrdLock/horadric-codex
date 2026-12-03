@@ -4,7 +4,6 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -15,7 +14,7 @@ use serde_json::value::RawValue;
 
 use crate::entity::RefKind;
 use crate::extract::is_handle_key;
-use crate::util::mtime_nanos;
+use crate::source::{Source, Stamp};
 
 /// Longest string value sent to the UI in a tree node (the raw view shows everything).
 const MAX_TEXT_CHARS: usize = 1000;
@@ -609,8 +608,7 @@ fn short_name(path: &Path) -> String {
 
 struct CacheEntry {
     path: PathBuf,
-    size: u64,
-    mtime: i64,
+    stamp: Stamp,
     doc: Arc<Doc>,
 }
 
@@ -622,15 +620,19 @@ impl DocCache {
         }
     }
 
-    /// Opens a file read-only (or returns the cached copy if it hasn't changed on disk).
-    pub fn open(&self, path: &Path) -> anyhow::Result<Arc<Doc>> {
-        let meta = fs::metadata(path).with_context(|| format!("reading {}", path.display()))?;
-        let (size, mtime) = (meta.len(), mtime_nanos(&meta));
+    /// Opens an export file read-only (or returns the cached copy if it hasn't changed).
+    pub fn open(&self, src: &Source, relpath: &str) -> anyhow::Result<Arc<Doc>> {
+        let path = src.path(relpath)?;
+        let path = path.as_path();
+        let stamp = src
+            .stamp(relpath)?
+            .with_context(|| format!("reading {}: the file isn't there", path.display()))?;
+        let size = stamp.size;
         {
             let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(pos) = entries.iter().position(|e| e.path == path) {
                 let entry = entries.remove(pos);
-                if entry.size == size && entry.mtime == mtime {
+                if entry.stamp == stamp {
                     let doc = entry.doc.clone();
                     entries.insert(0, entry);
                     return Ok(doc);
@@ -642,7 +644,7 @@ impl DocCache {
         if loud {
             log::info!(target: "doc", "reading {} ({})", short_name(path), crate::util::bytes(size));
         }
-        let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        let bytes = src.read(relpath)?;
         let doc = Arc::new(
             Doc::from_bytes(bytes).with_context(|| format!("reading {}", path.display()))?,
         );
@@ -660,8 +662,7 @@ impl DocCache {
             0,
             CacheEntry {
                 path: path.to_path_buf(),
-                size,
-                mtime,
+                stamp,
                 doc: doc.clone(),
             },
         );

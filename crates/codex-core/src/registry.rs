@@ -7,6 +7,8 @@ use anyhow::{Result, bail};
 use serde::Serialize;
 
 use crate::schema;
+use crate::snapshot::{self, SnapshotInfo};
+use crate::source::Source;
 use crate::util::slugify;
 
 pub const DB_FILE: &str = "index.sqlite";
@@ -28,6 +30,9 @@ pub struct BuildInfo {
     pub index_ms: Option<u64>,
     pub partial: bool,
     pub encrypted: u64,
+    /// The export folder (`root`) is gone or no longer looks like an export.
+    pub folder_missing: bool,
+    pub snapshot: Option<SnapshotInfo>,
 }
 
 pub fn is_valid_id(id: &str) -> bool {
@@ -91,7 +96,20 @@ pub fn info(builds_dir: &Path, id: &str) -> Result<BuildInfo> {
         index_ms: num("index_ms"),
         partial: meta("partial").as_deref() == Some("true"),
         encrypted: num("toc_encrypted").unwrap_or(0),
+        folder_missing: !Path::new(&meta("root").unwrap_or_default())
+            .join("base")
+            .join("meta")
+            .is_dir(),
+        snapshot: snapshot::info(
+            &builds_dir.join(id),
+            meta("indexed_at").and_then(|v| v.parse().ok()),
+        ),
     })
+}
+
+/// Where a build's export files are read from: its folder, plus its snapshot if it has one.
+pub fn source(builds_dir: &Path, b: &BuildInfo) -> Source {
+    Source::for_build(&builds_dir.join(&b.id), Path::new(&b.root), b.indexed_at)
 }
 
 /// Every build that has an index folder, sorted by label.
@@ -134,6 +152,7 @@ pub fn remove(builds_dir: &Path, id: &str) -> Result<()> {
     }
     let dir = builds_dir.join(id);
     if dir.is_dir() {
+        snapshot::remove(&dir)?;
         fs::remove_dir_all(&dir)?;
     }
     Ok(())

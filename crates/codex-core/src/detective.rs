@@ -2,8 +2,6 @@
 //! ids are the best "created around the same time" proxy), every file holding a raw number together with the fields
 //! that hold it, references that point at no exported file, and files nothing references.
 
-use std::path::Path;
-
 use anyhow::{Result, bail};
 use rayon::prelude::*;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -13,6 +11,7 @@ use serde_json::Value;
 use crate::extract::{round_float, status as ref_status};
 use crate::reports::GroupCount;
 use crate::search::{BRIEF_COLS, FileBrief, brief, parse_float, parse_int};
+use crate::source::Source;
 
 // ---- ID neighbours ----
 
@@ -235,24 +234,25 @@ fn find_paths(
     }
 }
 
-fn scan_file(root: &Path, relpath: &str, want: Wanted) -> (Vec<String>, usize, Option<String>) {
-    let path = root.join(relpath);
-    match std::fs::metadata(&path) {
-        Ok(m) if m.len() > MAX_SCAN_BYTES => {
+fn scan_file(src: &Source, relpath: &str, want: Wanted) -> (Vec<String>, usize, Option<String>) {
+    match src.stamp(relpath) {
+        Ok(Some(st)) if st.size > MAX_SCAN_BYTES => {
             return (
                 Vec::new(),
                 0,
                 Some(format!(
                     "{} MB: too large to scan for fields",
-                    m.len() / (1024 * 1024)
+                    st.size / (1024 * 1024)
                 )),
             );
         }
-        Err(e) => return (Vec::new(), 0, Some(format!("can't read the file: {e}"))),
+        Ok(None) => return (Vec::new(), 0, Some("the file isn't there".to_owned())),
+        Err(e) => return (Vec::new(), 0, Some(format!("can't read the file: {e:#}"))),
         _ => {}
     }
-    let parsed = std::fs::read(&path)
-        .map_err(|e| e.to_string())
+    let parsed = src
+        .read(relpath)
+        .map_err(|e| format!("{e:#}"))
         .and_then(|b| serde_json::from_slice::<Value>(&b).map_err(|e| e.to_string()));
     match parsed {
         Ok(v) => {
@@ -270,7 +270,7 @@ fn scan_file(root: &Path, relpath: &str, want: Wanted) -> (Vec<String>, usize, O
 /// page at a time, each with the fields that hold it (read from the export file now).
 pub fn value_files(
     conn: &Connection,
-    root: &Path,
+    root: &Source,
     q: &str,
     group: Option<&str>,
     offset: usize,

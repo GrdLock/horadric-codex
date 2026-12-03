@@ -26,6 +26,8 @@ pub mod registry;
 pub mod reports;
 pub mod schema;
 pub mod search;
+pub mod snapshot;
+pub mod source;
 pub mod tex;
 pub mod util;
 

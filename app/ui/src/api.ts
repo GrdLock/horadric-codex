@@ -46,12 +46,57 @@ export interface BuildInfo {
   indexMs: number | null;
   partial: boolean;
   encrypted: number;
+  /** The export folder is gone or no longer looks like an export. */
+  folderMissing: boolean;
+  snapshot: SnapshotInfo | null;
 }
 
 export interface BuildRow extends BuildInfo {
   running: boolean;
   progress: IndexProgress | null;
+  snapshotRunning: boolean;
+  snapshotProgress: SnapshotProgress | null;
 }
+
+/** A build's compressed copy in the app data folder. */
+export interface SnapshotInfo {
+  /** `writing` = unfinished (resume it); `partial` = some files couldn't be read. */
+  state: 'ready' | 'partial' | 'writing';
+  files: number;
+  bytes: number;
+  diskBytes: number;
+  madeAt: number | null;
+  /** Holds exactly what the index was made from, so reads go to it first. */
+  current: boolean;
+}
+
+export interface SnapshotProgress {
+  phase: 'listing' | 'packing' | 'done' | 'cancelled';
+  filesTotal: number;
+  filesDone: number;
+  bytesTotal: number;
+  bytesDone: number;
+  packBytes: number;
+  errors: number;
+  elapsedMs: number;
+}
+
+export interface SnapshotSummary {
+  state: 'ready' | 'partial' | 'writing';
+  files: number;
+  bytes: number;
+  packBytes: number;
+  read: number;
+  removed: number;
+  errors: number;
+  changedSinceIndex: number;
+  elapsedMs: number;
+}
+
+export type SnapshotEvent =
+  | { kind: 'progress'; buildId: string; progress: SnapshotProgress }
+  | { kind: 'finished'; buildId: string; summary: SnapshotSummary }
+  | { kind: 'failed'; buildId: string; error: string };
 
 export interface BuildLayout {
   root: string;
@@ -164,6 +209,29 @@ export async function buildLog(buildId: string, limit = 200): Promise<LogEntry[]
 export async function search(buildId: string, query: string, limit = 200): Promise<SearchResults> {
   requireTauri();
   return invoke<SearchResults>('search', { buildId, query, limit });
+}
+
+/** Keeps (or updates, or resumes) a compressed copy of a build's export in the app data folder. */
+export async function startSnapshot(buildId: string): Promise<void> {
+  requireTauri();
+  await invoke('start_snapshot', { buildId });
+}
+
+export async function cancelSnapshot(buildId: string): Promise<void> {
+  requireTauri();
+  await invoke('cancel_snapshot', { buildId });
+}
+
+export async function removeSnapshot(buildId: string): Promise<void> {
+  requireTauri();
+  await invoke('remove_snapshot', { buildId });
+}
+
+/** Subscribes to snapshot progress for every build. Returns an unsubscribe function. */
+export async function onSnapshotEvent(handler: (event: SnapshotEvent) => void): Promise<() => void> {
+  if (!inTauri()) return () => undefined;
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<SnapshotEvent>('snapshot-event', (e) => handler(e.payload));
 }
 
 /** Subscribes to indexing progress for every build. Returns an unsubscribe function. */

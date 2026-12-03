@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::source::Source as ExportSource;
+
 const SEED: &str = include_str!("../../../rules/enums.seed.toml");
 /// The user's names, in the app data folder.
 pub const OVERRIDES_FILE: &str = "enums.json";
@@ -118,16 +120,19 @@ impl EnumTable {
         t
     }
 
-    /// Seeds, then the export's enum files under `json_root`, then the user's names in `home`.
-    pub fn load(home: Option<&Path>, json_root: Option<&Path>) -> EnumTable {
+    /// Seeds, then the export's enum files, then the user's names in `home`.
+    pub fn load(home: Option<&Path>, export: Option<&ExportSource>) -> EnumTable {
         let mut t = EnumTable::seed();
-        if let Some(root) = json_root {
+        if let Some(src) = export {
             for (key, file) in EXPORT_FILES {
-                let path = root.join(file);
-                if path.is_file()
-                    && let Err(e) = t.add_export_file(key, &path)
-                {
-                    log::warn!("{} can't be read: {e:#}", path.display());
+                match src.read_opt(file) {
+                    Ok(Some(bytes)) => {
+                        if let Err(e) = t.add_export_file(key, &bytes) {
+                            log::warn!("{file} can't be read: {e:#}");
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(e) => log::warn!("{file} can't be read: {e:#}"),
                 }
             }
         }
@@ -142,8 +147,8 @@ impl EnumTable {
     }
 
     /// An export enum file: `{"Name": value, …}`.
-    fn add_export_file(&mut self, key: &str, path: &Path) -> Result<()> {
-        let text = std::fs::read_to_string(path)?;
+    fn add_export_file(&mut self, key: &str, bytes: &[u8]) -> Result<()> {
+        let text = String::from_utf8_lossy(bytes);
         let names: BTreeMap<String, i64> =
             serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
         let entry = self.map.entry(key.to_string()).or_default();
@@ -346,7 +351,7 @@ mod tests {
             r#"{"Door": 0, "Portal": 2}"#,
         )
         .unwrap();
-        let t = EnumTable::load(None, Some(dir.path()));
+        let t = EnumTable::load(None, Some(&ExportSource::folder(dir.path())));
         let p = t.get("eGizmoType", 2).unwrap();
         assert_eq!((p.name.as_str(), p.source), ("Portal", Source::Export));
     }

@@ -9,7 +9,16 @@ import { HEADERS, readyBuild, rootNodes, useFakeLayout } from '../test/fixtures'
 
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
-  return { ...actual, listBuilds: vi.fn(), search: vi.fn(), entityHeader: vi.fn(), jsonChildren: vi.fn(), groupCounts: vi.fn() };
+  return {
+    ...actual,
+    listBuilds: vi.fn(),
+    search: vi.fn(),
+    entityHeader: vi.fn(),
+    jsonChildren: vi.fn(),
+    groupCounts: vi.fn(),
+    startSnapshot: vi.fn(),
+    removeSnapshot: vi.fn(),
+  };
 });
 
 const results: SearchResults = {
@@ -123,5 +132,34 @@ describe('home page', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     // The switcher only offers builds that finished indexing.
     expect(screen.getByRole('combobox', { name: 'Build' })).toHaveTextContent('Test build');
+  });
+
+  test('offers a compressed copy and shows a build read from its snapshot', async () => {
+    vi.mocked(api.startSnapshot).mockResolvedValue(undefined);
+    vi.mocked(api.listBuilds).mockResolvedValue([
+      readyBuild,
+      {
+        ...readyBuild,
+        id: 'kept',
+        label: 'Kept build',
+        folderMissing: true,
+        snapshot: { state: 'ready', files: 1240, bytes: 5_000_000, diskBytes: 600_000, madeAt: null, current: true },
+      },
+    ]);
+    renderAt('/');
+    expect(await screen.findByText('Reading from snapshot')).toBeInTheDocument();
+    expect(screen.getByText('586 KB holding 1,240 files (4.8 MB)')).toBeInTheDocument();
+    expect(screen.getByText(/files are read from the snapshot/)).toBeInTheDocument();
+    expect(screen.getByText('(not found)')).toBeInTheDocument();
+
+    const cards = screen.getAllByRole('button', { name: 'More actions' });
+    fireEvent.click(cards[0]);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Keep a compressed copy…' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep a copy' }));
+    expect(api.startSnapshot).toHaveBeenCalledWith('test-build');
+
+    fireEvent.click(cards[1]);
+    expect(await screen.findByRole('menuitem', { name: 'Remove snapshot…' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Keep a compressed copy…' })).toBeNull();
   });
 });

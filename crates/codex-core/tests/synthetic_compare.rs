@@ -11,6 +11,7 @@ use codex_core::index::{self, IndexRequest, Progress};
 use codex_core::markerdiff;
 use codex_core::patterns::{self, PatternFilter};
 use codex_core::reports::{self, RefReportKind};
+use codex_core::source::Source;
 use codex_core::{registry, schema};
 use serde_json::{Value, json};
 
@@ -154,8 +155,8 @@ fn compares_two_builds() {
     let progress = compare::run_fields(
         &compare::FieldRequest {
             db_path: &db,
-            a_root: &fixture(),
-            b_root: &src_b,
+            a_root: &Source::folder(fixture()),
+            b_root: &Source::folder(&src_b),
             threads: Some(2),
         },
         &AtomicBool::new(false),
@@ -223,8 +224,8 @@ fn compares_two_builds() {
     let mp = markerdiff::run_markers(
         &compare::FieldRequest {
             db_path: &db,
-            a_root: &fixture(),
-            b_root: &src_b,
+            a_root: &Source::folder(fixture()),
+            b_root: &Source::folder(&src_b),
             threads: Some(2),
         },
         &AtomicBool::new(false),
@@ -363,8 +364,8 @@ fn compares_two_builds() {
     let again = compare::run_fields(
         &compare::FieldRequest {
             db_path: &db,
-            a_root: &fixture(),
-            b_root: &src_b,
+            a_root: &Source::folder(fixture()),
+            b_root: &Source::folder(&src_b),
             threads: Some(2),
         },
         &AtomicBool::new(false),

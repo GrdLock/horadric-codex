@@ -441,6 +441,35 @@ describe('compare page', () => {
     expect(await screen.findByText('Starting the field diff…')).toBeInTheDocument();
   });
 
+  test('compares several builds with the same older one, group by group', async () => {
+    const newest: api.BuildRow = { ...readyBuild, id: 'newest-build', label: 'Newest build', version: '9.9.9.5' };
+    vi.mocked(api.listBuilds).mockResolvedValue([older, readyBuild, newest]);
+    vi.mocked(api.compareSummary).mockImplementation(async (_a, b) =>
+      b === 'newest-build'
+        ? {
+            ...summary,
+            b: { id: 'newest-build', label: 'Newest build', version: '9.9.9.5' },
+            totals: { ...summary.totals, pending: 2 },
+            groups: [{ grp: 9, group: 'Condition', art: false, ...counts({ modified: 2, pending: 2, removed: 4 }) }],
+          }
+        : summary,
+    );
+    const router = renderAt('/compare?a=older-build&b=test-build&view=builds');
+    const table = await screen.findByRole('table');
+    expect(await within(table).findByText('Newest build')).toBeInTheDocument();
+    expect(api.compareSummary).toHaveBeenCalledWith('older-build', 'newest-build');
+    // Quest changed only in the first; Condition only in the second (not diffed yet, so "at most")
+    const condition = within(table).getByText('Condition').closest('tr')!;
+    expect(within(condition).getByText('≤2')).toBeInTheDocument();
+    expect(within(condition).getByText('−4')).toBeInTheDocument();
+    expect(within(table).getByRole('button', { name: 'Diff 2 files' })).toBeInTheDocument();
+    // art groups stay out unless asked
+    expect(within(table).queryByText('Texture')).toBeNull();
+
+    fireEvent.click(within(condition).getByRole('button'));
+    expect(router.state.location.search).toMatchObject({ b: 'newest-build', group: 'Condition', view: 'real' });
+  });
+
   test('puts the older build first even when the older one is selected', async () => {
     vi.mocked(api.listBuilds).mockResolvedValue([older, readyBuild]);
     renderAt('/compare');

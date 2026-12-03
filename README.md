@@ -39,6 +39,9 @@ the [Getting started](#getting-started) section walks you through it. If you hav
   changed beyond formatting noise, down to the field and the word. Files changed the same way are grouped into
   patterns, so one edit made to 40 files reads as one entry. Marker sets are also compared marker by marker
   (what was placed, removed or moved), and every entrance in the global markers is checked.
+- **Compare several builds at once**: each one against the same older build, group by group.
+- **Keep a build after its folder is gone**: a compressed copy in the app data folder keeps it readable,
+  comparable and re-indexable when the export is deleted or replaced by a newer one.
 - **Follow clues across a whole build**: the files whose ids sit next to one (made around the same time), every
   file holding a given number and the field that holds it, references that lead nowhere, and files nothing
   references.
@@ -119,6 +122,12 @@ size or date changed are read again, so it's much faster.
 
 The option **Index decimal numbers so they can be searched** makes the index larger. Turn it on if you want to
 find files by values like `0.35`.
+
+**Keep a compressed copy…** in a build's **⋯** menu packs every file of the build into the app data folder, in
+about 4 % of the space (a 20 GB build takes under 1 GB). Use it before deleting an export or updating a d4data clone
+in place: the build stays readable, comparable and re-indexable from the copy, and its card says **Reading from
+snapshot** once the folder is gone. Reading the files once takes about as long as the first index. You can stop and
+resume it, the copy follows the index when you update the build, and **Remove snapshot…** deletes it.
 
 ### 4. Find something
 
@@ -209,6 +218,10 @@ that nothing references, old files that nothing referenced before and something 
 references changed (targets added and removed), and references that newly point at a file the newer build doesn't
 export (missing, not exported, encrypted or replaced). Each takes a few seconds. Click a file to see its diff, or to
 open it when it's the same in both builds.
+**Across builds** compares several builds with the older build at once (up to four, such as the live build, the
+PTR and a release candidate), one column each, with the changed groups as rows. Each cell shows the files with real
+changes and the files added and removed; click it to open that pair's changes for the group.
+
 Results are saved, so reopening a comparison is instant. Home also shows what changed in the selected build since
 another one.
 
@@ -297,12 +310,12 @@ The Detective, Textures and Notebooks sections in the left rail aren't available
 - The app only **reads** your JSON folders, and for the map your Diablo IV install. It never changes, moves or
   deletes anything in them. The install's archives are opened read-only and shared, so they can be read while the
   game or Battle.net is running, and nothing is decrypted.
-- Everything it writes (indexes, comparison results, your enum names, the install chosen for each build, logs)
-  goes to
+- Everything it writes (indexes, snapshots, comparison results, your enum names, the install chosen for each
+  build, logs) goes to
   `%LOCALAPPDATA%\HoradricCodex`. The only exception is the window's own browser data (your theme and your pinned
   and recent files), which WebView2 keeps in `%LOCALAPPDATA%\io.github.grdlock.horadriccodex`.
-- **Remove index…** on a build's card deletes that build's index. To remove everything, uninstall the app and
-  delete both folders.
+- **Remove index…** on a build's card deletes that build's index and snapshot; **Remove snapshot…** deletes only
+  the snapshot. To remove everything, uninstall the app and delete both folders.
 - It makes **no network connections**: no telemetry, no update checks, no accounts.
 
 ## Build it yourself
@@ -339,6 +352,7 @@ $env:Path += ";$PWD\target\release"
 
 hcodex index D:\d4data\json --label "3.3.0 live"         # Ctrl+C stops; run again to resume
 hcodex builds
+hcodex snapshot --build "3.3.0 live"                       # keep a compressed copy (run again to update/resume)
 hcodex search "humming lantern" --build "3.3.0 live"
 hcodex get Quest/QST_Example --build "3.3.0 live"         # header, strings and references
 hcodex refs Actor/Example --in --build "3.3.0 live"       # who references it, per group

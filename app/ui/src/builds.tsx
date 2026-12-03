@@ -2,7 +2,16 @@
 // currently selected in the top bar.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { listBuilds, onIndexEvent, type BuildRow, type IndexEvent, type IndexProgress } from './api';
+import {
+  listBuilds,
+  onIndexEvent,
+  onSnapshotEvent,
+  type BuildRow,
+  type IndexEvent,
+  type IndexProgress,
+  type SnapshotEvent,
+  type SnapshotProgress,
+} from './api';
 
 const SELECTED_KEY = 'hc.build';
 
@@ -13,6 +22,9 @@ interface BuildsState {
   progress: Record<string, IndexProgress>;
   /** The last finished/failed event per build, for one-off notices. */
   lastEvent: Record<string, IndexEvent>;
+  /** Live snapshot progress by build id. */
+  snapProgress: Record<string, SnapshotProgress>;
+  lastSnapEvent: Record<string, SnapshotEvent>;
   selected: BuildRow | null;
   select: (id: string) => void;
   refresh: () => void;
@@ -38,6 +50,8 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
   const { data, isLoading } = useQuery({ queryKey: ['builds'], queryFn: listBuilds });
   const [progress, setProgress] = useState<Record<string, IndexProgress>>({});
   const [lastEvent, setLastEvent] = useState<Record<string, IndexEvent>>({});
+  const [snapProgress, setSnapProgress] = useState<Record<string, SnapshotProgress>>({});
+  const [lastSnapEvent, setLastSnapEvent] = useState<Record<string, SnapshotEvent>>({});
   const [selectedId, setSelectedId] = useState<string | null>(readSelected);
 
   const refresh = useCallback(() => {
@@ -70,9 +84,27 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
       if (disposed) fn();
       else unlisten = fn;
     });
+    let unlistenSnap: (() => void) | undefined;
+    void onSnapshotEvent((event) => {
+      if (event.kind === 'progress') {
+        setSnapProgress((prev) => ({ ...prev, [event.buildId]: event.progress }));
+      } else {
+        setSnapProgress((prev) => {
+          const next = { ...prev };
+          delete next[event.buildId];
+          return next;
+        });
+        setLastSnapEvent((prev) => ({ ...prev, [event.buildId]: event }));
+        refresh();
+      }
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlistenSnap = fn;
+    });
     return () => {
       disposed = true;
       unlisten?.();
+      unlistenSnap?.();
     };
   }, [queryClient, refresh]);
 
@@ -92,8 +124,18 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<BuildsState>(
-    () => ({ builds, loading: isLoading, progress, lastEvent, selected, select, refresh }),
-    [builds, isLoading, progress, lastEvent, selected, select, refresh],
+    () => ({
+      builds,
+      loading: isLoading,
+      progress,
+      lastEvent,
+      snapProgress,
+      lastSnapEvent,
+      selected,
+      select,
+      refresh,
+    }),
+    [builds, isLoading, progress, lastEvent, snapProgress, lastSnapEvent, selected, select, refresh],
   );
   return <BuildsContext.Provider value={value}>{children}</BuildsContext.Provider>;
 }
@@ -102,6 +144,12 @@ export function useBuilds(): BuildsState {
   const ctx = useContext(BuildsContext);
   if (!ctx) throw new Error('useBuilds must be used inside BuildsProvider');
   return ctx;
+}
+
+/** Live progress of a build's snapshot job, or null when none runs. */
+export function useSnapshotProgress(build: BuildRow): SnapshotProgress | null {
+  const { snapProgress } = useBuilds();
+  return snapProgress[build.id] ?? (build.snapshotRunning ? build.snapshotProgress : null);
 }
 
 /** Live progress for a build: from events if any, else the snapshot in the list. */

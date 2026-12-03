@@ -7,6 +7,7 @@ use codex_core::doc::{ChildOptions, DocCache};
 use codex_core::entity::{self, RefKind};
 use codex_core::graph::{self, Direction, GraphRequest};
 use codex_core::index::{self, IndexRequest, Progress};
+use codex_core::source::Source;
 use codex_core::{registry, schema};
 use rusqlite::Connection;
 
@@ -182,7 +183,9 @@ fn json_nodes_with_links() {
     let (_tmp, conn) = indexed();
     let quest = entity::file_by_sno(&conn, 9001).unwrap().unwrap();
     let cache = DocCache::new(64 << 20);
-    let doc = cache.open(&fixture().join(&quest.relpath)).unwrap();
+    let doc = cache
+        .open(&Source::folder(fixture()), &quest.relpath)
+        .unwrap();
     let opts = ChildOptions {
         offset: 0,
         limit: 100,
@@ -218,7 +221,9 @@ fn json_nodes_with_links() {
     assert_eq!(target(4), None);
 
     // The cache returns the same document while the file is unchanged.
-    let again = cache.open(&fixture().join(&quest.relpath)).unwrap();
+    let again = cache
+        .open(&Source::folder(fixture()), &quest.relpath)
+        .unwrap();
     assert!(std::sync::Arc::ptr_eq(&doc, &again));
 }
 

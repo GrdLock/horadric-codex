@@ -6,6 +6,7 @@ use std::sync::atomic::AtomicBool;
 use codex_core::extract::status;
 use codex_core::index::{self, IndexRequest, Progress};
 use codex_core::search::{self, HitKind};
+use codex_core::source::Source;
 use codex_core::{registry, schema};
 use rusqlite::Connection;
 
@@ -155,7 +156,7 @@ fn indexes_resolves_and_searches() {
     assert!(kinds(&r).contains(&(HitKind::Handle, "QST_Test_Alpha".into())));
 
     // Edge reconciliation against the fixture's outgoingSnoReferences.json.
-    let report = index::validate_edges(&conn, &fixture()).unwrap();
+    let report = index::validate_edges(&conn, &Source::folder(fixture())).unwrap();
     assert_eq!((report.theirs, report.ours, report.both), (7, 7, 7));
     drop(conn);
 

@@ -15,9 +15,11 @@ use serde_json::Value;
 
 use crate::doc::Link;
 use crate::entity::{self, InRef, LinkCache, OutRef, RefKind, Target};
-use crate::enums::{EnumTable, Source};
+use crate::enums::{self, EnumTable};
 use crate::placement::{self, PlacementCache, Vec3};
 use crate::search::{BRIEF_COLS, FileBrief, brief};
+use crate::snapshot;
+use crate::source::Source;
 
 const CONDITION_RULES: &str = include_str!("../../../rules/conditions.toml");
 const EVENT_RULES: &str = include_str!("../../../rules/quest-events.toml");
@@ -235,7 +237,7 @@ pub enum Part {
         uncertain: bool,
         confidence: Option<String>,
         note: Option<String>,
-        source: Option<Source>,
+        source: Option<enums::Source>,
     },
     /// A quest phase or callback by UID, with its journal or objective text when the quest has one.
     Step {
@@ -664,15 +666,28 @@ struct RawAttribute {
 /// Attribute names by id.
 pub type Attributes = Arc<HashMap<i64, String>>;
 
-/// Attribute names by id, read once per file.
-pub fn attributes(root: &Path) -> Option<Attributes> {
+/// Attribute names by id, read once per file. A current snapshot's copy (the list the build was indexed with) comes
+/// first, then the list next to the folder, then an older snapshot's copy.
+pub fn attributes(src: &Source) -> Option<Attributes> {
     static CACHE: OnceLock<Mutex<HashMap<PathBuf, Attributes>>> = OnceLock::new();
-    let path = attribute_list_path(root)?;
+    let snap = src
+        .snapshot()
+        .filter(|s| matches!(s.entry(snapshot::ATTRIBUTES), Ok(Some(_))));
+    let folder = attribute_list_path(src.root());
+    let (path, snap) = match (snap, folder) {
+        (Some(s), _) if src.prefers_snapshot() => (s.dir.join(snapshot::ATTRIBUTES), Some(s)),
+        (_, Some(p)) => (p, None),
+        (Some(s), None) => (s.dir.join(snapshot::ATTRIBUTES), Some(s)),
+        (None, None) => return None,
+    };
     let cache = CACHE.get_or_init(Default::default);
     if let Some(hit) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&path) {
         return Some(hit.clone());
     }
-    let text = std::fs::read_to_string(&path).ok()?;
+    let text = match snap {
+        Some(s) => String::from_utf8(s.read(snapshot::ATTRIBUTES).ok()??).ok()?,
+        None => std::fs::read_to_string(&path).ok()?,
+    };
     let list: Vec<RawAttribute> = match serde_json::from_str(text.trim_start_matches('\u{feff}')) {
         Ok(l) => l,
         Err(e) => {
@@ -864,7 +879,7 @@ impl<'a> Ctx<'a> {
                     uncertain: false,
                     confidence: None,
                     note: (base != id).then(|| format!("attribute {base} with the top bit set")),
-                    source: Some(Source::Export),
+                    source: Some(enums::Source::Export),
                 });
             }
             Fmt::Sno => {
@@ -1431,7 +1446,7 @@ fn markers_naming(doc: &Value, world: i64) -> Vec<NamingMarker> {
 /// portal markers in MarkerSets that name it, and the quests and conditions that mention it.
 pub fn entrances(
     ctx: &mut Ctx,
-    root: &Path,
+    root: &Source,
     cache: &PlacementCache,
     world: i64,
 ) -> Result<Entrances> {
@@ -1528,9 +1543,7 @@ pub fn entrances(
     }
     for (set, relpath) in sets.into_iter().take(MAX_MARKER_SETS) {
         let world_coords = placement::is_world_set(ctx.conn, set.sno)?;
-        let read = crate::util::inside(root, &relpath)
-            .and_then(|p| Ok(std::fs::read_to_string(p)?))
-            .and_then(|t| parse_json(&t));
+        let read = root.read_string(&relpath).and_then(|t| parse_json(&t));
         match read {
             Err(e) => out.notes.push(format!("{}: {e:#}", set.name)),
             Ok(doc) => {
@@ -1566,7 +1579,7 @@ pub fn entrances(
 /// or the conditions inside any other file. `text` is the file's contents (not needed for worlds).
 pub fn logic_view(
     ctx: &mut Ctx,
-    root: &Path,
+    root: &Source,
     cache: &PlacementCache,
     sno: i64,
     file_id: i64,
@@ -1602,7 +1615,7 @@ pub fn logic_kind(conn: &Connection, file_id: i64, group: &str) -> Result<Option
 }
 
 /// The condition tree of a Condition file by SNO.
-pub fn condition_by_sno(ctx: &mut Ctx, root: &Path, sno: i64) -> Result<ConditionView> {
+pub fn condition_by_sno(ctx: &mut Ctx, root: &Source, sno: i64) -> Result<ConditionView> {
     let file = entity::file_by_sno(ctx.conn, sno)?
         .with_context(|| format!("SNO {sno} has no file in this build"))?;
     anyhow::ensure!(
@@ -1611,16 +1624,14 @@ pub fn condition_by_sno(ctx: &mut Ctx, root: &Path, sno: i64) -> Result<Conditio
         file.group,
         file.name
     );
-    let path = crate::util::inside(root, &file.relpath)?;
-    let text =
-        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let text = root.read_string(&file.relpath)?;
     condition_view(ctx, &text)
 }
 
 /// The Logic view of a file, or None when its group has none. `home` holds the user's enum names.
 pub fn logic_for(
     conn: &Connection,
-    root: &Path,
+    root: &Source,
     home: Option<&Path>,
     cache: &PlacementCache,
     sno: i64,
@@ -1642,11 +1653,7 @@ pub fn logic_for(
             file.name,
             crate::util::bytes(file.size as u64)
         );
-        let path = crate::util::inside(root, &file.relpath)?;
-        Some(
-            std::fs::read_to_string(&path)
-                .with_context(|| format!("reading {}", path.display()))?,
-        )
+        Some(root.read_string(&file.relpath)?)
     };
     logic_view(
         &mut ctx,
@@ -1672,7 +1679,7 @@ pub struct ConditionEntry {
 /// Condition trees for several Condition files at once (placements show the conditions on each marker).
 pub fn conditions_for(
     conn: &Connection,
-    root: &Path,
+    root: &Source,
     home: Option<&Path>,
     snos: &[i64],
 ) -> Vec<ConditionEntry> {
@@ -2170,7 +2177,10 @@ mod tests {
             dir.path().join("attributeList_9.9.9.json")
         );
         assert_eq!(
-            attributes(&root).unwrap().get(&7).map(String::as_str),
+            attributes(&Source::folder(&root))
+                .unwrap()
+                .get(&7)
+                .map(String::as_str),
             Some("Synth_Attr")
         );
     }

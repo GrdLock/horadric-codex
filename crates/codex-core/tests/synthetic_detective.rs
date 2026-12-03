@@ -6,6 +6,7 @@ use std::sync::atomic::AtomicBool;
 
 use codex_core::detective;
 use codex_core::index::{self, IndexRequest, Progress};
+use codex_core::source::Source;
 use codex_core::{registry, schema};
 use rusqlite::Connection;
 
@@ -60,7 +61,7 @@ fn neighbouring_ids() {
 #[test]
 fn raw_values_with_their_fields() {
     let (_tmp, conn) = indexed();
-    let v = detective::value_files(&conn, &fixture(), "4242", None, 0, 50).unwrap();
+    let v = detective::value_files(&conn, &Source::folder(fixture()), "4242", None, 0, 50).unwrap();
     assert_eq!((v.kind, v.total), ("integer", 2));
     let found: Vec<(&str, Vec<String>)> = v
         .files
@@ -73,13 +74,24 @@ fn raw_values_with_their_fields() {
             .iter()
             .all(|(_, paths)| paths.iter().any(|p| p.ends_with(".nCount")))
     );
-    let v = detective::value_files(&conn, &fixture(), "4242", Some("World"), 0, 50).unwrap();
+    let v = detective::value_files(
+        &conn,
+        &Source::folder(fixture()),
+        "4242",
+        Some("World"),
+        0,
+        50,
+    )
+    .unwrap();
     assert_eq!((v.total, v.files.len()), (1, 1));
     // decimals match at 6 significant digits
-    let v = detective::value_files(&conn, &fixture(), "0.125", None, 0, 50).unwrap();
+    let v =
+        detective::value_files(&conn, &Source::folder(fixture()), "0.125", None, 0, 50).unwrap();
     assert_eq!((v.kind, v.total), ("float", 1));
     assert!(v.files[0].paths[0].ends_with(".flRadius"));
-    assert!(detective::value_files(&conn, &fixture(), "lantern", None, 0, 50).is_err());
+    assert!(
+        detective::value_files(&conn, &Source::folder(fixture()), "lantern", None, 0, 50).is_err()
+    );
 }
 
 #[test]

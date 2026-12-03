@@ -25,6 +25,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::fielddiff::{self, Diff, Kind, RULES_VERSION, Row};
+use crate::source::Source;
 use crate::{graph, registry, schema, util};
 
 /// Bump when the tables or the file pairing change; older compare databases are rebuilt.
@@ -542,8 +543,8 @@ pub struct FieldProgress {
 
 pub struct FieldRequest<'a> {
     pub db_path: &'a Path,
-    pub a_root: &'a Path,
-    pub b_root: &'a Path,
+    pub a_root: &'a Source,
+    pub b_root: &'a Source,
     pub threads: Option<usize>,
 }
 
@@ -583,10 +584,14 @@ impl Budget {
 }
 
 /// Reads and diffs one pair of files.
-pub fn diff_files(a_root: &Path, b_root: &Path, relpath_a: &str, relpath_b: &str) -> Result<Diff> {
-    let read = |root: &Path, rel: &str| -> Result<Value> {
-        let path = util::inside(root, rel)?;
-        let bytes = fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+pub fn diff_files(
+    a_root: &Source,
+    b_root: &Source,
+    relpath_a: &str,
+    relpath_b: &str,
+) -> Result<Diff> {
+    let read = |src: &Source, rel: &str| -> Result<Value> {
+        let bytes = src.read(rel)?;
         serde_json::from_slice(&bytes).with_context(|| format!("parsing {rel}"))
     };
     let a = read(a_root, relpath_a)?;
@@ -1180,7 +1185,12 @@ fn noise_name(stored: &str) -> &'static str {
 }
 
 /// Diffs one change now (if it's still pending) and stores the result.
-pub fn diff_now(db_path: &Path, a_root: &Path, b_root: &Path, id: i64) -> Result<Option<FileDiff>> {
+pub fn diff_now(
+    db_path: &Path,
+    a_root: &Source,
+    b_root: &Source,
+    id: i64,
+) -> Result<Option<FileDiff>> {
     let conn = open_write(db_path)?;
     reset_if_rules_changed(&conn)?;
     let Some(c) = change(&conn, id)? else {

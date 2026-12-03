@@ -21,6 +21,8 @@ use xxhash_rust::xxh3::xxh3_128;
 use crate::extract::{self, Extracted, status};
 use crate::layout::{self, BuildLayout};
 use crate::schema;
+use crate::snapshot::Snapshot;
+use crate::source::Source;
 use crate::util::{self, mtime_nanos, now_unix};
 
 /// Files at least this big are parsed one at a time on their own thread, so they don't stall the pool
@@ -172,17 +174,15 @@ struct Groups {
 }
 
 impl Groups {
-    fn load(root: &Path) -> Result<Groups> {
+    fn load(src: &Source) -> Result<Groups> {
         let mut g = Groups {
             by_name: HashMap::new(),
             by_ext: HashMap::new(),
             rows: Vec::new(),
             next_synthetic: -1000,
         };
-        let path = root.join("snoFileInfo.json");
-        if path.is_file() {
-            let v: Value = serde_json::from_slice(&fs::read(&path)?)
-                .with_context(|| format!("reading {}", path.display()))?;
+        if let Some(bytes) = src.read_opt("snoFileInfo.json")? {
+            let v: Value = serde_json::from_slice(&bytes).context("reading snoFileInfo.json")?;
             if let Some(map) = v.as_object() {
                 for (id, entry) in map {
                     let (Ok(id), Some(arr)) = (id.parse::<i64>(), entry.as_array()) else {
@@ -289,7 +289,35 @@ pub fn run(
     cancel: &AtomicBool,
     report: &(dyn Fn(&Progress) + Sync),
 ) -> Result<Summary> {
-    let layout = layout::detect(req.folder)?;
+    // The folder, or the build's snapshot when the folder is gone (a build kept only as a snapshot can still be
+    // indexed again, e.g. after an update that needs new index tables).
+    let (layout, src) = match layout::detect(req.folder) {
+        Ok(l) => {
+            let src = Source::folder(&l.root);
+            (l, src)
+        }
+        Err(e) => {
+            let build_dir = req.db_path.parent().unwrap_or(Path::new("."));
+            match Snapshot::open(build_dir)? {
+                Some(s) if s.state != "writing" && !s.sections.is_empty() => {
+                    log::info!(
+                        target: "index",
+                        "{} isn't there; reading the build's snapshot instead",
+                        req.folder.display()
+                    );
+                    let l = BuildLayout {
+                        root: s.root.clone(),
+                        version: s.build_version.clone(),
+                        sections: s.sections.clone(),
+                        group_folders: 0,
+                        helpers: Vec::new(),
+                    };
+                    (l, Source::snapshot_only(s))
+                }
+                _ => return Err(e),
+            }
+        }
+    };
     let (mut conn, wiped) = schema::open_for_write(req.db_path)?;
     let mut ctx = Ctx {
         progress: Progress {
@@ -319,7 +347,7 @@ pub fn run(
     let was_ready = !wiped
         && schema::get_meta(&conn, "state")?.as_deref() == Some("ready")
         && schema::get_meta(&conn, "indexed_at")?.is_some();
-    let helpers = helpers_signature(&layout.root);
+    let helpers = helpers_signature(&src);
     let helpers_same = schema::get_meta(&conn, "helpers_sig")?.as_deref() == Some(helpers.as_str());
 
     for (k, v) in [
@@ -335,8 +363,11 @@ pub fn run(
     }
 
     // Scan.
-    let mut groups = Groups::load(&layout.root)?;
-    let disk = scan(&layout, &mut groups, req.floats)?;
+    let mut groups = Groups::load(&src)?;
+    let disk = match src.snapshot().filter(|_| src.prefers_snapshot()) {
+        Some(snap) => scan_snapshot(snap, &mut groups, req.floats)?,
+        None => scan(&layout, &mut groups, req.floats)?,
+    };
     write_groups(&conn, &groups)?;
     ctx.progress.files_total = disk.len() as u64;
     ctx.progress.bytes_total = disk.iter().map(|f| f.size).sum();
@@ -395,7 +426,7 @@ pub fn run(
         .thread_name(|i| format!("hc-parse-{i}"))
         .build()?;
     let (tx, rx) = bounded::<Msg>(2048);
-    let root = layout.root.as_path();
+    let root = &src;
     let disk_ref = &disk;
 
     let write_result = std::thread::scope(|s| {
@@ -435,7 +466,7 @@ pub fn run(
         schema::set_meta(&conn, "state", "ready")?;
         schema::log(&conn, "info", "update found no changed files")?;
     } else {
-        finalize(&mut conn, &layout, &groups, &mut ctx)?;
+        finalize(&mut conn, &src, &groups, &mut ctx)?;
         schema::set_meta(&conn, "helpers_sig", &helpers)?;
     }
     ctx.step(Phase::Done, None);
@@ -452,16 +483,16 @@ pub fn run(
 }
 
 /// Size and modification time of the helper files the post-pass reads; a change forces a full post-pass.
-fn helpers_signature(root: &Path) -> String {
+fn helpers_signature(src: &Source) -> String {
     [
         "snoFileInfo.json",
         "base/CoreTOC.dat.json",
         "base/EncryptedSNOs.dat.json",
     ]
     .iter()
-    .map(|rel| match fs::metadata(root.join(rel)) {
-        Ok(m) => format!("{rel}:{}:{}", m.len(), mtime_nanos(&m)),
-        Err(_) => format!("{rel}:-"),
+    .map(|rel| match src.stamp(rel) {
+        Ok(Some(st)) => format!("{rel}:{}:{}", st.size, st.mtime),
+        _ => format!("{rel}:-"),
     })
     .collect::<Vec<_>>()
     .join("|")
@@ -501,8 +532,7 @@ fn scan(layout: &BuildLayout, groups: &mut Groups, floats: bool) -> Result<Vec<D
         }
     }
 
-    // List every folder in parallel: (section, folder, [(file name, size, mtime)]).
-    type Listing = (String, String, Vec<(String, u64, i64)>);
+    // List every folder in parallel.
     let listings: Vec<Result<Listing>> = dirs
         .into_par_iter()
         .map(|(section, folder, path)| {
@@ -523,9 +553,40 @@ fn scan(layout: &BuildLayout, groups: &mut Groups, floats: bool) -> Result<Vec<D
         })
         .collect();
 
+    let listings = listings.into_iter().collect::<Result<Vec<_>>>()?;
+    Ok(disk_files(listings, groups, floats))
+}
+
+/// The export files a snapshot holds, listed like `scan` lists a folder.
+fn scan_snapshot(snap: &Snapshot, groups: &mut Groups, floats: bool) -> Result<Vec<DiskFile>> {
+    let mut listings: Vec<Listing> = Vec::new();
+    for (rel, size, mtime) in snap.meta_files()? {
+        let mut parts = rel.splitn(4, '/');
+        let (Some(section), Some(_meta), Some(folder), Some(file)) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        match listings.last_mut() {
+            Some((s, f, files)) if s == section && f == folder => {
+                files.push((file.to_owned(), size, mtime))
+            }
+            _ => listings.push((
+                section.to_owned(),
+                folder.to_owned(),
+                vec![(file.to_owned(), size, mtime)],
+            )),
+        }
+    }
+    Ok(disk_files(listings, groups, floats))
+}
+
+/// (section, folder, [(file name, size, mtime)]) for one group folder.
+type Listing = (String, String, Vec<(String, u64, i64)>);
+
+fn disk_files(listings: Vec<Listing>, groups: &mut Groups, floats: bool) -> Vec<DiskFile> {
     let mut out = Vec::new();
-    for listing in listings {
-        let (section, folder, files) = listing?;
+    for (section, folder, files) in listings {
         let ext = files
             .first()
             .and_then(|(n, _, _)| layout::split_file_name(n))
@@ -550,7 +611,7 @@ fn scan(layout: &BuildLayout, groups: &mut Groups, floats: bool) -> Result<Vec<D
             });
         }
     }
-    Ok(out)
+    out
 }
 
 fn write_groups(conn: &Connection, groups: &Groups) -> Result<()> {
@@ -583,14 +644,14 @@ fn load_existing(conn: &Connection) -> Result<HashMap<String, Existing>> {
     Ok(map)
 }
 
-fn process(root: &Path, disk: &[DiskFile], idx: usize, known: Option<&(i64, Vec<u8>)>) -> Msg {
+fn process(src: &Source, disk: &[DiskFile], idx: usize, known: Option<&(i64, Vec<u8>)>) -> Msg {
     let f = &disk[idx];
-    let bytes = match fs::read(root.join(&f.relpath)) {
+    let bytes = match src.read(&f.relpath) {
         Ok(b) => b,
         Err(e) => {
             return Msg::ReadError {
                 idx,
-                message: e.to_string(),
+                message: format!("{e:#}"),
             };
         }
     };
@@ -842,12 +903,7 @@ fn write_all(
     result
 }
 
-fn finalize(
-    conn: &mut Connection,
-    layout: &BuildLayout,
-    groups: &Groups,
-    ctx: &mut Ctx,
-) -> Result<()> {
+fn finalize(conn: &mut Connection, src: &Source, groups: &Groups, ctx: &mut Ctx) -> Result<()> {
     ctx.step(Phase::Finalizing, Some("cleanup"));
     let dead: i64 = conn.query_row("SELECT COUNT(*) FROM dead", [], |r| r.get(0))?;
     if dead > 0 {
@@ -867,7 +923,7 @@ fn finalize(
     schema::create_indexes(conn)?;
 
     ctx.step(Phase::Finalizing, Some("toc"));
-    let toc = load_toc(conn, &layout.root)?;
+    let toc = load_toc(conn, src)?;
 
     ctx.step(Phase::Finalizing, Some("references"));
     resolve_ref_status(conn)?;
@@ -925,7 +981,7 @@ fn finalize(
     schema::set_meta(conn, "partial", &partial.to_string())?;
 
     ctx.step(Phase::Finalizing, Some("checks"));
-    run_checks(conn, &layout.root, toc.named)?;
+    run_checks(conn, src, toc.named)?;
 
     schema::set_meta(conn, "state", "ready")?;
     schema::set_meta(conn, "indexed_at", &now_unix().to_string())?;
@@ -943,17 +999,15 @@ struct TocCounts {
     encrypted: i64,
 }
 
-fn load_toc(conn: &mut Connection, root: &Path) -> Result<TocCounts> {
+fn load_toc(conn: &mut Connection, src: &Source) -> Result<TocCounts> {
     let tx = conn.transaction()?;
     tx.execute("DELETE FROM toc", [])?;
     let mut counts = TocCounts {
         named: 0,
         encrypted: 0,
     };
-    let toc_path = root.join("base").join("CoreTOC.dat.json");
-    if toc_path.is_file() {
-        let v: Value = serde_json::from_slice(&fs::read(&toc_path)?)
-            .with_context(|| format!("reading {}", toc_path.display()))?;
+    if let Some(bytes) = src.read_opt("base/CoreTOC.dat.json")? {
+        let v: Value = serde_json::from_slice(&bytes).context("reading base/CoreTOC.dat.json")?;
         let mut stmt =
             tx.prepare("INSERT OR REPLACE INTO toc(sno, grp, name) VALUES (?1, ?2, ?3)")?;
         for (grp, entries) in v.as_object().into_iter().flatten() {
@@ -972,10 +1026,9 @@ fn load_toc(conn: &mut Connection, root: &Path) -> Result<TocCounts> {
             }
         }
     }
-    let enc_path = root.join("base").join("EncryptedSNOs.dat.json");
-    if enc_path.is_file() {
-        let v: Value = serde_json::from_slice(&fs::read(&enc_path)?)
-            .with_context(|| format!("reading {}", enc_path.display()))?;
+    if let Some(bytes) = src.read_opt("base/EncryptedSNOs.dat.json")? {
+        let v: Value =
+            serde_json::from_slice(&bytes).context("reading base/EncryptedSNOs.dat.json")?;
         let mut stmt = tx.prepare(
             "INSERT INTO toc(sno, grp, name, encrypted, key_id) VALUES (?1, ?2, NULL, 1, ?3)
              ON CONFLICT(sno) DO UPDATE SET encrypted = 1, key_id = excluded.key_id",
@@ -1092,9 +1145,9 @@ pub struct EdgeReport {
 }
 
 /// Logs how the index compares with d4data's own helper files (shown under "Show log" in the app).
-fn run_checks(conn: &Connection, root: &Path, toc_named: i64) -> Result<()> {
-    if root.join("outgoingSnoReferences.json").is_file() {
-        match validate_edges(conn, root) {
+fn run_checks(conn: &Connection, src: &Source, toc_named: i64) -> Result<()> {
+    if src.exists(OUTGOING) {
+        match validate_edges(conn, src) {
             Ok(r) if r.only_theirs == 0 && r.only_ours == 0 => schema::log(
                 conn,
                 "info",
@@ -1136,12 +1189,13 @@ fn run_checks(conn: &Connection, root: &Path, toc_named: i64) -> Result<()> {
     Ok(())
 }
 
-pub fn validate_edges(conn: &Connection, root: &Path) -> Result<EdgeReport> {
-    let path = root.join("outgoingSnoReferences.json");
-    if !path.is_file() {
-        bail!("{} not found", path.display());
-    }
-    let v: Value = serde_json::from_slice(&fs::read(&path)?)?;
+const OUTGOING: &str = "outgoingSnoReferences.json";
+
+pub fn validate_edges(conn: &Connection, src: &Source) -> Result<EdgeReport> {
+    let Some(bytes) = src.read_opt(OUTGOING)? else {
+        bail!("{} not found", src.root().join(OUTGOING).display());
+    };
+    let v: Value = serde_json::from_slice(&bytes)?;
     let mut theirs: HashSet<(i64, i64)> = HashSet::new();
     for (src, dsts) in v.as_object().into_iter().flatten() {
         let Ok(src) = src.parse::<i64>() else {
