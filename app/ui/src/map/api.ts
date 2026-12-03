@@ -69,14 +69,28 @@ export interface OverviewTile {
 }
 
 export interface OverviewMarker {
+  /** Its number in global_markers (#N). */
+  index?: number;
   p: [number, number, number];
   actor: number | null;
   name: string | null;
   /** Portal, PortalDest, Waypoint, HiddenCache, … */
   data: string | null;
   markerSet: number | null;
+  /** The marker set's name: often a zone set such as "Kehj_Caldeum (UberTristram)". */
+  setName?: string | null;
   destWorld: number | null;
+  destName?: string | null;
   condition: number | null;
+  /** Every condition that gates it. */
+  conditions?: MarkerCondition[];
+}
+
+export interface MarkerCondition {
+  /** enabled (campaign condition), visible or usable (the portal's gizmo condition). */
+  role: 'enabled' | 'visible' | 'usable';
+  sno: number;
+  name: string | null;
 }
 
 export interface WorldOverview {

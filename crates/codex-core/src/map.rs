@@ -444,14 +444,30 @@ pub struct OverviewTile {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct OverviewMarker {
+    /// Its number in global_markers (#N).
+    pub index: usize,
     pub p: [f64; 3],
     pub actor: Option<i64>,
     pub name: Option<String>,
     /// The marker data type: Portal, PortalDest, Waypoint, HiddenCache, …
     pub data: Option<String>,
     pub marker_set: Option<i64>,
+    /// The marker set's name (a zone set like "Kehj_Caldeum (UberTristram)").
+    pub set_name: Option<String>,
     pub dest_world: Option<i64>,
+    pub dest_name: Option<String>,
     pub condition: Option<i64>,
+    /// Every condition that gates it: enabled (campaign), visible, usable.
+    pub conditions: Vec<MarkerCondition>,
+}
+
+/// A condition on a global marker, with the role it plays.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct MarkerCondition {
+    /// enabled (`snoCampaignEnableCondition`), visible (visibility conditions) or usable (the gizmo condition).
+    pub role: &'static str,
+    pub sno: i64,
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -616,23 +632,63 @@ pub fn world_overview(
     let mut markers: Vec<OverviewMarker> = globals
         .unwrap_or(&[])
         .iter()
-        .filter(|g| g.world == Some(world))
-        .filter_map(|g| {
+        .enumerate()
+        .filter(|(_, g)| g.world == Some(world))
+        .filter_map(|(index, g)| {
             let p = g.pos?;
+            let portal = g.portal.as_ref();
+            let mut conditions = Vec::new();
+            for (role, sno) in [
+                ("enabled", g.condition),
+                ("visible", g.visibility_condition),
+                ("visible", portal.and_then(|p| p.visibility_condition)),
+                ("usable", portal.and_then(|p| p.gizmo_condition)),
+            ] {
+                if let Some(sno) = sno
+                    && !conditions
+                        .iter()
+                        .any(|c: &MarkerCondition| c.sno == sno && c.role == role)
+                {
+                    conditions.push(MarkerCondition {
+                        role,
+                        sno,
+                        name: None,
+                    });
+                }
+            }
             Some(OverviewMarker {
+                index,
                 p: [p.x, p.y, p.z],
                 actor: g.actor,
                 name: None,
                 data: g.data.clone(),
                 marker_set: g.marker_set,
-                dest_world: g.portal.as_ref().and_then(|p| p.world),
+                set_name: None,
+                dest_world: portal.and_then(|p| p.world),
+                dest_name: None,
                 condition: g.condition,
+                conditions,
             })
         })
         .collect();
-    let names = names_of(conn, markers.iter().filter_map(|m| m.actor))?;
+    let names = names_of(
+        conn,
+        markers.iter().flat_map(|m| {
+            [m.actor, m.marker_set, m.dest_world]
+                .into_iter()
+                .flatten()
+                .chain(m.conditions.iter().map(|c| c.sno))
+                .collect::<Vec<_>>()
+        }),
+    )?;
+    let lookup = |sno: Option<i64>| sno.and_then(|s| names.get(&s).cloned());
     for m in &mut markers {
-        m.name = m.actor.and_then(|a| names.get(&a).cloned());
+        m.name = lookup(m.actor);
+        m.set_name = lookup(m.marker_set);
+        m.dest_name = lookup(m.dest_world);
+        for c in &mut m.conditions {
+            c.name = names.get(&c.sno).cloned();
+        }
     }
     Ok(WorldOverview {
         world,

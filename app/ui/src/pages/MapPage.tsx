@@ -45,6 +45,7 @@ import {
   type Entrance,
   type InteriorTile,
   type MapInstalls,
+  type OverviewMarker,
   type PlaceHit,
   type PlaceLocation,
   type Tag,
@@ -52,6 +53,8 @@ import {
 } from '../map/api';
 import { AreaMap2D, WorldMap2D, type PlaceMark } from '../map/Map2D';
 import { DungeonView } from '../map/DungeonView';
+import { markersIn, zoneKeyOf } from '../map/globals';
+import { MarkerCard } from '../map/MarkerCard';
 import { coverageLine } from '../map/CoverageReport';
 import { placeOnMap } from '../map/links';
 import { useMinimaps } from '../map/useMinimaps';
@@ -809,7 +812,11 @@ export function MapPage() {
   const overviewQuery = useQuery({
     queryKey: ['map-world', buildId, search.world],
     queryFn: () => mapWorldOverview(buildId!, search.world!),
-    enabled: Boolean(buildId) && worldMode && !generated && (pickedWorld !== undefined || worldsQuery.isFetched),
+    // also behind a world area: its global markers are drawn over the area's own
+    enabled:
+      Boolean(buildId) &&
+      (worldMode ? !generated : spec?.kind === 'world') &&
+      (pickedWorld !== undefined || worldsQuery.isFetched),
     staleTime: Infinity,
     retry: false,
   });
@@ -861,7 +868,7 @@ export function MapPage() {
   useBusyTask(
     locating && placeQuery.isFetching
       ? { title: 'Finding the place' }
-      : overviewQuery.isFetching && !overviewQuery.data
+      : worldMode && overviewQuery.isFetching && !overviewQuery.data
       ? { title: 'Reading the world', detail: worldName }
       : dungeonQuery.isFetching && !dungeonQuery.data
       ? { title: 'Finding the dungeon’s tiles', detail: worldName }
@@ -905,6 +912,17 @@ export function MapPage() {
       : area && selected !== null
         ? pickedFromLabel(area, selected)
         : null;
+  // a global marker picked on a 2D map, for the side panel
+  const [pickedGlobal, setPickedGlobal] = useState<{ key: string; m: OverviewMarker } | null>(null);
+  const globalKey = spec ? areaKey : `world:${search.world}`;
+  const global = pickedGlobal && pickedGlobal.key === globalKey ? pickedGlobal.m : null;
+  const pickGlobal = (m: OverviewMarker | null) => setPickedGlobal(m ? { key: globalKey, m } : null);
+  const areaGlobals = useMemo(() => {
+    const overview = overviewQuery.data;
+    if (spec?.kind !== 'world' || !overview || overview.world !== spec.world) return undefined;
+    return markersIn(overview.markers, [spec.x0, spec.y0, spec.x0 + spec.nx * TILE, spec.y0 + spec.ny * TILE]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [areaKey, overviewQuery.data]);
 
   const sceneryQuery = useQuery({
     queryKey: ['map-instances', buildId, spec],
@@ -974,6 +992,28 @@ export function MapPage() {
       </>
     );
   }
+
+  const globalZone = global ? zoneKeyOf(global.setName) : undefined;
+  const markerCard = global ? (
+    <MarkerCard
+      marker={global}
+      onOpen={openEntity}
+      onClose={() => pickGlobal(null)}
+      zone={
+        spec && globalZone && on[globalZone] !== undefined
+          ? { on: on[globalZone], set: (v) => setOn([globalZone], v) }
+          : null
+      }
+      onShowArea={
+        !spec && search.world !== undefined
+          ? () => {
+              const at = placeOnMap(buildId, search.world!, { x: global.p[0], y: global.p[1], z: global.p[2] }, globalZone);
+              go({ ...at, build: search.build });
+            }
+          : undefined
+      }
+    />
+  ) : null;
 
   /** The 2D canvas as shown, as a notebook picture. */
   const mapPicture = (caption: string) => async () => {
@@ -1086,6 +1126,9 @@ export function MapPage() {
                 worldName={worldName}
                 pin={pin2}
                 place={spec.kind === 'world' ? mark : null}
+                globals={areaGlobals}
+                selectedGlobal={global?.index ?? null}
+                onPickGlobal={pickGlobal}
               />
             ) : canTexture ? (
               <Suspense
@@ -1141,7 +1184,12 @@ export function MapPage() {
               onClearPin={() => go(noPin, true)}
               rot={!prefs.rawAxes}
               setRot={(v) => setPrefs({ rawAxes: !v })}
-              top={spec.kind === 'world' ? placeInfo : null}
+              top={
+                <>
+                  {spec.kind === 'world' ? placeInfo : null}
+                  {markerCard}
+                </>
+              }
             />
           </div>
         )}
@@ -1243,9 +1291,12 @@ export function MapPage() {
               onPickArea={pickArea}
               place={mark}
               placeKey={String(search.place)}
+              selectedGlobal={global?.index ?? null}
+              onPickGlobal={pickGlobal}
             />
             <aside className={styles.panel} aria-label="World">
               {placeInfo}
+              {markerCard}
               <Section title={overview.name}>
                 <Caption1 className={styles.muted}>
                   {overview.tiles.length.toLocaleString()} tiles · {overview.markers.length.toLocaleString()} global markers
@@ -1268,8 +1319,8 @@ export function MapPage() {
                 />
               </Section>
               <Body1>
-                Click the map to open the {size} × {size} tiles around that point
-                {view === '3d' ? ' in 3D (one area at a time).' : '.'}
+                Click a global marker for its details, or anywhere else to open the {size} × {size} tiles around that
+                point{view === '3d' ? ' in 3D (one area at a time).' : '.'}
               </Body1>
               <Section title="Global markers">
                 {Object.entries(MARKER_COLOURS).map(([kind, colour]) => (

@@ -29,6 +29,7 @@ import {
   type V3,
 } from '../../api';
 import { formatCount } from '../../format';
+import { zoneKeyOf } from '../../map/globals';
 import { placeOnMap } from '../../map/links';
 
 const useStyles = makeStyles({
@@ -311,7 +312,12 @@ function GlobalMarkerRow({ change, build }: { change: GmChange; build: string })
               onClick={() =>
                 void navigate({
                   to: '/map',
-                  search: placeOnMap(build, e.worldSno!, { x: e.pos![0], y: e.pos![1], z: e.pos![2] }),
+                  search: placeOnMap(
+                    build,
+                    e.worldSno!,
+                    { x: e.pos![0], y: e.pos![1], z: e.pos![2] },
+                    zoneKeyOf(e.markerSet),
+                  ),
                 })
               }
             />

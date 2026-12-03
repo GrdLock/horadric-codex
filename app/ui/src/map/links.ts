@@ -4,10 +4,13 @@ import { areaAround } from './view2d';
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
-/** The 3 × 3 tiles around a world position, with a pin on it. */
-export function placeOnMap(build: string, world: number, p: { x: number; y: number; z: number }): MapSearch {
+/** The 3 × 3 tiles around a world position, with a pin on it. `on` names area tags to turn on (e.g. the zone
+ *  set a marker sits in, which may be off by default). */
+export function placeOnMap(build: string, world: number, p: { x: number; y: number; z: number }, on?: string): MapSearch {
   const a = areaAround(p.x, p.y, 3);
-  return { build, world, x0: a.x0, y0: a.y0, n: a.n, px: round1(p.x), py: round1(p.y), pz: round1(p.z) };
+  const out: MapSearch = { build, world, x0: a.x0, y0: a.y0, n: a.n, px: round1(p.x), py: round1(p.y), pz: round1(p.z) };
+  if (on) out.on = on;
+  return out;
 }
 
 /** A whole world, to pick an area from. */

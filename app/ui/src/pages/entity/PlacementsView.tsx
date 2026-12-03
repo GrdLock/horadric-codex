@@ -5,6 +5,7 @@ import { Badge, Body1, Button, Caption1, makeStyles, Spinner, Subtitle2, tokens,
 import { MapRegular } from '@fluentui/react-icons';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
+import { zoneKeyOf } from '../../map/globals';
 import { placeOnMap } from '../../map/links';
 import { entityPlacements, type RefTarget, type Vec3 } from '../../api';
 import { formatCount } from '../../format';
@@ -69,7 +70,7 @@ function Chip({ target, onOpen }: { target: RefTarget | null; onOpen: (sno: numb
 }
 
 /** A small map button that opens the 3 × 3 tiles around a world position, with a pin on it. */
-function ShowOnMap({ buildId, world, pos }: { buildId: string; world: number; pos: Vec3 }) {
+function ShowOnMap({ buildId, world, pos, zone }: { buildId: string; world: number; pos: Vec3; zone?: string | null }) {
   const navigate = useNavigate();
   return (
     <Tooltip content="Show on map" relationship="label">
@@ -77,7 +78,7 @@ function ShowOnMap({ buildId, world, pos }: { buildId: string; world: number; po
         size="small"
         appearance="transparent"
         icon={<MapRegular />}
-        onClick={() => void navigate({ to: '/map', search: placeOnMap(buildId, world, pos) })}
+        onClick={() => void navigate({ to: '/map', search: placeOnMap(buildId, world, pos, zoneKeyOf(zone)) })}
       />
     </Tooltip>
   );
@@ -159,7 +160,7 @@ export function PlacementsView({ buildId, sno, onOpen }: { buildId: string; sno:
                 <span className={styles.pos}>
                   {formatPos(g.pos)}
                   {g.pos && g.world && g.world.sno !== null && (
-                    <ShowOnMap buildId={buildId} world={g.world.sno} pos={g.pos} />
+                    <ShowOnMap buildId={buildId} world={g.world.sno} pos={g.pos} zone={g.markerSet?.name} />
                   )}
                 </span>
                 <span className={styles.cell}>
@@ -207,7 +208,9 @@ export function PlacementsView({ buildId, sno, onOpen }: { buildId: string; sno:
                   <span key={m.nid} className={styles.marker}>
                     #{m.nid} at {formatPos(m.pos)}
                     {m.kind ? ` · ${m.kind}` : ''}
-                    {s.worldCoords && s.world !== null && <ShowOnMap buildId={buildId} world={s.world} pos={m.pos} />}
+                    {s.worldCoords && s.world !== null && (
+                      <ShowOnMap buildId={buildId} world={s.world} pos={m.pos} zone={s.markerSet.name} />
+                    )}
                   </span>
                 ))}
                 {s.markers.length > 20 && <Caption1 className={styles.muted}>+{formatCount(s.markers.length - 20)} more</Caption1>}

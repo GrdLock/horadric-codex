@@ -4,7 +4,8 @@
 // turned tile is a diamond.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { makeStyles } from '@fluentui/react-components';
-import type { Area, Region, WorldOverview } from './api';
+import type { Area, OverviewMarker, Region, WorldOverview } from './api';
+import { markerTip } from './globals';
 import { useCanvas2D, type PointerInfo } from './useCanvas2D';
 import type { Minimaps } from './useMinimaps';
 import {
@@ -233,6 +234,25 @@ export interface WorldMap2DProps {
   rot?: boolean;
   /** Territory outlines. */
   showRegions?: boolean;
+  /** The global marker shown in the side panel (its #N). */
+  selectedGlobal?: number | null;
+  /** A click on a global marker picks it (instead of opening the tiles around it). */
+  onPickGlobal?: (m: OverviewMarker | null) => void;
+}
+
+/** A global marker drawn over an area's own markers: a diamond in its data type's colour. */
+function drawGlobal(ctx: CanvasRenderingContext2D, X: number, Y: number, r: number, fill: string, selected: boolean, dpr: number) {
+  ctx.beginPath();
+  ctx.moveTo(X, Y - r);
+  ctx.lineTo(X + r, Y);
+  ctx.lineTo(X, Y + r);
+  ctx.lineTo(X - r, Y);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.lineWidth = (selected ? 2.5 : 1.2) * dpr;
+  ctx.strokeStyle = selected ? GOLD : '#111';
+  ctx.stroke();
 }
 
 /** Why a tile looks the way it does, for its tooltip. */
@@ -246,7 +266,18 @@ export function tileNote(t: WorldOverview['tiles'][number], minimaps: Minimaps):
   return notes.join(' · ');
 }
 
-export function WorldMap2D({ overview, minimaps, areaSize, onPickArea, place, placeKey, rot = false, showRegions = false }: WorldMap2DProps) {
+export function WorldMap2D({
+  overview,
+  minimaps,
+  areaSize,
+  onPickArea,
+  place,
+  placeKey,
+  rot = false,
+  showRegions = false,
+  selectedGlobal = null,
+  onPickGlobal,
+}: WorldMap2DProps) {
   const styles = useStyles();
   const [tip, setTip] = useState<Tip | null>(null);
   const hover = useRef<[number, number] | null>(null);
@@ -330,8 +361,9 @@ export function WorldMap2D({ overview, minimaps, areaSize, onPickArea, place, pl
       ctx.arc(X, Y, r, 0, Math.PI * 2);
       ctx.fillStyle = markerColour(m.data);
       ctx.fill();
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = '#111';
+      const isSelected = selectedGlobal !== null && m.index === selectedGlobal;
+      ctx.lineWidth = isSelected ? 2.5 * dpr : 1;
+      ctx.strokeStyle = isSelected ? GOLD : '#111';
       ctx.stroke();
       // placed off every tile: a red ring
       if (!onTile(tileKeys, m.p[0], m.p[1])) {
@@ -371,7 +403,7 @@ export function WorldMap2D({ overview, minimaps, areaSize, onPickArea, place, pl
     if (i >= 0) {
       const m = overview.markers[i];
       const off = onTile(tileKeys, m.p[0], m.p[1]) ? '' : '\nplaced outside every tile';
-      setTip({ x: p.cssX, y: p.cssY, text: `${m.name ?? `Actor ${m.actor ?? '?'}`}  ·  ${m.data ?? 'marker'}${off}` });
+      setTip({ x: p.cssX, y: p.cssY, text: `${markerTip(m)}${off}` });
       return;
     }
     const tile = overview.tiles.find((t) => x >= t.x && x < t.x + TILE && y >= t.y && y < t.y + TILE);
@@ -383,6 +415,10 @@ export function WorldMap2D({ overview, minimaps, areaSize, onPickArea, place, pl
   };
 
   const onClick = (p: PointerInfo, v: View) => {
+    if (onPickGlobal) {
+      const i = nearest(markerXY.current, p.X, p.Y, 8 * (window.devicePixelRatio || 1));
+      if (i >= 0) return onPickGlobal(overview.markers[i]);
+    }
     const [x, y] = toWorld(v, p.X, p.Y);
     const a = areaAround(x, y, areaSize);
     onPickArea(a.x0, a.y0, a.n);
@@ -390,7 +426,7 @@ export function WorldMap2D({ overview, minimaps, areaSize, onPickArea, place, pl
 
   const fitKey = `world:${overview.world}:${framed ? (placeKey ?? 'place') : ''}`;
   const { canvasRef, redraw } = useCanvas2D({ bounds, draw, onHover, onClick, fitKey, rot });
-  useEffect(redraw, [minimaps.version, areaSize, place, showRegions, redraw]);
+  useEffect(redraw, [minimaps.version, areaSize, place, showRegions, selectedGlobal, redraw]);
 
   return (
     <div className={styles.box}>
@@ -422,6 +458,10 @@ export interface AreaMap2DProps {
   place?: PlaceMark | null;
   /** The game's 45° orientation (otherwise raw world axes). */
   rot?: boolean;
+  /** Global markers in the area, drawn as diamonds over its markers. */
+  globals?: OverviewMarker[];
+  selectedGlobal?: number | null;
+  onPickGlobal?: (m: OverviewMarker | null) => void;
 }
 
 /** A map pin whose point is at (X, Y): a gold head on a short needle, drawn over the markers. */
@@ -459,6 +499,8 @@ function inTiles(area: Area, x: number, y: number): boolean {
 export function AreaMap2D(props: AreaMap2DProps) {
   const { area, minimaps, on, showMinimap, showOutlines, staticXY, query, selected, onSelect, worldName, pin, place, rot = false } =
     props;
+  const { globals, selectedGlobal = null, onPickGlobal } = props;
+  const globalXY = useRef<Float32Array>(new Float32Array(0));
   const styles = useStyles();
   const [tip, setTip] = useState<Tip | null>(null);
   const shownXY = useRef<{ xy: Float32Array; index: Int32Array }>({ xy: new Float32Array(0), index: new Int32Array(0) });
@@ -556,6 +598,15 @@ export function AreaMap2D(props: AreaMap2DProps) {
     });
     ctx.globalAlpha = 1;
     shownXY.current = { xy, index };
+    const gxy = new Float32Array((globals?.length ?? 0) * 2);
+    globals?.forEach((m, k) => {
+      const [X, Y] = toScreen(v, m.p[0], m.p[1]);
+      gxy[k * 2] = X;
+      gxy[k * 2 + 1] = Y;
+      if (X < -10 || Y < -10 || X > w + 10 || Y > h + 10) return;
+      drawGlobal(ctx, X, Y, r * 1.5, markerColour(m.data), m.index === selectedGlobal, dpr);
+    });
+    globalXY.current = gxy;
     if (pin) drawPin(ctx, ...toScreen(v, pin[0], pin[1]), dpr);
     drawCompass(ctx, v, h, dpr);
   };
@@ -565,10 +616,25 @@ export function AreaMap2D(props: AreaMap2DProps) {
     const k = nearest(shownXY.current.xy, p.X, p.Y, 8 * dpr);
     return k >= 0 ? shownXY.current.index[k] : -1;
   };
+  /** A global marker under the pointer, when it is nearer than any area marker. */
+  const pickGlobal = (p: PointerInfo, label: number): OverviewMarker | null => {
+    const dpr = window.devicePixelRatio || 1;
+    const g = globals?.length ? nearest(globalXY.current, p.X, p.Y, 9 * dpr) : -1;
+    if (g < 0 || !globals) return null;
+    if (label >= 0) {
+      const k = shownXY.current.index.indexOf(label);
+      const dl = Math.hypot(shownXY.current.xy[k * 2] - p.X, shownXY.current.xy[k * 2 + 1] - p.Y);
+      const dg = Math.hypot(globalXY.current[g * 2] - p.X, globalXY.current[g * 2 + 1] - p.Y);
+      if (dl < dg) return null;
+    }
+    return globals[g];
+  };
 
   const onHover = (p: PointerInfo | null) => {
     if (!p) return setTip(null);
     const i = pick(p);
+    const g = pickGlobal(p, i);
+    if (g) return setTip({ x: p.cssX, y: p.cssY, text: `Global marker ${markerTip(g)}` });
     if (i < 0) return setTip(null);
     const l = area.labels[i];
     const src = area.sources[l.source];
@@ -580,12 +646,28 @@ export function AreaMap2D(props: AreaMap2DProps) {
 
   const onClick = (p: PointerInfo) => {
     const i = pick(p);
-    onSelect(i >= 0 ? i : null);
+    const g = pickGlobal(p, i);
+    onPickGlobal?.(g);
+    onSelect(!g && i >= 0 ? i : null);
   };
 
   const fitKey = `area:${JSON.stringify(area.spec)}`;
   const { canvasRef, redraw } = useCanvas2D({ bounds, draw, onHover, onClick, fitKey, rot });
-  useEffect(redraw, [minimaps.version, on, showMinimap, showOutlines, staticXY, query, selected, worldName, pin, place, redraw]);
+  useEffect(redraw, [
+    minimaps.version,
+    on,
+    showMinimap,
+    showOutlines,
+    staticXY,
+    query,
+    selected,
+    worldName,
+    pin,
+    place,
+    globals,
+    selectedGlobal,
+    redraw,
+  ]);
 
   return (
     <div className={styles.box}>

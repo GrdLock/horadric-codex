@@ -281,6 +281,58 @@ fn builds_world_areas() {
     assert_eq!(overview.regions[0].points[2], [48.0, 90.0]);
     assert_eq!(overview.bounds, [0.0, 0.0, 1056.0, 96.0]);
 
+    // global markers: only this world's, with their number, names and every gating condition
+    {
+        use codex_core::placement::{GlobalMarker, PortalInfo, Vec3};
+        let gm = |world: i64, portal: Option<PortalInfo>| GlobalMarker {
+            marker_set: Some(9018),
+            actor: Some(9050),
+            world: Some(world),
+            level_area: None,
+            condition: Some(9999),
+            pos: Some(Vec3 {
+                x: 40.0,
+                y: 50.0,
+                z: 2.0,
+            }),
+            data: Some("Portal".to_owned()),
+            portal,
+            entrance_name: None,
+            visibility_condition: None,
+        };
+        let portal = PortalInfo {
+            world: Some(9001),
+            entrance: None,
+            dest_subzone: None,
+            dest_level_area: None,
+            visibility_condition: Some(9018),
+            gizmo_condition: Some(9018),
+            objective_quest: None,
+            archetype: None,
+        };
+        let globals = [gm(1234, None), gm(9001, Some(portal))];
+        let o = map::world_overview(&assets, &conn, 9001, Some(&globals)).unwrap();
+        assert_eq!(o.markers.len(), 1);
+        let m = &o.markers[0];
+        assert_eq!(m.index, 1);
+        assert_eq!(m.name.as_deref(), Some("Test_Actor"));
+        assert_eq!(m.set_name.as_deref(), Some("Test_Tile_A (Test_Ritual)"));
+        assert_eq!(m.dest_name.as_deref(), Some("Test_World"));
+        let roles: Vec<_> = m
+            .conditions
+            .iter()
+            .map(|c| (c.role, c.sno, c.name.is_some()))
+            .collect();
+        assert_eq!(
+            roles,
+            vec![
+                ("enabled", 9999, false),
+                ("visible", 9018, true),
+                ("usable", 9018, true)
+            ]
+        );
+    }
+
     let spec = AreaSpec::World {
         world: 9001,
         x0: 0.0,

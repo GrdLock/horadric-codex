@@ -1,7 +1,7 @@
 // The Map page and Settings → Map, with the map commands mocked and invented worlds (no game content).
 // The canvases are replaced by stubs: jsdom has no 2D canvas, and the drawing maths is tested in view2d.test.ts.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { App } from '../App';
 import { createAppRouter } from '../router';
@@ -35,15 +35,18 @@ vi.mock('../map/api', async (importOriginal) => ({
 }));
 
 vi.mock('../map/Map2D', () => ({
-  WorldMap2D: ({ overview, areaSize, onPickArea, place }: WorldMap2DProps) => (
+  WorldMap2D: ({ overview, areaSize, onPickArea, place, onPickGlobal }: WorldMap2DProps) => (
     <div data-testid="world-map">
       {overview.name} · {areaSize}
       <span data-testid="world-place">{place ? `${place.tiles.length} tiles` : 'none'}</span>
       <button onClick={() => onPickArea(-288, -96, areaSize)}>pick area</button>
+      <button onClick={() => onPickGlobal?.(overview.markers[0])}>pick global</button>
     </div>
   ),
-  AreaMap2D: ({ on, query, onSelect, place }: AreaMap2DProps) => (
+  AreaMap2D: ({ on, query, onSelect, place, globals, onPickGlobal }: AreaMap2DProps) => (
     <div data-testid="area-map">
+      <span data-testid="globals">{globals?.length ?? 'none'}</span>
+      <button onClick={() => globals && onPickGlobal?.(globals[0])}>pick global</button>
       <span data-testid="area-place">{place ? `${place.tiles.length} tiles, ${place.points.length} points` : 'none'}</span>
       <span data-testid="shown">
         {Object.keys(on)
@@ -145,7 +148,19 @@ const overview: mapApi.WorldOverview = {
   bounds: [-288, -96, 0, 192],
   tiles: [{ name: 'Test_World_Tile_A', scene: 9003, x: -288, y: -96, minimap: null }],
   markers: [
-    { p: [-270, -80, 0], actor: 9050, name: 'Test_Portal', data: 'Portal', markerSet: 9010, destWorld: 9002, condition: null },
+    {
+      index: 7,
+      p: [-270, -80, 0],
+      actor: 9050,
+      name: 'Test_Portal',
+      data: 'Portal',
+      markerSet: 9010,
+      setName: 'Test_Zone (Hidden)',
+      destWorld: 9002,
+      destName: 'Test_World_Cave',
+      condition: null,
+      conditions: [{ role: 'visible', sno: 9070, name: 'Test_Condition' }],
+    },
   ],
 };
 
@@ -321,6 +336,31 @@ describe('map page', () => {
     expect(screen.getByText('Test_Tile_A (Game) › Test_Prefab')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open actor' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/entity/test-build/9050'));
+  });
+
+  test('a global marker shows its details; its link turns its zone set on', async () => {
+    const router = renderAt('/map?world=9001');
+    fireEvent.click(await screen.findByRole('button', { name: 'pick global' }));
+    const card = await screen.findByRole('region', { name: 'Selected global marker' });
+    expect(within(card).getByText('Global marker #7')).toBeInTheDocument();
+    expect(within(card).getByText('Test_World_Cave')).toBeInTheDocument();
+    expect(within(card).getByText('Visible when')).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: 'Open Test_Condition' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/entity/test-build/9070'));
+
+    await router.navigate({ to: '/map', search: { world: 9001 } });
+    fireEvent.click(await screen.findByRole('button', { name: 'pick global' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open the tiles around it' }));
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({ world: 9001, px: -270, py: -80, on: 'zone:Test_Zone (Hidden)' }),
+    );
+    // the area opens with the hidden zone set on, and draws the world's global markers in it
+    expect(await screen.findByTestId('shown')).toHaveTextContent('zone:Test_Zone (Hidden)');
+    expect(await screen.findByTestId('globals')).toHaveTextContent('1');
+    fireEvent.click(screen.getByRole('button', { name: 'pick global' }));
+    const toggle = await screen.findByRole('switch', { name: 'Its zone set is shown' });
+    fireEvent.click(toggle);
+    expect(screen.getByTestId('shown')).not.toHaveTextContent('zone:Test_Zone (Hidden)');
   });
 
   test('the 2D/3D switch keeps the area and is remembered', async () => {
