@@ -460,6 +460,7 @@ hcodex orphans --group Item --build "3.3.0 live"                   # files nothi
 hcodex diff QST_Example --build "3.3.0 live" --vs "3.2.4 live"
 hcodex validate --build "3.3.0 live"                      # check references against d4data's list
 hcodex casc installs                                      # Diablo IV installs found on this PC
+hcodex extract --defs D:\d4data --out E:\d4-export                # build JSON from your install (shows the disclaimer first)
 hcodex map worlds --build "3.3.0 live"                    # worlds made of tiles, largest first
 hcodex map area --world Some_World --center -400,-240 --tiles 3 --build "3.3.0 live"
 hcodex map texture Texture/Example --info --build "3.3.0 live"     # mips, atlas frames, decode check
