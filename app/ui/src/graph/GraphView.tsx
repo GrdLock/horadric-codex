@@ -12,6 +12,7 @@ import {
   Dropdown,
   Input,
   makeStyles,
+  mergeClasses,
   MessageBar,
   MessageBarBody,
   Option,
@@ -67,13 +68,17 @@ import { formatCount } from '../format';
 import { GHOST_COLOR, groupColor, STATUS_TEXT } from '../groups';
 import { useThemeMode } from '../theme';
 import { useBusyTask } from '../busy/Busy';
+import { DEFAULT_CURVE, EdgeCurveProgram, NodeOrbProgram, type CurveData, type OrbData } from './programs';
 import {
+  blend,
   buildSvg,
   matchNodes,
   pathText,
   placeChain,
   readLayout,
   sameRequest,
+  separate,
+  type Disc,
   type LayoutRequest,
   type SavedLayout,
 } from './graphTools';
@@ -95,8 +100,20 @@ const useStyles = makeStyles({
     minHeight: '320px',
     borderRadius: tokens.borderRadiusLarge,
     border: `1px solid ${tokens.colorNeutralStroke2}`,
-    backgroundColor: tokens.colorSubtleBackground,
     overflow: 'hidden',
+  },
+  // a deep, slightly lit backdrop with a faint dot grid (translucent, so Mica still shows at the edges)
+  stageDark: {
+    backgroundColor: 'rgba(12, 13, 18, 0.72)',
+    backgroundImage:
+      'radial-gradient(ellipse at 50% 42%, rgba(70, 82, 120, 0.30), rgba(0, 0, 0, 0) 62%), radial-gradient(rgba(255, 255, 255, 0.07) 1px, rgba(0, 0, 0, 0) 1.2px)',
+    backgroundSize: '100% 100%, 24px 24px',
+  },
+  stageLight: {
+    backgroundColor: 'rgba(250, 251, 253, 0.78)',
+    backgroundImage:
+      'radial-gradient(ellipse at 50% 42%, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0) 62%), radial-gradient(rgba(20, 30, 60, 0.10) 1px, rgba(0, 0, 0, 0) 1.2px)',
+    backgroundSize: '100% 100%, 24px 24px',
   },
   canvas: { position: 'absolute', inset: 0 },
   overlay: { position: 'absolute', top: '8px', left: '8px', display: 'flex', gap: '8px', alignItems: 'center' },
@@ -172,46 +189,92 @@ const GBID_COLOR = '#d6814f';
 /** Links and nodes of a found chain (opaque: see the canvas note below). */
 const PATH_COLOR = '#e0a526';
 const PIN_RING = '#4f8fd6';
+/** The starting file's ring (Horadric amber). */
+const ROOT_RING = '#e8c170';
 const LABEL_MAX = 42;
+const FONT = "'Segoe UI Variable Text', 'Segoe UI', sans-serif";
+/** The stage's colour behind the graph, for faded nodes and exported pictures. */
+const BACKDROP = { dark: '#14161c', light: '#f7f8fb' };
 
 function nodeLabel(n: Pick<GraphNode, 'display' | 'name' | 'sno'>): string {
   const text = n.display ?? n.name ?? `SNO ${n.sno}`;
   return text.length > LABEL_MAX ? `${text.slice(0, LABEL_MAX - 1)}…` : text;
 }
 
-function nodeSize(n: GraphNode, root: boolean): number {
-  if (root) return 14;
-  return Math.min(13, 3 + 1.6 * Math.log2(1 + n.inDeg + n.outDeg));
+/** Disc radius in pixels: big enough to point at, larger for well-linked files. */
+export function nodeSize(n: Pick<GraphNode, 'inDeg' | 'outDeg' | 'status'>, root: boolean): number {
+  if (root) return 20;
+  if (n.status !== 'ok') return 6;
+  return Math.min(15, 6 + 1.6 * Math.log2(1 + n.inDeg + n.outDeg));
 }
 
-/** Hover box that follows the theme (sigma's default is always white). */
-function hoverDrawer(dark: boolean) {
-  return (
-    ctx: CanvasRenderingContext2D,
-    data: PartialButFor<NodeDisplayData, 'x' | 'y' | 'size' | 'label' | 'color'>,
-    settings: Settings<NodeAttrs, EdgeAttrs>,
-  ) => {
+/** A legend dot shaded like the nodes. */
+function orbFill(c: string): string {
+  return `radial-gradient(circle at 35% 30%, ${blend(c, '#ffffff', 0.4)}, ${c} 55%, ${blend(c, '#000000', 0.4)})`;
+}
+
+type LabelData =PartialButFor<NodeDisplayData, 'x' | 'y' | 'size' | 'label' | 'color'> & { info?: GraphNode };
+
+/** Labels on a soft pill, so they read over links and other nodes. */
+function labelDrawer(dark: boolean) {
+  return (ctx: CanvasRenderingContext2D, data: LabelData, settings: Settings<NodeAttrs, EdgeAttrs>) => {
+    if (!data.label) return;
     const size = settings.labelSize;
     ctx.font = `${settings.labelWeight} ${size}px ${settings.labelFont}`;
-    const label = data.label ?? '';
-    const width = ctx.measureText(label).width + 10;
-    const h = size + 8;
-    ctx.fillStyle = dark ? '#2b2b2b' : '#ffffff';
-    ctx.shadowColor = 'rgba(0,0,0,0.35)';
-    ctx.shadowBlur = 8;
+    const w = ctx.measureText(data.label).width;
+    const x = data.x + data.size + 7;
+    const h = size + 7;
+    ctx.fillStyle = dark ? 'rgba(14, 15, 20, 0.74)' : 'rgba(255, 255, 255, 0.86)';
     ctx.beginPath();
-    ctx.roundRect(data.x + data.size + 2, data.y - h / 2, width, h, 4);
+    ctx.roundRect(x - 5, data.y - h / 2, w + 10, h, h / 2);
     ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.beginPath();
-    ctx.arc(data.x, data.y, data.size + 2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = dark ? '#f0f0f0' : '#1a1a1a';
-    ctx.fillText(label, data.x + data.size + 7, data.y + size / 3);
+    ctx.fillStyle = dark ? '#ecedf2' : '#1c1d22';
+    ctx.fillText(data.label, x, data.y + size * 0.36);
   };
 }
 
-interface NodeAttrs {
+/** Hover card that follows the theme: the node at its left end, the name, then group and SNO. */
+function hoverDrawer(dark: boolean) {
+  return (ctx: CanvasRenderingContext2D, data: LabelData, settings: Settings<NodeAttrs, EdgeAttrs>) => {
+    const size = settings.labelSize;
+    const title = data.label ?? '';
+    const info = data.info;
+    const sub = info ? `${info.group ?? '?'} · SNO ${info.sno}${info.status !== 'ok' ? ` · ${STATUS_TEXT[info.status] ?? info.status}` : ''}` : '';
+    ctx.font = `600 ${size + 1}px ${settings.labelFont}`;
+    const w1 = ctx.measureText(title).width;
+    ctx.font = `400 ${size - 1}px ${settings.labelFont}`;
+    const w2 = sub ? ctx.measureText(sub).width : 0;
+    const textX = data.x + data.size + 10;
+    const h = Math.max(sub ? size * 2 + 14 : size + 12, data.size * 2 + 10);
+    const left = data.x - data.size - 6;
+    const right = textX + Math.max(w1, w2) + 12;
+    ctx.save();
+    ctx.shadowColor = dark ? 'rgba(0, 0, 0, 0.6)' : 'rgba(20, 30, 60, 0.25)';
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 3;
+    ctx.fillStyle = dark ? '#1f2129' : '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(left, data.y - h / 2, right - left, h, h / 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = blend(data.color, dark ? '#1f2129' : '#ffffff', 0.45);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(left, data.y - h / 2, right - left, h, h / 2);
+    ctx.stroke();
+    const top = sub ? data.y - 2 : data.y + size * 0.36;
+    ctx.fillStyle = dark ? '#f2f3f7' : '#17181c';
+    ctx.font = `600 ${size + 1}px ${settings.labelFont}`;
+    ctx.fillText(title, textX, top);
+    if (sub) {
+      ctx.fillStyle = dark ? '#a3a8b8' : '#5b6070';
+      ctx.font = `400 ${size - 1}px ${settings.labelFont}`;
+      ctx.fillText(sub, textX, data.y + size - 1);
+    }
+  };
+}
+
+interface NodeAttrs extends OrbData {
   label: string;
   size: number;
   color: string;
@@ -224,7 +287,7 @@ interface NodeAttrs {
   fixed?: boolean;
 }
 
-interface EdgeAttrs {
+interface EdgeAttrs extends CurveData {
   size: number;
   color: string;
   kind: RefKind;
@@ -242,6 +305,7 @@ function nodeAttrs(n: GraphNode, root: boolean, x: number, y: number): NodeAttrs
     sno: n.sno,
     info: n,
     forceLabel: root,
+    glow: n.status === 'ok' ? 0.35 : 0,
   };
 }
 
@@ -281,7 +345,7 @@ function addEdges(graph: Graph<NodeAttrs, EdgeAttrs>, slice: GraphSlice): string
     const [s, d] = [String(e.src), String(e.dst)];
     if (graph.hasEdge(key) || !graph.hasNode(s) || !graph.hasNode(d)) continue;
     graph.addDirectedEdgeWithKey(key, s, d, {
-      size: e.count > 1 ? 1.6 : 1,
+      size: e.count > 1 ? 1.8 : 1.2,
       color: e.kind === 'gbid' ? GBID_COLOR : '',
       kind: e.kind,
       paths: e.paths,
@@ -310,20 +374,63 @@ interface PathView {
   addedEdges: string[];
 }
 
-/** Runs ForceAtlas2 for a number of frames. Returns a function that stops it. */
-function animateLayout(graph: Graph, renderer: { refresh: () => void }, frames: number): () => void {
+/** The share of the fitted view the discs may cover before overlaps are judged further zoomed in. */
+const MAX_FILL = 0.45;
+
+/** Moves overlapping nodes apart, judged at the size they show when the whole graph fits the view. */
+function spreadOut(graph: Graph<NodeAttrs, EdgeAttrs>, view: { width: number; height: number }, passes: number): number {
+  const discs: (Disc & { key: string })[] = graph.mapNodes((key, a) => ({ key, x: a.x, y: a.y, r: a.size, fixed: a.fixed }));
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const d of discs) {
+    x0 = Math.min(x0, d.x);
+    y0 = Math.min(y0, d.y);
+    x1 = Math.max(x1, d.x);
+    y1 = Math.max(y1, d.y);
+  }
+  const span = Math.max(x1 - x0, y1 - y0);
+  const fit = Math.min(view.width, view.height) * 0.9;
+  if (!(span > 0) || !(fit > 0)) return 0;
+  // A gap of 10 px keeps the discs apart and lets only the outer glow touch. A graph too big to fit without
+  // overlaps is judged at the zoom where it would (Sigma grows sizes with the square root of the zoom), so
+  // pushing doesn't flatten its shape into one even blob.
+  const gap = 10;
+  const area = discs.reduce((sum, d) => sum + Math.PI * (d.r + gap / 2) ** 2, 0);
+  const shrink = Math.sqrt(Math.max(1, area / (fit * fit) / MAX_FILL));
+  if (shrink > 1) for (const d of discs) d.r /= shrink;
+  let moved = 0;
+  for (let i = 0; i < passes; i++) {
+    moved = separate(discs, span / fit, gap / shrink);
+    if (moved < 0.5) break;
+  }
+  for (const d of discs) graph.mergeNodeAttributes(d.key, { x: d.x, y: d.y });
+  return moved;
+}
+
+/** Runs ForceAtlas2 for a number of frames, then nudges overlapping nodes apart. Returns a function that stops it. */
+function animateLayout(
+  graph: Graph<NodeAttrs, EdgeAttrs>,
+  renderer: { refresh: () => void; getDimensions: () => { width: number; height: number } },
+  frames: number,
+): () => void {
   const settings = forceAtlas2.inferSettings(graph);
   settings.barnesHutOptimize = graph.order > 400;
   settings.adjustSizes = false;
   settings.slowDown = 4;
   const perFrame = graph.order > 4000 ? 1 : graph.order > 1000 ? 3 : 8;
+  // the overlap passes are cheap with the grid, but skip them where they'd take a frame of their own
+  const spreadFrames = graph.order > 6000 ? 0 : 60;
+  const passes = graph.order > 1500 ? 1 : 4;
   let frame = 0;
   let raf = 0;
   const step = () => {
-    forceAtlas2.assign(graph, { iterations: perFrame, settings });
+    if (frame < frames) forceAtlas2.assign(graph, { iterations: perFrame, settings });
+    else if (spreadOut(graph, renderer.getDimensions(), passes) < 0.5) frame = frames + spreadFrames;
     renderer.refresh();
     frame += 1;
-    if (frame < frames) raf = requestAnimationFrame(step);
+    if (frame < frames + spreadFrames) raf = requestAnimationFrame(step);
   };
   raf = requestAnimationFrame(step);
   return () => cancelAnimationFrame(raf);
@@ -453,60 +560,89 @@ export function GraphView({
     setPinned(pinnedCount(graph));
     setRestored(useSaved);
     graphRef.current = graph;
-    // Opaque colours only: the WebGL canvas is transparent with premultiplied alpha, so translucent
-    // colours would come out brighter than asked for.
-    const edgeColor = dark ? '#5c5c5c' : '#b8b8b8';
-    const faded = dark ? '#3c3c3c' : '#dedede';
-    const strong = dark ? '#d8d8d8' : '#3a3a3a';
+    // Nodes are shaded orbs with a glow and links are curves blending from the source's colour to the target's
+    // (programs.ts). Colours passed to WebGL stay opaque; the programs handle their own translucency.
+    const backdrop = dark ? BACKDROP.dark : BACKDROP.light;
+    const selectRing = dark ? '#ffffff' : '#1c1d22';
+    // on a light backdrop the node colours are too pale for thin lines, so links are darker and fuller there
+    const linkShade = dark ? 1 : 0.7;
+    const linkAlpha = dark ? 0.6 : 0.85;
     const renderer = new Sigma<NodeAttrs, EdgeAttrs>(graph, container, {
-      defaultEdgeType: 'arrow',
+      nodeProgramClasses: { orb: NodeOrbProgram },
+      edgeProgramClasses: { curve: EdgeCurveProgram },
+      defaultNodeType: 'orb',
+      defaultEdgeType: 'curve',
       renderEdgeLabels: false,
       enableEdgeEvents: true,
       zIndex: true,
-      labelFont: "'Segoe UI Variable Text', 'Segoe UI', sans-serif",
+      labelFont: FONT,
       labelSize: 12,
       labelWeight: '500',
-      labelColor: { color: dark ? '#e8e8e8' : '#1f1f1f' },
-      labelRenderedSizeThreshold: 6,
-      labelDensity: 0.6,
+      labelColor: { color: dark ? '#ecedf2' : '#1c1d22' },
+      labelRenderedSizeThreshold: 9,
+      labelDensity: 0.5,
+      labelGridCellSize: 150,
+      minEdgeThickness: 1,
       minCameraRatio: 0.02,
       maxCameraRatio: 8,
+      defaultDrawNodeLabel: labelDrawer(dark),
       defaultDrawNodeHover: hoverDrawer(dark),
       nodeReducer: (node, attrs) => {
         const focus = hoveredRef.current ?? selectedRef.current;
         const out: Partial<NodeDisplayData> & NodeAttrs = { ...attrs };
-        if (node === selectedRef.current) out.highlighted = true;
-        if (pathRef.current?.nodes.has(node)) {
+        if (attrs.info.depth === 0 && attrs.sno === rootSno) {
+          out.ring = ROOT_RING;
+          out.glow = 1;
+        } else if (attrs.fixed) out.ring = PIN_RING;
+        const onChain = pathRef.current?.nodes.has(node);
+        if (onChain) {
           // The chain stays on show whatever is selected.
+          out.ring = PATH_COLOR;
+          out.glow = 0.9;
           out.forceLabel = true;
-          out.zIndex = 1;
+          out.zIndex = 2;
+        }
+        if (node === selectedRef.current) {
+          out.highlighted = true;
+          out.ring = selectRing;
+          out.glow = 1;
+        }
+        if (onChain || !focus) return out;
+        if (node === focus) {
+          out.glow = 1;
+          out.zIndex = 2;
           return out;
         }
-        if (!focus) return out;
-        if (node === focus || graph.areNeighbors(node, focus)) {
+        if (graph.areNeighbors(node, focus)) {
+          out.glow = Math.max(out.glow ?? 0, 0.75);
           out.zIndex = 1;
+          // name the neighbours, unless there are too many to read
+          if (graph.degree(focus) <= 40) out.forceLabel = true;
           return out;
         }
-        out.color = faded;
+        out.color = blend(attrs.color, backdrop, 0.8);
+        out.glow = 0;
+        out.ring = undefined;
         out.label = '';
         out.zIndex = 0;
         return out;
       },
       edgeReducer: (edge, attrs) => {
         const focus = hoveredRef.current ?? selectedRef.current;
-        const out = { ...attrs, color: attrs.color || edgeColor } as EdgeAttrs & { hidden?: boolean; zIndex?: number };
+        const out = { ...attrs, alpha: linkAlpha, shade: linkShade } as EdgeAttrs & { hidden?: boolean; zIndex?: number };
         if (pathRef.current?.edges.has(edge)) {
           // The chain stays on show whatever is selected.
           out.color = PATH_COLOR;
-          out.size = attrs.size * 2.6;
+          out.size = attrs.size * 2.4;
+          out.alpha = 1;
           out.zIndex = 2;
           return out;
         }
         if (!focus) return out;
         if (graph.hasExtremity(edge, focus)) {
-          out.size = attrs.size * 1.8;
+          out.size = attrs.size * 1.7;
+          out.alpha = 1;
           out.zIndex = 1;
-          if (!attrs.color) out.color = strong;
         } else out.hidden = true;
         return out;
       },
@@ -793,7 +929,6 @@ export function GraphView({
     const graph = graphRef.current;
     if (!renderer || !graph) return null;
     const { width, height } = renderer.getDimensions();
-    const edgeColor = dark ? '#5c5c5c' : '#b8b8b8';
     const chain = pathRef.current;
     const at = (key: string) => {
       const d = renderer.getNodeDisplayData(key);
@@ -809,29 +944,44 @@ export function GraphView({
         y: v.y,
         r: v.r,
         color: a.color,
-        label: a.forceLabel || onChain || v.r >= 6 ? a.label : undefined,
-        ring: onChain ? PATH_COLOR : a.fixed ? PIN_RING : undefined,
+        label: a.forceLabel || onChain || v.r >= 9 ? a.label : undefined,
+        ring: onChain ? PATH_COLOR : a.fixed ? PIN_RING : a.info.depth === 0 && a.sno === rootSno ? ROOT_RING : undefined,
       };
     });
     const edges = graph.mapEdges((key, a, s, t) => {
       const vs = at(s);
       const vt = at(t);
       const onChain = chain?.edges.has(key);
+      // the same bend as on screen: sideways from the midpoint, by a share of the length
+      const ds = renderer.getNodeDisplayData(s);
+      const dt = renderer.getNodeDisplayData(t);
+      const curve = a.curve ?? DEFAULT_CURVE;
+      const c =
+        ds && dt
+          ? renderer.framedGraphToViewport({
+              x: (ds.x + dt.x) / 2 - (dt.y - ds.y) * curve,
+              y: (ds.y + dt.y) / 2 + (dt.x - ds.x) * curve,
+            })
+          : null;
       return {
         x1: vs?.x ?? -1e6,
         y1: vs?.y ?? -1e6,
         x2: vt?.x ?? -1e6,
         y2: vt?.y ?? -1e6,
-        color: onChain ? PATH_COLOR : a.color || edgeColor,
-        width: Math.max(0.6, renderer.scaleSize(a.size) * (onChain ? 2.6 : 1)),
+        cx: c?.x,
+        cy: c?.y,
+        // like the screen: darker and fuller on a light background
+        color: onChain ? PATH_COLOR : dark ? a.color || graph.getNodeAttribute(t, 'color') : blend(a.color || graph.getNodeAttribute(t, 'color'), '#000000', 0.3),
+        opacity: onChain ? 1 : dark ? 0.6 : 0.85,
+        width: Math.max(0.8, renderer.scaleSize(a.size) * (onChain ? 2.4 : 1)),
         targetR: vt?.r ?? 0,
       };
     });
     return buildSvg({
       width,
       height,
-      background: dark ? '#1f1f1f' : '#ffffff',
-      labelColor: dark ? '#e8e8e8' : '#1f1f1f',
+      background: dark ? BACKDROP.dark : BACKDROP.light,
+      labelColor: dark ? '#ecedf2' : '#1c1d22',
       font: "'Segoe UI', sans-serif",
       title: `${rootName ?? `SNO ${rootSno}`} graph`,
       nodes,
@@ -856,10 +1006,16 @@ export function GraphView({
     const { width, height } = renderer.getDimensions();
     return toBlob(renderer as unknown as Sigma, {
       format: 'png',
-      backgroundColor: dark ? '#1f1f1f' : '#ffffff',
+      backgroundColor: dark ? BACKDROP.dark : BACKDROP.light,
       width: width * 2,
       height: height * 2,
-      sigmaSettings: { labelSize: 24, labelRenderedSizeThreshold: 10 },
+      // twice the pixels: sizes, labels and the label grid double too, so the picture matches the screen
+      sigmaSettings: {
+        labelSize: 24,
+        labelRenderedSizeThreshold: 18,
+        labelGridCellSize: 300,
+        zoomToSizeRatioFunction: (ratio: number) => Math.sqrt(ratio) / 2,
+      },
     });
   };
 
@@ -1059,7 +1215,7 @@ export function GraphView({
         </MessageBar>
       )}
       <div className={styles.body}>
-        <div className={styles.stage}>
+        <div className={mergeClasses(styles.stage, dark ? styles.stageDark : styles.stageLight)}>
           <div ref={containerRef} className={styles.canvas} />
           <div className={styles.overlay}>
             {isFetching && <Spinner size="extra-tiny" />}
@@ -1236,14 +1392,14 @@ export function GraphView({
               <div className={styles.legend}>
                 {legend.map(([g, n]) => (
                   <span key={g} className={styles.legendItem}>
-                    <span className={styles.dot} style={{ backgroundColor: groupColor(g === '?' ? null : g) }} />
+                    <span className={styles.dot} style={{ background: orbFill(groupColor(g === '?' ? null : g)) }} />
                     <Caption1>
                       {g} ({formatCount(n)})
                     </Caption1>
                   </span>
                 ))}
                 <span className={styles.legendItem}>
-                  <span className={styles.dot} style={{ backgroundColor: GBID_COLOR }} />
+                  <span className={styles.dot} style={{ background: orbFill(GBID_COLOR) }} />
                   <Caption1>GBID link</Caption1>
                 </span>
               </div>

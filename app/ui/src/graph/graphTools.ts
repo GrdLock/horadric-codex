@@ -47,6 +47,10 @@ export interface SvgEdge {
   width: number;
   /** Radius of the target node, so the arrow stops at its edge. */
   targetR: number;
+  /** Control point of a curved link (a quadratic curve); straight when absent. */
+  cx?: number;
+  cy?: number;
+  opacity?: number;
 }
 
 export interface SvgScene {
@@ -58,6 +62,78 @@ export interface SvgScene {
   title: string;
   nodes: SvgNode[];
   edges: SvgEdge[];
+}
+
+/** A node for `separate`: position in layout units, radius in pixels. */
+export interface Disc {
+  x: number;
+  y: number;
+  r: number;
+  fixed?: boolean;
+}
+
+/**
+ * One pass that pushes apart discs that overlap (with `margin` pixels to spare). `scale` turns pixels into layout
+ * units. Pinned discs stay put and the other one moves the whole way. Returns the largest move, in pixels.
+ */
+export function separate(discs: Disc[], scale: number, margin = 4): number {
+  if (discs.length < 2 || !(scale > 0)) return 0;
+  const maxR = discs.reduce((m, d) => Math.max(m, d.r), 0);
+  const cell = (2 * maxR + margin) * scale;
+  const grid = new Map<string, number[]>();
+  const key = (x: number, y: number) => `${Math.floor(x / cell)},${Math.floor(y / cell)}`;
+  discs.forEach((d, i) => {
+    const k = key(d.x, d.y);
+    const list = grid.get(k);
+    if (list) list.push(i);
+    else grid.set(k, [i]);
+  });
+  let moved = 0;
+  discs.forEach((a, i) => {
+    const cx = Math.floor(a.x / cell);
+    const cy = Math.floor(a.y / cell);
+    for (let gx = cx - 1; gx <= cx + 1; gx++) {
+      for (let gy = cy - 1; gy <= cy + 1; gy++) {
+        for (const j of grid.get(`${gx},${gy}`) ?? []) {
+          if (j <= i) continue;
+          const b = discs[j];
+          if (a.fixed && b.fixed) continue;
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dist = Math.hypot(dx, dy);
+          const want = (a.r + b.r + margin) * scale;
+          if (dist >= want) continue;
+          // same spot: a direction from the indexes, so the result doesn't depend on chance
+          const angle = (i * 2.399 + j) % (2 * Math.PI);
+          const ux = dist > 0 ? dx / dist : Math.cos(angle);
+          const uy = dist > 0 ? dy / dist : Math.sin(angle);
+          const push = want - dist;
+          const share = a.fixed ? [0, 1] : b.fixed ? [1, 0] : [0.5, 0.5];
+          a.x -= ux * push * share[0];
+          a.y -= uy * push * share[0];
+          b.x += ux * push * share[1];
+          b.y += uy * push * share[1];
+          moved = Math.max(moved, push / scale);
+        }
+      }
+    }
+  });
+  return moved;
+}
+
+function rgb(hex: string): [number, number, number] {
+  const h = hex.replace('#', '');
+  const full = h.length === 3 ? [...h].map((c) => c + c).join('') : h.slice(0, 6);
+  const v = Number.parseInt(full, 16);
+  return /^[0-9a-f]{6}$/i.test(full) && Number.isFinite(v) ? [(v >> 16) & 255, (v >> 8) & 255, v & 255] : [128, 128, 128];
+}
+
+/** `a` moved toward `b` by `t` (0 = a, 1 = b), as #rrggbb. Opaque, so it also suits the WebGL canvas. */
+export function blend(a: string, b: string, t: number): string {
+  const [r1, g1, b1] = rgb(a);
+  const [r2, g2, b2] = rgb(b);
+  const mix = (x: number, y: number) => Math.round(x + (y - x) * t);
+  return `#${[mix(r1, r2), mix(g1, g2), mix(b1, b2)].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 }
 
 export function escapeXml(text: string): string {
@@ -91,23 +167,52 @@ export function buildSvg(scene: SvgScene): string {
     const dy = e.y2 - e.y1;
     const len = Math.hypot(dx, dy);
     if (len < 0.5) continue;
+    const opacity = e.opacity !== undefined && e.opacity < 1 ? ` stroke-opacity="${n2(e.opacity)}"` : '';
+    const stroke = `stroke="${escapeXml(e.color)}" stroke-width="${n2(e.width)}"${opacity} marker-end="url(#${markerId(e.color)})"`;
+    if (e.cx !== undefined && e.cy !== undefined) {
+      // stop at the target's edge, along the curve's direction there
+      const tx = e.x2 - e.cx;
+      const ty = e.y2 - e.cy;
+      const tl = Math.hypot(tx, ty) || 1;
+      const cut = Math.min(len, e.targetR + 1);
+      out.push(
+        `<path d="M${n2(e.x1)},${n2(e.y1)}Q${n2(e.cx)},${n2(e.cy)} ${n2(e.x2 - (tx / tl) * cut)},${n2(e.y2 - (ty / tl) * cut)}" fill="none" ${stroke}/>`,
+      );
+      continue;
+    }
     const cut = Math.min(len, e.targetR + 1);
     const x2 = e.x2 - (dx / len) * cut;
     const y2 = e.y2 - (dy / len) * cut;
-    out.push(
-      `<line x1="${n2(e.x1)}" y1="${n2(e.y1)}" x2="${n2(x2)}" y2="${n2(y2)}" stroke="${escapeXml(e.color)}" stroke-width="${n2(e.width)}" marker-end="url(#${markerId(e.color)})"/>`,
-    );
+    out.push(`<line x1="${n2(e.x1)}" y1="${n2(e.y1)}" x2="${n2(x2)}" y2="${n2(y2)}" ${stroke}/>`);
   }
-  out.push('</g>', '<g>');
+  // nodes are shaded like the view: lighter toward the upper left, a darker rim
+  const fills = [...new Set(scene.nodes.map((n) => n.color))];
+  out.push(
+    '</g>',
+    '<defs>',
+    ...fills.map(
+      (c, i) =>
+        `<radialGradient id="n${i}" cx="38%" cy="32%" r="70%"><stop offset="0" stop-color="${blend(c, '#ffffff', 0.35)}"/><stop offset="0.7" stop-color="${escapeXml(c)}"/><stop offset="1" stop-color="${blend(c, '#000000', 0.35)}"/></radialGradient>`,
+    ),
+    '</defs>',
+    '<g>',
+  );
   for (const n of scene.nodes) {
     if (!inside(n.x, n.y, n.r + 2)) continue;
-    const ring = n.ring ? ` stroke="${escapeXml(n.ring)}" stroke-width="2"` : '';
-    out.push(`<circle cx="${n2(n.x)}" cy="${n2(n.y)}" r="${n2(n.r)}" fill="${escapeXml(n.color)}"${ring}/>`);
+    const ring = n.ring
+      ? `<circle cx="${n2(n.x)}" cy="${n2(n.y)}" r="${n2(n.r + 3)}" fill="none" stroke="${escapeXml(n.ring)}" stroke-width="2.5"/>`
+      : '';
+    out.push(
+      `${ring}<circle cx="${n2(n.x)}" cy="${n2(n.y)}" r="${n2(n.r)}" fill="url(#n${fills.indexOf(n.color)})" stroke="${blend(n.color, '#000000', 0.5)}" stroke-width="1"/>`,
+    );
   }
-  out.push('</g>', `<g font-family="${escapeXml(scene.font)}" font-size="12" fill="${escapeXml(scene.labelColor)}">`);
+  out.push(
+    '</g>',
+    `<g font-family="${escapeXml(scene.font)}" font-size="12" fill="${escapeXml(scene.labelColor)}" stroke="${escapeXml(scene.background)}" stroke-width="3" stroke-linejoin="round" paint-order="stroke">`,
+  );
   for (const n of scene.nodes) {
     if (!n.label || !inside(n.x, n.y, 0)) continue;
-    out.push(`<text x="${n2(n.x + n.r + 4)}" y="${n2(n.y + 4)}">${escapeXml(n.label)}</text>`);
+    out.push(`<text x="${n2(n.x + n.r + 5)}" y="${n2(n.y + 4)}">${escapeXml(n.label)}</text>`);
   }
   out.push('</g>', '</svg>');
   return out.join('\n');

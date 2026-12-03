@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { buildSvg, matchNodes, placeChain, readLayout, sameRequest, type LayoutRequest } from './graphTools';
+import { blend, buildSvg, matchNodes, placeChain, readLayout, sameRequest, separate, type LayoutRequest } from './graphTools';
 
 // Invented names (no game content).
 const items = [
@@ -38,7 +38,52 @@ describe('graph tools', () => {
     expect(svg).not.toContain('Far away');
     expect(svg).toContain('x2="99"'); // 110 - (10 + 1)
     expect(svg).toContain('stroke="#e0a526"');
-    expect(svg.match(/<circle/g)).toHaveLength(2);
+    // two nodes on screen, one with a ring
+    expect(svg.match(/<circle/g)).toHaveLength(3);
+    expect(svg).toContain('fill="url(#n0)"');
+
+    // a curved link stops at the target's edge along the curve's direction there
+    const curved = buildSvg({
+      width: 200,
+      height: 100,
+      background: '#ffffff',
+      labelColor: '#111111',
+      font: 'Segoe UI',
+      title: 'curve',
+      nodes: [],
+      edges: [{ x1: 10, y1: 50, x2: 110, y2: 50, cx: 110, cy: 0, color: '#888888', width: 1, targetR: 9, opacity: 0.5 }],
+    });
+    expect(curved).toContain('<path d="M10,50Q110,0 110,40"');
+    expect(curved).toContain('stroke-opacity="0.5"');
+  });
+
+  test('pushes overlapping nodes apart, leaving pinned ones', () => {
+    const discs = [
+      { x: 0, y: 0, r: 10 },
+      { x: 5, y: 0, r: 10 },
+      { x: 5, y: 0, r: 10 },
+      { x: 100, y: 0, r: 10, fixed: true },
+      { x: 104, y: 0, r: 10 },
+    ];
+    for (let i = 0; i < 20 && separate(discs, 1, 4) > 0.01; i++);
+    const gap = (a: number, b: number) => Math.hypot(discs[a].x - discs[b].x, discs[a].y - discs[b].y);
+    expect(gap(0, 1)).toBeGreaterThanOrEqual(23.9);
+    expect(gap(1, 2)).toBeGreaterThanOrEqual(23.9);
+    expect(gap(3, 4)).toBeGreaterThanOrEqual(23.9);
+    expect(discs[3]).toMatchObject({ x: 100, y: 0 });
+    // scale: 2 layout units per pixel
+    const far = [
+      { x: 0, y: 0, r: 5 },
+      { x: 10, y: 0, r: 5 },
+    ];
+    separate(far, 2, 4);
+    expect(far[1].x - far[0].x).toBeCloseTo(28);
+  });
+
+  test('blends colours', () => {
+    expect(blend('#000000', '#ffffff', 0.5)).toBe('#808080');
+    expect(blend('#ff0000', '#0000ff', 0)).toBe('#ff0000');
+    expect(blend('#abc', '#000000', 1)).toBe('#000000');
   });
 
   test('layouts match on their settings and reject other files', () => {
