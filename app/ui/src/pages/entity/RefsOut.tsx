@@ -20,7 +20,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { entityOutgoing, filesWithString, type OutRef, type RefKind } from '../../api';
 import { formatCount } from '../../format';
-import { RefChip } from './RefChip';
+import { RefChip, type OpenAt } from './RefChip';
 
 const useStyles = makeStyles({
   wrap: { display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, gap: '8px' },
@@ -75,6 +75,16 @@ function matches(ref: OutRef, q: string): boolean {
     .toLowerCase()
     .split(/\s+/)
     .every((w) => hay.includes(w));
+}
+
+/** Where a reference opens its target: the GameBalance row (detail "Row (type 45)") or the marker. */
+export function outAt(ref: OutRef): OpenAt | null {
+  if (ref.kind === 'marker' && ref.value !== null) return { marker: ref.value };
+  if (ref.kind === 'gbid' && ref.detail && !ref.detail.startsWith('GBID ')) {
+    const m = /^(.*) \(type -?\d+\)$/.exec(ref.detail);
+    return { row: m ? m[1] : ref.detail };
+  }
+  return null;
 }
 
 export function Paths({ paths }: { paths: string[] }) {
@@ -172,6 +182,9 @@ export function RefsOut({ buildId, sno, onOpen }: { buildId: string; sno: number
                       display={ref.target.display}
                       status={ref.target.status}
                       detail={ref.detail}
+                      value={ref.kind === 'marker' ? ref.value : null}
+                      marker={ref.marker}
+                      at={outAt(ref)}
                       onOpen={onOpen}
                     />
                   )}

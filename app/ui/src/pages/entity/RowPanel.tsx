@@ -90,6 +90,7 @@ function FieldValue({ node, onOpen }: { node: JsonNode; onOpen: Open }) {
         status={l.status}
         detail={l.detail}
         value={l.value}
+        marker={l.marker}
         onOpen={onOpen}
       />
     );

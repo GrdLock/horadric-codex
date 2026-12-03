@@ -446,6 +446,7 @@ fn link_of_value(v: &Value) -> Option<Link> {
         value: None,
         gb_type: None,
         detail: None,
+        marker: None,
     };
     let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
     match type_of(v)? {
@@ -718,6 +719,8 @@ pub fn attributes(src: &Source) -> Option<Attributes> {
 /// Everything a render needs: the index (to resolve references and quest text), enum names and attributes.
 pub struct Ctx<'a> {
     conn: &'a Connection,
+    /// The build's files, to name what marker handles point at.
+    src: Option<&'a Source>,
     enums: &'a EnumTable,
     attrs: Option<Attributes>,
     links: LinkCache,
@@ -726,9 +729,15 @@ pub struct Ctx<'a> {
 }
 
 impl<'a> Ctx<'a> {
-    pub fn new(conn: &'a Connection, enums: &'a EnumTable, attrs: Option<Attributes>) -> Ctx<'a> {
+    pub fn new(
+        conn: &'a Connection,
+        enums: &'a EnumTable,
+        attrs: Option<Attributes>,
+        src: Option<&'a Source>,
+    ) -> Ctx<'a> {
         Ctx {
             conn,
+            src,
             enums,
             attrs,
             links: LinkCache::new(),
@@ -740,6 +749,11 @@ impl<'a> Ctx<'a> {
     fn resolve(&mut self, mut link: Link) -> Link {
         if let Err(e) = entity::resolve_link_cached(self.conn, &mut link, &mut self.links) {
             log::warn!("can't resolve a reference: {e:#}");
+        }
+        if let Some(src) = self.src
+            && let Err(e) = placement::describe_marker(self.conn, src, &mut link)
+        {
+            log::warn!("can't name a marker: {e:#}");
         }
         link
     }
@@ -905,6 +919,7 @@ impl<'a> Ctx<'a> {
                             value: None,
                             gb_type: None,
                             detail: None,
+                            marker: None,
                         };
                         out.push(Part::Link { link });
                     }
@@ -1658,7 +1673,7 @@ pub fn logic_for(
         return Ok(None);
     };
     let enums = EnumTable::load(home, Some(root));
-    let mut ctx = Ctx::new(conn, &enums, attributes(root));
+    let mut ctx = Ctx::new(conn, &enums, attributes(root), Some(root));
     let text = if kind == "world" {
         None
     } else {
@@ -1699,7 +1714,7 @@ pub fn conditions_for(
     snos: &[i64],
 ) -> Vec<ConditionEntry> {
     let enums = EnumTable::load(home, Some(root));
-    let mut ctx = Ctx::new(conn, &enums, attributes(root));
+    let mut ctx = Ctx::new(conn, &enums, attributes(root), Some(root));
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     for &sno in snos {
@@ -1738,11 +1753,30 @@ pub fn plain(parts: &[Part]) -> String {
                     .clone()
                     .or_else(|| link.name.clone())
                     .unwrap_or_else(|| format!("SNO {}", link.sno.unwrap_or_default()));
-                s.push_str(&name);
                 if link.kind == RefKind::Marker
-                    && let Some(n) = link.value
+                    && let Some(placed) = &link.marker
                 {
-                    s.push_str(&format!(" #{n}"));
+                    // "World_SecretCellar_Door (Actor) · marker #28 in OWC_Special"
+                    let what = placed
+                        .display
+                        .clone()
+                        .or_else(|| placed.name.clone())
+                        .unwrap_or_else(|| format!("SNO {}", placed.sno.unwrap_or_default()));
+                    s.push_str(&what);
+                    if let Some(g) = &placed.group {
+                        s.push_str(&format!(" ({g})"));
+                    }
+                    s.push_str(&format!(
+                        " · marker #{} in {name}",
+                        link.value.unwrap_or(-1)
+                    ));
+                } else {
+                    s.push_str(&name);
+                    if link.kind == RefKind::Marker
+                        && let Some(n) = link.value
+                    {
+                        s.push_str(&format!(" #{n}"));
+                    }
                 }
             }
             Part::Enum {
@@ -2191,7 +2225,7 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         crate::schema::create_tables(&conn).unwrap();
         let enums = EnumTable::seed();
-        let mut ctx = Ctx::new(&conn, &enums, None);
+        let mut ctx = Ctx::new(&conn, &enums, None, None);
         f(&mut ctx)
     }
 

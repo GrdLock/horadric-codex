@@ -553,9 +553,11 @@ async fn entity_header(build_id: String, sno: i64) -> CmdResult<Option<entity::H
 #[tauri::command]
 async fn entity_outgoing(build_id: String, sno: i64) -> CmdResult<Vec<entity::OutRef>> {
     blocking(move || {
-        let (conn, _) = open_build(&build_id)?;
+        let (conn, root) = open_build(&build_id)?;
         let file = file_of(&conn, sno)?;
-        entity::outgoing(&conn, file.id).map_err(anyhow_err)
+        let mut out = entity::outgoing(&conn, file.id).map_err(anyhow_err)?;
+        placement::describe_out(&conn, &root, &mut out).map_err(anyhow_err)?;
+        Ok(out)
     })
     .await
 }
@@ -712,6 +714,7 @@ async fn json_children(
             )
             .map_err(anyhow_err)?;
         entity::resolve_links(&conn, Some(file.id), &mut children.nodes).map_err(anyhow_err)?;
+        placement::describe_markers(&conn, &root, &mut children.nodes).map_err(anyhow_err)?;
         Ok(children)
     })
     .await

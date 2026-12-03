@@ -99,6 +99,8 @@ export function LinkChip({ link }: { link: JsonLink }) {
       display={link.display}
       status={link.status}
       detail={link.kind === 'marker' && link.value !== null ? `#${link.value}` : link.detail}
+      value={link.value}
+      marker={link.marker}
       onOpen={onOpen}
     />
   );
@@ -283,6 +285,8 @@ export function sentenceText(parts: LogicPart[]): string {
         case 'message':
           return p.text;
         case 'link':
+          if (p.link.kind === 'marker' && p.link.marker)
+            return `${nameOf(p.link.marker.display, p.link.marker.name, p.link.marker.sno)} (marker #${p.link.value ?? '?'} in ${p.link.name ?? 'MarkerSet'})`;
           return nameOf(p.link.display, p.link.name, p.link.sno);
         case 'enum':
           return p.name ? `${p.name}${p.uncertain ? '?' : ''}` : `${p.field} ${p.value}`;

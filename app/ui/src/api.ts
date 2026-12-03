@@ -397,6 +397,8 @@ export interface OutRef {
   count: number;
   detail: string | null;
   value: number | null;
+  /** Marker references: what the marker places. */
+  marker?: RefTarget | null;
 }
 
 export interface InGroup {
@@ -442,6 +444,8 @@ export interface JsonLink {
   value: number | null;
   gbType: number | null;
   detail: string | null;
+  /** Marker handles: what the marker places (usually an actor). */
+  marker?: RefTarget | null;
 }
 
 export interface JsonNode {

@@ -313,6 +313,7 @@ fn archetype_link(g: &GbidField) -> Option<Link> {
         value: Some(gbid),
         gb_type: g.group,
         detail: None,
+        marker: None,
     })
 }
 
@@ -385,6 +386,116 @@ pub fn markers_placing(bytes: &[u8], sno_id: i64) -> Result<Vec<MarkerPlacement>
             }),
         })
         .collect())
+}
+
+/// nID → what the marker places (`snoname`), for the top-level markers of one MarkerSet.
+pub type MarkerTargets = HashMap<i64, Option<i64>>;
+
+/// Parses a MarkerSet's text into its nID → placed SNO map.
+pub fn parse_marker_targets(bytes: &[u8]) -> Result<MarkerTargets> {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let raw: RawSet = serde_json::from_slice(bytes).context("reading the MarkerSet")?;
+    Ok(raw
+        .markers
+        .into_iter()
+        .map(|m| (m.nid, sno(&m.snoname)))
+        .collect())
+}
+
+/// MarkerSets already read for marker handles, by path (checked against size and timestamp).
+type TargetSlot = HashMap<PathBuf, (Stamp, Arc<MarkerTargets>)>;
+static MARKER_TARGETS: Mutex<Option<TargetSlot>> = Mutex::new(None);
+/// Sets kept before the cache starts over.
+const MARKER_TARGET_SETS: usize = 512;
+
+/// The nID → placed SNO map of the MarkerSet at `rel` (cached per path and timestamp).
+pub fn marker_targets(src: &Source, rel: &str) -> Result<Arc<MarkerTargets>> {
+    let path = src.path(rel)?;
+    let stamp = src.stamp(rel)?;
+    if let Some(stamp) = stamp {
+        let slot = MARKER_TARGETS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((st, map)) = slot.as_ref().and_then(|m| m.get(&path))
+            && *st == stamp
+        {
+            return Ok(map.clone());
+        }
+    }
+    let map = Arc::new(parse_marker_targets(&src.read(rel)?)?);
+    if let Some(stamp) = stamp {
+        let mut slot = MARKER_TARGETS.lock().unwrap_or_else(|e| e.into_inner());
+        let m = slot.get_or_insert_with(HashMap::new);
+        if m.len() >= MARKER_TARGET_SETS {
+            m.clear();
+        }
+        m.insert(path, (stamp, map.clone()));
+    }
+    Ok(map)
+}
+
+/// Fills `link.marker` of a marker handle with what that marker places (an actor, a prefab set…).
+/// Sets that can't be read are left alone.
+pub fn describe_marker(conn: &Connection, src: &Source, link: &mut Link) -> Result<()> {
+    let (RefKind::Marker, Some(set), Some(nid)) = (link.kind, link.sno, link.value) else {
+        return Ok(());
+    };
+    let rel: Option<String> = conn
+        .prepare_cached("SELECT relpath FROM file WHERE sno = ?1 LIMIT 1")?
+        .query_row([set], |r| r.get(0))
+        .optional()?;
+    let Some(rel) = rel else { return Ok(()) };
+    let targets = match marker_targets(src, &rel) {
+        Ok(t) => t,
+        Err(e) => {
+            log::warn!(target: "places", "can't read MarkerSet {set} for marker #{nid}: {e:#}");
+            return Ok(());
+        }
+    };
+    if let Some(Some(placed)) = targets.get(&nid) {
+        link.marker = target_of(conn, *placed)?.map(Box::new);
+    }
+    Ok(())
+}
+
+/// [`describe_marker`] for the marker references of a file's outgoing list.
+pub fn describe_out(
+    conn: &Connection,
+    src: &Source,
+    refs: &mut [crate::entity::OutRef],
+) -> Result<()> {
+    for r in refs.iter_mut().filter(|r| r.kind == RefKind::Marker) {
+        let mut link = Link {
+            kind: RefKind::Marker,
+            sno: r.target.sno,
+            group: None,
+            name: None,
+            display: None,
+            status: None,
+            value: r.value,
+            gb_type: None,
+            detail: None,
+            marker: None,
+        };
+        describe_marker(conn, src, &mut link)?;
+        r.marker = link.marker;
+    }
+    Ok(())
+}
+
+/// [`describe_marker`] for every marker handle in a page of JSON nodes (recursively).
+pub fn describe_markers(
+    conn: &Connection,
+    src: &Source,
+    nodes: &mut [crate::doc::Node],
+) -> Result<()> {
+    for node in nodes {
+        if let Some(link) = node.link.as_mut() {
+            describe_marker(conn, src, link)?;
+        }
+        if let Some(children) = node.children.as_mut() {
+            describe_markers(conn, src, children)?;
+        }
+    }
+    Ok(())
 }
 
 /// A parsed `global_markers` with the path, size and timestamp it was read from.
@@ -639,6 +750,10 @@ mod tests {
             }
         );
         assert!(markers_placing(SET.as_bytes(), 1).unwrap().is_empty());
+        let targets = parse_marker_targets(SET.as_bytes()).unwrap();
+        assert_eq!(targets.get(&2), Some(&Some(9007)));
+        assert_eq!(targets.get(&3), Some(&None));
+        assert_eq!(targets.get(&9), None);
     }
 
     #[test]

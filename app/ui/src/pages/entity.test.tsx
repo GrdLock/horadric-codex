@@ -200,7 +200,8 @@ describe('placements and string links', () => {
     expect(screen.getByText('1.0, 2.0, 3.0')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Testland/ })).toBeInTheDocument();
     expect(screen.getByText('Encrypted in this build')).toBeInTheDocument();
-    expect(screen.getByText(/#4 at 10\.3, -3\.0, 0\.5/)).toBeInTheDocument();
+    expect(screen.getByText(/at 10\.3, -3\.0, 0\.5/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '#4' })).toHaveAttribute('title', expect.stringContaining('at marker #4'));
     expect(screen.getByText(/world coordinates · 1 marker/)).toBeInTheDocument();
     expect(api.entityPlacements).toHaveBeenCalledWith('test-build', 1003, 0, 50);
   });

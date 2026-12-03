@@ -819,6 +819,7 @@ fn run(cli: Cli) -> Result<String> {
                                 )?
                                 .nodes;
                             entity::resolve_links(&conn, Some(f.id), &mut nodes)?;
+                            codex_core::placement::describe_markers(&conn, &src(&b)?, &mut nodes)?;
                             if picks {
                                 at = Some(pointer);
                             }
@@ -828,7 +829,11 @@ fn run(cli: Cli) -> Result<String> {
                     };
                     (
                         entity::strings(&conn, f.id)?,
-                        entity::outgoing(&conn, f.id)?,
+                        {
+                            let mut out = entity::outgoing(&conn, f.id)?;
+                            codex_core::placement::describe_out(&conn, &src(&b)?, &mut out)?;
+                            out
+                        },
                         json,
                     )
                 }
@@ -853,7 +858,7 @@ fn run(cli: Cli) -> Result<String> {
             limit,
             offset,
         } => {
-            let (_, conn) = open_build(build.as_deref())?;
+            let (b, conn) = open_build(build.as_deref())?;
             let started = Instant::now();
             let sno = resolve_key(&conn, &key)?;
             if incoming {
@@ -878,7 +883,9 @@ fn run(cli: Cli) -> Result<String> {
             } else {
                 let file = entity::file_by_sno(&conn, sno)?
                     .with_context(|| format!("SNO {sno} has no file in this build"))?;
-                serde_json::to_string_pretty(&entity::outgoing(&conn, file.id)?)?
+                let mut out = entity::outgoing(&conn, file.id)?;
+                codex_core::placement::describe_out(&conn, &src(&b)?, &mut out)?;
+                serde_json::to_string_pretty(&out)?
             }
         }
         Command::Graph {

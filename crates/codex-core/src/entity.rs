@@ -289,6 +289,9 @@ pub struct OutRef {
     pub detail: Option<String>,
     /// GBID, handle, marker nID, or (for strings) how many other files use the same string.
     pub value: Option<i64>,
+    /// Marker references: what the marker places (filled by `placement::describe_out`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marker: Option<Box<Target>>,
 }
 
 fn split_paths(s: Option<String>) -> Vec<String> {
@@ -350,6 +353,7 @@ pub fn outgoing(conn: &Connection, file_id: i64) -> Result<Vec<OutRef>> {
             count: r.get(3)?,
             detail: None,
             value: None,
+            marker: None,
         })
     })?;
     for row in rows {
@@ -390,6 +394,7 @@ pub fn outgoing(conn: &Connection, file_id: i64) -> Result<Vec<OutRef>> {
                 None => format!("GBID {gbid} (type {gb_type})"),
             }),
             value: Some(gbid),
+            marker: None,
         })
     })?;
     for row in rows {
@@ -432,6 +437,7 @@ pub fn outgoing(conn: &Connection, file_id: i64) -> Result<Vec<OutRef>> {
             count: r.get(3)?,
             detail: Some(format!("marker #{nid}")),
             value: Some(nid),
+            marker: None,
         })
     })?;
     for row in rows {
@@ -462,6 +468,7 @@ pub fn outgoing(conn: &Connection, file_id: i64) -> Result<Vec<OutRef>> {
                 count,
                 detail: link.detail,
                 value: Some(hash),
+                marker: None,
             });
         }
     }
@@ -486,6 +493,7 @@ pub fn outgoing(conn: &Connection, file_id: i64) -> Result<Vec<OutRef>> {
             count: r.get(2)?,
             detail: Some(r.get(0)?),
             value: Some(r.get(3)?),
+            marker: None,
         })
     })?;
     for row in rows {
@@ -536,6 +544,7 @@ fn resolve_handle(conn: &Connection, file_id: Option<i64>, hash: i64) -> Result<
                 value: Some(hash),
                 gb_type: None,
                 detail: Some(format!("frame {}", r.get::<_, i64>(0)?)),
+                marker: None,
             })
         })
         .optional()?;
@@ -587,6 +596,7 @@ fn resolve_handle(conn: &Connection, file_id: Option<i64>, hash: i64) -> Result<
         value: Some(hash),
         gb_type: None,
         detail: Some(detail),
+        marker: None,
     }))
 }
 
@@ -1045,6 +1055,7 @@ fn sno_target(conn: &Connection, sno: i64) -> Result<Option<Link>> {
         value: None,
         gb_type: None,
         detail: None,
+        marker: None,
     };
     if let Some((group, name, display)) = file {
         link.group = Some(group);

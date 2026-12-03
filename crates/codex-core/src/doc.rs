@@ -131,6 +131,9 @@ pub struct Link {
     pub gb_type: Option<i64>,
     /// Extra text: a GameBalance row name, "frame 3", a label's text.
     pub detail: Option<String>,
+    /// Marker handles: what the marker places (`tMarkerSet[nID].snoname`, usually an actor).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marker: Option<Box<crate::entity::Target>>,
 }
 
 impl Link {
@@ -145,6 +148,7 @@ impl Link {
             value: None,
             gb_type: None,
             detail: None,
+            marker: None,
         }
     }
 }

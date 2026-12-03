@@ -1,6 +1,6 @@
 import type { MouseEvent } from 'react';
 import { makeStyles, mergeClasses, shorthands, tokens } from '@fluentui/react-components';
-import type { RefKind, RefStatus } from '../../api';
+import type { RefKind, RefStatus, RefTarget } from '../../api';
 import { GHOST_COLOR, groupColor, STATUS_TEXT } from '../../groups';
 import { hasRealName, nameOf } from '../../names';
 
@@ -51,6 +51,10 @@ export interface RefChipProps {
   detail?: string | null;
   /** Marker chips: the marker's nID (the chip opens the MarkerSet at it). */
   value?: number | null;
+  /** Marker chips: what the marker places, which names the chip ("World_SecretCellar_Door · marker #28"). */
+  marker?: RefTarget | null;
+  /** Where inside the target to open, when the chip's own fields don't say (null: nowhere). */
+  at?: OpenAt | null;
   /** `at` names the row (GameBalance chips) or marker (marker chips) to open the target at. */
   onOpen?: (sno: number, at?: OpenAt) => void;
 }
@@ -79,8 +83,9 @@ const KIND_TEXT: Record<RefKind, string> = {
 };
 
 /** The main text of a chip: what a person would call the target. */
-export function chipLabel(p: Pick<RefChipProps, 'kind' | 'sno' | 'name' | 'display' | 'detail'>): string {
+export function chipLabel(p: Pick<RefChipProps, 'kind' | 'sno' | 'name' | 'display' | 'detail' | 'marker'>): string {
   if (p.kind === 'gbid') return p.name ?? p.detail ?? 'GBID';
+  if (p.kind === 'marker' && p.marker) return nameOf(p.marker.display, p.marker.name, p.marker.sno);
   if (p.kind === 'label') return p.detail ?? p.name ?? 'label';
   return nameOf(p.display, p.name, p.sno);
 }
@@ -88,18 +93,21 @@ export function chipLabel(p: Pick<RefChipProps, 'kind' | 'sno' | 'name' | 'displ
 /** A clickable reference to another file, coloured by its group, with its status when it isn't exported. */
 export function RefChip(props: RefChipProps) {
   const styles = useStyles();
-  const { kind, sno, group, name, display, status, detail, onOpen } = props;
-  const at = openAtOf(props);
+  const { kind, sno, group, name, display, status, detail, onOpen, marker, value } = props;
+  const at = props.at === undefined ? openAtOf(props) : (props.at ?? undefined);
   const ghost = status !== null && status !== 'ok';
   const label = chipLabel(props);
   let sub = group ?? '';
   if (kind === 'gbid') sub = detail ?? group ?? '';
   else if (kind === 'image') sub = `${name ?? 'texture'} · ${detail ?? ''}`;
   else if (kind === 'label') sub = name ?? '';
+  else if (kind === 'marker' && marker)
+    sub = `${marker.group ?? ''} · marker #${value ?? '?'} in ${name ?? 'MarkerSet'}`;
   else if (kind === 'marker') sub = `${name ?? 'MarkerSet'} · ${detail ?? ''}`;
   else if (hasRealName(display) && name) sub = `${group ?? ''} · ${name}`;
   const title = [
     KIND_TEXT[kind],
+    kind === 'marker' && marker?.name ? `places ${marker.group ?? ''}/${marker.name}` : '',
     group && name ? `${group}/${name}` : (name ?? ''),
     sno !== null ? `SNO ${sno}` : '',
     detail ?? '',
@@ -117,7 +125,7 @@ export function RefChip(props: RefChipProps) {
   };
   const content = (
     <>
-      <span className={styles.dot} style={{ backgroundColor: ghost ? GHOST_COLOR : groupColor(group) }} />
+      <span className={styles.dot} style={{ backgroundColor: ghost ? GHOST_COLOR : groupColor(kind === 'marker' && marker ? marker.group : group) }} />
       <span className={styles.label}>{label}</span>
       {sub && <span className={styles.sub}>{sub}</span>}
       {ghost && <span className={styles.status}>{STATUS_TEXT[status] ?? status}</span>}

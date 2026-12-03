@@ -241,6 +241,7 @@ export function EntrancesView({ data, world }: { data: Entrances; world?: number
                     display={m.markerSet.display}
                     status="ok"
                     detail={`#${m.nid}`}
+                    at={{ marker: m.nid }}
                     onOpen={onOpen}
                   />
                 </span>

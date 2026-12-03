@@ -1,7 +1,7 @@
 // "Placements": where a file is put into the world. Global markers carry world positions; MarkerSets are
 // read on demand, a page at a time, and list the markers that name the file.
 import { Fragment } from 'react';
-import { Badge, Body1, Button, Caption1, makeStyles, Spinner, Subtitle2, tokens, Tooltip } from '@fluentui/react-components';
+import { Badge, Body1, Button, Caption1, Link, makeStyles, Spinner, Subtitle2, tokens, Tooltip } from '@fluentui/react-components';
 import { MapRegular } from '@fluentui/react-icons';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -11,7 +11,7 @@ import { entityPlacements, type RefTarget, type Vec3 } from '../../api';
 import { formatCount } from '../../format';
 import { ConditionChip } from './logic/ConditionTree';
 import { LogicContext } from './logic/Sentence';
-import { RefChip } from './RefChip';
+import { RefChip, type OpenAt } from './RefChip';
 
 const PAGE = 50;
 
@@ -98,7 +98,15 @@ const CONDITION_ROLE: Record<string, string> = {
   gizmo: 'usable when',
 };
 
-export function PlacementsView({ buildId, sno, onOpen }: { buildId: string; sno: number; onOpen: (sno: number) => void }) {
+export function PlacementsView({
+  buildId,
+  sno,
+  onOpen,
+}: {
+  buildId: string;
+  sno: number;
+  onOpen: (sno: number, at?: OpenAt) => void;
+}) {
   const styles = useStyles();
   const { data, isLoading, error, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
     queryKey: ['placements', buildId, sno],
@@ -206,7 +214,14 @@ export function PlacementsView({ buildId, sno, onOpen }: { buildId: string; sno:
               <div className={styles.markers}>
                 {s.markers.slice(0, 20).map((m) => (
                   <span key={m.nid} className={styles.marker}>
-                    #{m.nid} at {formatPos(m.pos)}
+                    <Link
+                      as="button"
+                      title={`Open ${s.markerSet.name} at marker #${m.nid}`}
+                      onClick={() => onOpen(s.markerSet.sno, { marker: m.nid })}
+                    >
+                      #{m.nid}
+                    </Link>{' '}
+                    at {formatPos(m.pos)}
                     {m.kind ? ` · ${m.kind}` : ''}
                     {s.worldCoords && s.world !== null && (
                       <ShowOnMap buildId={buildId} world={s.world} pos={m.pos} zone={s.markerSet.name} />

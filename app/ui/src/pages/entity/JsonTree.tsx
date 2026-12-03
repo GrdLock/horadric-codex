@@ -444,6 +444,7 @@ function Value({ node, onOpen }: { node: JsonNode; onOpen: (sno: number, at?: Op
           status={l.status}
           detail={l.detail}
           value={l.value}
+          marker={l.marker}
           onOpen={onOpen}
         />
         {node.kind === 'number' && <span className={styles.muted}>&nbsp;{node.text}</span>}
