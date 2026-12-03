@@ -41,6 +41,17 @@ impl Problem {
     }
 }
 
+/// A material's base colour map, for surfaces drawn from a material alone (terrain layers).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialColor {
+    pub name: String,
+    pub texture: Option<i64>,
+    pub uv: [f32; 2],
+    /// The texture's average colour, shown until (or instead of) the texture.
+    pub color: Option<[f32; 3]>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoadedModel {
@@ -205,7 +216,8 @@ impl<'a> Assets<'a> {
         Ok(found.unwrap_or(sno))
     }
 
-    fn payload(&self, sno: i64, kind: PayloadKind) -> Result<Vec<u8>, Problem> {
+    /// Reads an SNO's payload (callers resolve shared payloads with [`Assets::payload_sno`] first).
+    pub fn payload(&self, sno: i64, kind: PayloadKind) -> Result<Vec<u8>, Problem> {
         let casc = self.casc.ok_or_else(|| {
             Problem::new("noInstall", "no Diablo IV install is set for this build")
         })?;
@@ -246,6 +258,23 @@ impl<'a> Assets<'a> {
             });
         self.averages.insert(sno, avg);
         Ok(avg)
+    }
+
+    /// A material's colour map and that texture's average colour (terrain layers use it).
+    pub fn material_color(&mut self, r: &SnoRef) -> Result<MaterialColor> {
+        let tex = self
+            .material(r)?
+            .and_then(|(doc, _)| mesh::color_texture(doc));
+        let color = match tex {
+            Some((t, _)) => self.average(t)?,
+            None => None,
+        };
+        Ok(MaterialColor {
+            name: r.name.clone(),
+            texture: tex.map(|t| t.0),
+            uv: tex.map_or([1.0, 1.0], |t| t.1),
+            color,
+        })
     }
 
     /// Resolves each `ptAppearanceMaterials` entry: the first look whose material has a colour map.

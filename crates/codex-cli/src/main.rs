@@ -17,7 +17,7 @@ use codex_core::entity::{self, RefKind};
 use codex_core::enums::{self, EnumTable};
 use codex_core::graph::{self, Direction, GraphRequest};
 use codex_core::placement::PlacementCache;
-use codex_core::{index, install, layout, logic, paths, registry, schema, search};
+use codex_core::{index, install, layout, logic, map, paths, registry, schema, search};
 use serde::Serialize;
 
 #[derive(Parser)]
@@ -253,6 +253,41 @@ enum MapCommand {
         /// Texture files to read while looking for samples.
         #[arg(long, default_value_t = 6000)]
         scan: usize,
+    },
+    /// Worlds made of scene-chunk tiles, largest first.
+    Worlds {
+        #[arg(long)]
+        build: Option<String>,
+    },
+    /// A world's tiles, minimaps and global markers (summary; --full prints everything).
+    World {
+        key: String,
+        #[arg(long)]
+        build: Option<String>,
+        #[arg(long)]
+        full: bool,
+    },
+    /// Builds an area (tiles of a world around a point, or one scene) and prints a summary of what it holds.
+    Area {
+        /// The world (SNO, Group/Name or name).
+        #[arg(long, required_unless_present = "scene")]
+        world: Option<String>,
+        /// The centre, as x,y.
+        #[arg(long, allow_hyphen_values = true, required_unless_present = "scene")]
+        center: Option<String>,
+        /// Tiles per side (96 m each, at most 7).
+        #[arg(long, default_value_t = 3)]
+        tiles: u32,
+        /// A scene on its own (dungeon rooms), instead of world tiles.
+        #[arg(long, conflicts_with_all = ["world", "center"])]
+        scene: Option<String>,
+        #[arg(long)]
+        build: Option<String>,
+        #[arg(long)]
+        install: Option<PathBuf>,
+        /// Print the whole area (tiles, tags, labels, sources) instead of a summary.
+        #[arg(long)]
+        full: bool,
     },
 }
 
@@ -966,6 +1001,17 @@ fn resolve_sno(conn: &codex_core::rusqlite::Connection, key: &str) -> Result<i64
     entity::resolve(conn, key)?.with_context(|| format!("nothing called {key:?} in this build"))
 }
 
+/// Like [`resolve_sno`], trying `<group>/<key>` first for a bare name (a Scene and a World often share one).
+fn resolve_in(conn: &codex_core::rusqlite::Connection, key: &str, group: &str) -> Result<i64> {
+    if !key.contains('/')
+        && key.trim().parse::<i64>().is_err()
+        && let Some(sno) = entity::resolve(conn, &format!("{group}/{key}"))?
+    {
+        return Ok(sno);
+    }
+    resolve_sno(conn, key)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ModelSummary {
@@ -1122,6 +1168,106 @@ fn run_map(command: MapCommand) -> Result<String> {
                 rows.push(row);
             }
             serde_json::to_string_pretty(&rows)?
+        }
+        MapCommand::Worlds { build } => {
+            let dir = builds_dir()?;
+            let b = pick_build(&dir, build.as_deref())?;
+            let conn = schema::open_read(&registry::db_path(&dir, &b.id))?;
+            serde_json::to_string_pretty(&map::worlds(&conn)?)?
+        }
+        MapCommand::World { key, build, full } => {
+            let dir = builds_dir()?;
+            let b = pick_build(&dir, build.as_deref())?;
+            let conn = schema::open_read(&registry::db_path(&dir, &b.id))?;
+            let root = PathBuf::from(&b.root);
+            let shared = SharedPayloads::load(&root);
+            let assets = Assets::new(&conn, &root, None, &shared);
+            let world = resolve_in(&conn, &key, "World")?;
+            let cache = PlacementCache::new();
+            let globals = codex_core::placement::global_markers_of(&conn, &root, &cache)?;
+            let o =
+                map::world_overview(&assets, &conn, world, globals.as_deref().map(Vec::as_slice))?;
+            if full {
+                serde_json::to_string_pretty(&o)?
+            } else {
+                let mut by_type: std::collections::BTreeMap<String, usize> = Default::default();
+                for m in &o.markers {
+                    *by_type
+                        .entry(m.data.clone().unwrap_or_else(|| "(none)".into()))
+                        .or_insert(0) += 1;
+                }
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "world": o.world,
+                    "name": o.name,
+                    "bounds": o.bounds,
+                    "tiles": o.tiles.len(),
+                    "tilesWithMinimap": o.tiles.iter().filter(|t| t.minimap.is_some()).count(),
+                    "markers": o.markers.len(),
+                    "markersByType": by_type,
+                }))?
+            }
+        }
+        MapCommand::Area {
+            world,
+            center,
+            tiles,
+            scene,
+            build,
+            install,
+            full,
+        } => {
+            let (b, conn, casc) = open_map_build(build.as_deref(), install)?;
+            let root = PathBuf::from(&b.root);
+            let shared = SharedPayloads::load(&root);
+            let mut assets = Assets::new(&conn, &root, casc.as_ref(), &shared);
+            let spec = match (scene, world, center) {
+                (Some(s), _, _) => map::AreaSpec::Scene {
+                    scene: resolve_in(&conn, &s, "Scene")?,
+                },
+                (None, Some(w), Some(c)) => {
+                    let (x, y) = c
+                        .split_once(',')
+                        .and_then(|(x, y)| Some((x.trim().parse().ok()?, y.trim().parse().ok()?)))
+                        .with_context(|| format!("--center wants x,y, not {c:?}"))?;
+                    map::AreaSpec::around(resolve_in(&conn, &w, "World")?, x, y, tiles)
+                }
+                _ => bail!("give --world and --center, or --scene"),
+            };
+            let area = map::build_area(&mut assets, &conn, &spec)?;
+            if full {
+                serde_json::to_string_pretty(&area)?
+            } else {
+                let tags: Vec<_> = area
+                    .tags
+                    .iter()
+                    .map(|t| {
+                        serde_json::json!({
+                            "key": t.key, "on": t.on, "instances": t.instances, "labels": t.labels
+                        })
+                    })
+                    .collect();
+                let sections = area.tiles.iter().map(|t| t.sections.len()).sum::<usize>();
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "title": area.title,
+                    "spec": area.spec,
+                    "bounds": area.bounds,
+                    "tiles": area.tiles.len(),
+                    "tilesWithMinimap": area.tiles.iter().filter(|t| t.minimap.is_some()).count(),
+                    "terrainSections": sections,
+                    "terrainMaterials": area.terrain_materials.len(),
+                    "instances": area.instance_count,
+                    "instanceBytes": area.instances.len(),
+                    "models": area.models.len(),
+                    "batches": area.batches.len(),
+                    "labels": area.labels.len(),
+                    "sources": area.sources.len(),
+                    "zoneSets": area.zone_sets.len(),
+                    "tags": tags,
+                    "problems": area.problems.summary(),
+                    "problemExamples": area.problems.examples,
+                    "buildMs": area.build_ms,
+                }))?
+            }
         }
     })
 }
