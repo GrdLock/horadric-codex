@@ -1,0 +1,365 @@
+// Typed wrappers around the map commands, and readers for their binary responses. Outside the Tauri window
+// the read-only calls return empty results so the Map page renders its empty states.
+import { invoke } from '@tauri-apps/api/core';
+import { inTauri } from '../tauri';
+
+const NOT_IN_APP = 'This only works inside the Horadric Codex window.';
+
+// ---- installs ------------------------------------------------------------------------------------------
+
+export interface InstallInfo {
+  path: string;
+  version: string | null;
+  buildKey: string | null;
+  product: string | null;
+  branch: string | null;
+  /** Why the folder can't be used, if it can't. */
+  error: string | null;
+}
+
+export interface BuildInstall {
+  install: InstallInfo;
+  /** chosen: picked in Settings; matched: found with the build's version; other: found, another version. */
+  choice: 'chosen' | 'matched' | 'other';
+  versionMatch: boolean;
+}
+
+export interface MapInstalls {
+  buildVersion: string | null;
+  current: BuildInstall | null;
+  detected: InstallInfo[];
+}
+
+export async function mapInstalls(buildId: string): Promise<MapInstalls> {
+  if (!inTauri()) return { buildVersion: null, current: null, detected: [] };
+  return invoke<MapInstalls>('map_installs', { buildId });
+}
+
+/** Remembers an install folder for the build (null: detect it again). Only the choice is saved, in app data. */
+export async function mapSetInstall(buildId: string, path: string | null): Promise<MapInstalls> {
+  if (!inTauri()) throw new Error(NOT_IN_APP);
+  return invoke<MapInstalls>('map_set_install', { buildId, path });
+}
+
+/** Opens the folder picker for a Diablo IV install. Returns null when cancelled. */
+export async function pickInstallFolder(): Promise<string | null> {
+  if (!inTauri()) throw new Error(NOT_IN_APP);
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const picked = await open({ directory: true, multiple: false, title: 'Choose a Diablo IV install folder' });
+  return typeof picked === 'string' ? picked : null;
+}
+
+// ---- worlds and areas ----------------------------------------------------------------------------------
+
+export interface WorldInfo {
+  sno: number;
+  name: string;
+  /** Distinct scenes among its tiles. */
+  scenes: number;
+}
+
+export interface OverviewTile {
+  name: string;
+  scene: number;
+  x: number;
+  y: number;
+  minimap: number | null;
+}
+
+export interface OverviewMarker {
+  p: [number, number, number];
+  actor: number | null;
+  name: string | null;
+  /** Portal, PortalDest, Waypoint, HiddenCache, … */
+  data: string | null;
+  markerSet: number | null;
+  destWorld: number | null;
+  condition: number | null;
+}
+
+export interface WorldOverview {
+  world: number;
+  name: string;
+  tileSize: number;
+  /** x0, y0, x1, y1. */
+  bounds: [number, number, number, number];
+  tiles: OverviewTile[];
+  markers: OverviewMarker[];
+}
+
+export type AreaSpec =
+  | { kind: 'world'; world: number; x0: number; y0: number; nx: number; ny: number }
+  | { kind: 'scene'; scene: number };
+
+export interface Section {
+  line: number;
+  sec: number;
+  material: number | null;
+}
+
+export interface Tile {
+  name: string;
+  scene: number;
+  p: [number, number, number];
+  q: [number, number, number, number];
+  size: number;
+  terrain: number | null;
+  minimap: number | null;
+  lines: number;
+  sections: Section[];
+  subzones: string[];
+}
+
+export interface Tag {
+  key: string;
+  label: string;
+  on: boolean;
+  instances: number;
+  labels: number;
+}
+
+export interface Source {
+  tag: number;
+  chain: number;
+  /** 0 for static scenery and tile meshes. */
+  actor: number;
+  /** 0 for tile meshes. */
+  set: number;
+}
+
+export interface Batch {
+  model: number;
+  tag: number;
+  offset: number;
+  count: number;
+}
+
+export interface AreaLabel {
+  p: [number, number, number];
+  name: string;
+  source: number;
+  model: boolean;
+}
+
+export interface MaterialColor {
+  name: string;
+  texture: number | null;
+  uv: [number, number];
+  color: [number, number, number] | null;
+}
+
+export interface Area {
+  spec: AreaSpec;
+  title: string;
+  interior: boolean;
+  bounds: [number, number, number, number];
+  tiles: Tile[];
+  tags: Tag[];
+  chains: string[];
+  sources: Source[];
+  batches: Batch[];
+  models: { sno: number; name: string }[];
+  labels: AreaLabel[];
+  zoneSets: string[];
+  terrainMaterials: Record<string, MaterialColor>;
+  instanceCount: number;
+  problems: {
+    missingFiles: Record<string, number>;
+    unreadable: number;
+    chunkPayloads: Record<string, number>;
+    examples: string[];
+  };
+  buildMs: number;
+}
+
+export async function mapWorlds(buildId: string): Promise<WorldInfo[]> {
+  if (!inTauri()) return [];
+  return invoke<WorldInfo[]>('map_worlds', { buildId });
+}
+
+export async function mapWorldOverview(buildId: string, world: number): Promise<WorldOverview> {
+  if (!inTauri()) throw new Error(NOT_IN_APP);
+  return invoke<WorldOverview>('map_world_overview', { buildId, world });
+}
+
+export async function mapArea(buildId: string, spec: AreaSpec): Promise<Area> {
+  if (!inTauri()) throw new Error(NOT_IN_APP);
+  return invoke<Area>('map_area', { buildId, spec });
+}
+
+/** Bytes per instance: position (3 f32), rotation x y z w (4 f32), scale (3 f32), source index (u32). */
+export const INSTANCE_BYTES = 44;
+
+export interface Instances {
+  count: number;
+  /** 11 values per instance; the last is the source index, read it through `sources`. */
+  floats: Float32Array;
+  sources: Uint32Array;
+}
+
+export function readInstances(buf: ArrayBuffer): Instances {
+  const count = Math.floor(buf.byteLength / INSTANCE_BYTES);
+  return {
+    count,
+    floats: new Float32Array(buf, 0, count * 11),
+    sources: new Uint32Array(buf, 0, count * 11),
+  };
+}
+
+export async function mapAreaInstances(buildId: string, spec: AreaSpec): Promise<Instances> {
+  if (!inTauri()) throw new Error(NOT_IN_APP);
+  return readInstances(await invoke<ArrayBuffer>('map_area_instances', { buildId, spec }));
+}
+
+// ---- batches ---------------------------------------------------------------------------------------------
+
+export interface Problem {
+  /** noJson, noInstall, missing, notLocal, encrypted, unsupported, corrupt, io or empty. */
+  kind: string;
+  detail: string;
+}
+
+interface Placed {
+  offset: number;
+  length: number;
+}
+
+/** Splits a batch response: `[u32 header length][header JSON][body]`; the body starts 4-byte aligned. */
+export function readBatch<T extends Placed>(buf: ArrayBuffer): { items: T[]; base: number; buffer: ArrayBuffer } {
+  const view = new DataView(buf);
+  const n = view.getUint32(0, true);
+  const header = new TextDecoder().decode(new Uint8Array(buf, 4, n));
+  return { items: JSON.parse(header) as T[], base: 4 + n, buffer: buf };
+}
+
+export interface ModelPart {
+  offset: number;
+  vertices: number;
+  indices: number;
+  lod: number;
+  material?: string;
+  texture?: number;
+  uv: [number, number];
+  alpha: boolean;
+  color?: [number, number, number];
+}
+
+export interface PartGeometry {
+  part: ModelPart;
+  positions: Float32Array;
+  uvs: Float32Array;
+  indices: Uint32Array;
+}
+
+export interface LoadedModel {
+  sno: number;
+  name: string;
+  payloadSno: number;
+  radius: number;
+  helper: boolean;
+  greybox: boolean;
+  parts: PartGeometry[];
+  problem: Problem | null;
+}
+
+interface ModelItem extends Placed {
+  sno: number;
+  name: string;
+  payloadSno: number;
+  model: { parts: ModelPart[]; radius: number; helper: boolean; greybox: boolean } | null;
+  problem: Problem | null;
+}
+
+export function readModels(buf: ArrayBuffer): LoadedModel[] {
+  const { items, base } = readBatch<ModelItem>(buf);
+  return items.map((it) => {
+    const start = base + it.offset;
+    const parts = (it.model?.parts ?? []).map((part) => {
+      const p = start + part.offset;
+      const uv = p + part.vertices * 12;
+      const ix = uv + part.vertices * 8;
+      return {
+        part,
+        positions: new Float32Array(buf, p, part.vertices * 3),
+        uvs: new Float32Array(buf, uv, part.vertices * 2),
+        indices: new Uint32Array(buf, ix, part.indices),
+      };
+    });
+    return {
+      sno: it.sno,
+      name: it.name,
+      payloadSno: it.payloadSno,
+      radius: it.model?.radius ?? 0,
+      helper: it.model?.helper ?? false,
+      greybox: it.model?.greybox ?? false,
+      parts,
+      problem: it.problem,
+    };
+  });
+}
+
+export async function mapModels(buildId: string, snos: number[]): Promise<LoadedModel[]> {
+  if (!inTauri()) throw new Error(NOT_IN_APP);
+  return readModels(await invoke<ArrayBuffer>('map_models', { buildId, snos }));
+}
+
+export interface LoadedTexture {
+  sno: number;
+  name: string;
+  format: number | null;
+  width: number;
+  height: number;
+  avg: [number, number, number] | null;
+  avgError: number | null;
+  /** RGBA8, `width` × `height`; null when it couldn't be decoded. */
+  rgba: Uint8Array | null;
+  problem: Problem | null;
+}
+
+interface TextureItem extends Placed, Omit<LoadedTexture, 'rgba'> {}
+
+export function readTextures(buf: ArrayBuffer): LoadedTexture[] {
+  const { items, base } = readBatch<TextureItem>(buf);
+  return items.map(({ offset, length, ...t }) => ({
+    ...t,
+    rgba: length > 0 ? new Uint8Array(buf, base + offset, length) : null,
+  }));
+}
+
+export async function mapTextures(buildId: string, snos: number[], max: number): Promise<LoadedTexture[]> {
+  if (!inTauri()) throw new Error(NOT_IN_APP);
+  return readTextures(await invoke<ArrayBuffer>('map_textures', { buildId, snos, max }));
+}
+
+export interface LoadedHeightfield {
+  sno: number;
+  /** Samples per side (0 when there is none). */
+  n: number;
+  cell: number;
+  /** World z, `[ix * n + iy]`. */
+  heights: Float32Array | null;
+  problem: Problem | null;
+}
+
+interface HeightfieldItem extends Placed {
+  sno: number;
+  n?: number;
+  cell?: number;
+  problem: Problem | null;
+}
+
+export function readHeightfields(buf: ArrayBuffer): LoadedHeightfield[] {
+  const { items, base } = readBatch<HeightfieldItem>(buf);
+  return items.map((h) => ({
+    sno: h.sno,
+    n: h.n ?? 0,
+    cell: h.cell ?? 0,
+    heights: h.length > 0 ? new Float32Array(buf, base + h.offset, h.length / 4) : null,
+    problem: h.problem,
+  }));
+}
+
+export async function mapHeightfields(buildId: string, snos: number[]): Promise<LoadedHeightfield[]> {
+  if (!inTauri()) throw new Error(NOT_IN_APP);
+  return readHeightfields(await invoke<ArrayBuffer>('map_heightfields', { buildId, snos }));
+}

@@ -230,9 +230,10 @@ enum MapCommand {
         #[arg(long)]
         install: Option<PathBuf>,
     },
-    /// Decode one texture and compare it with its stored average colour.
+    /// Decode textures and compare each with its stored average colour. Several keys print an array.
     Texture {
-        key: String,
+        #[arg(required = true)]
+        keys: Vec<String>,
         #[arg(long)]
         build: Option<String>,
         #[arg(long)]
@@ -1093,17 +1094,29 @@ fn run_map(command: MapCommand) -> Result<String> {
             }
         }
         MapCommand::Texture {
-            key,
+            keys,
             build,
             install,
             max,
         } => {
             let (b, conn, casc) = open_map_build(build.as_deref(), install)?;
-            let sno = resolve_sno(&conn, &key)?;
             let root = PathBuf::from(&b.root);
             let shared = SharedPayloads::load(&root);
             let mut assets = Assets::new(&conn, &root, casc.as_ref(), &shared);
-            serde_json::to_string_pretty(&assets.texture(sno, max)?)?
+            let mut out = Vec::new();
+            for key in &keys {
+                let sno = resolve_sno(&conn, key)?;
+                let t0 = Instant::now();
+                let t = assets.texture(sno, max)?;
+                let mut v = serde_json::to_value(&t)?;
+                v["elapsedMs"] = serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0);
+                out.push(v);
+            }
+            if out.len() == 1 {
+                serde_json::to_string_pretty(&out[0])?
+            } else {
+                serde_json::to_string_pretty(&out)?
+            }
         }
         MapCommand::Formats {
             build,

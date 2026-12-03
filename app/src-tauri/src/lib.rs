@@ -22,6 +22,7 @@ use tauri::window::{Effect, EffectsBuilder};
 use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewWindow};
 
 mod activity;
+mod map;
 
 type CmdResult<T> = Result<T, String>;
 
@@ -1042,6 +1043,8 @@ pub fn run() {
         .manage(Arc::new(DocCache::new(512 * 1024 * 1024)))
         // The parsed global_markers of the build in use.
         .manage(Arc::new(PlacementCache::new()))
+        // Open installs, recent areas and decoded map assets.
+        .manage(Arc::new(map::MapState::default()))
         .invoke_handler(tauri::generate_handler![
             app_info,
             list_builds,
@@ -1078,7 +1081,16 @@ pub fn run() {
             cancel_compare_fields,
             activity_log,
             show_window,
-            set_window_theme
+            set_window_theme,
+            map::map_installs,
+            map::map_set_install,
+            map::map_worlds,
+            map::map_world_overview,
+            map::map_area,
+            map::map_area_instances,
+            map::map_models,
+            map::map_textures,
+            map::map_heightfields
         ])
         .run(tauri::generate_context!())
         .expect("Horadric Codex failed to start");
