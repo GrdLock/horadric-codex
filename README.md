@@ -26,6 +26,8 @@ the [Getting started](#getting-started) section walks you through it. If you hav
 
 ## What you can do with it
 
+- **Get the data without leaving the app**: download d4data's latest export, or build the same JSON from your own
+  install for a patch d4data hasn't published yet.
 - **Search everything from one box**: internal file names, in-game display names, text, SNO IDs, GBIDs,
   label hashes and raw numbers.
 - **Open any file** as a readable tree in which every reference is a clickable link, and see what references it in
@@ -142,8 +144,9 @@ then **Run anyway**.
 
 ### 3. Index a build
 
-1. On **Home**, choose **Add build…**, then **Choose folder…** and pick the `json` folder (or the folder above
-   it).
+1. On **Home**, choose **Add build…**, then **Choose folder…** and pick the `json` folder. For a d4data clone or a
+   **Build from your install** output you can also pick the folder above it. A renamed copy such as `json_3.2.4`
+   has to be picked itself.
 2. The dialog shows what it found: the game version, the sections and the helper files. Give the build a name you'll
    recognise, such as "3.3.0 live" or "3.3.0 PTR".
 3. Start indexing. The first index of a full export takes around 10 minutes. Much of that time is Windows Defender
@@ -378,8 +381,8 @@ Press **?** in the app for the full list. The most useful:
 - The app only **reads** your JSON folders, and for the map your Diablo IV install. It never changes, moves or
   deletes anything in them. The install's archives are opened read-only and shared, so they can be read while the
   game or Battle.net is running, and nothing is decrypted.
-- Everything it writes (indexes, snapshots, comparison results, notebooks, saved graph layouts, your enum names, the
-  install chosen for each build, logs) goes to
+- Everything it writes (indexes, snapshots, comparison results, notebooks, saved graph layouts, watch lists, your
+  enum names, the install chosen for each build, logs) goes to
   `%LOCALAPPDATA%\HoradricCodex`, except files you save yourself (PNG, SVG and Markdown exports) where you pick. The
   only other exception is the window's own browser data (your theme and your pinned
   and recent files), which WebView2 keeps in `%LOCALAPPDATA%\io.github.grdlock.horadriccodex`.
@@ -407,7 +410,7 @@ git clone https://github.com/GrdLock/horadric-codex.git
 cd horadric-codex
 npm install          # also turns on the pre-commit data guard
 npm run dev          # run the app with hot reload
-npm run build        # optimised build plus the NSIS installer, in target\release\bundle\nsis
+npm run build        # optimised build plus an installer without hcodex.exe, in target\release\bundle\nsis
 pwsh scripts/package.ps1               # installer (with hcodex.exe) and portable zip, in dist\
 pwsh scripts/package.ps1 -NoInstaller  # portable zip only
 ```
@@ -460,7 +463,7 @@ hcodex orphans --group Item --build "3.3.0 live"                   # files nothi
 hcodex diff QST_Example --build "3.3.0 live" --vs "3.2.4 live"
 hcodex validate --build "3.3.0 live"                      # check references against d4data's list
 hcodex casc installs                                      # Diablo IV installs found on this PC
-hcodex extract --defs D:\d4data --out E:\d4-export                # build JSON from your install (shows the disclaimer first)
+hcodex extract --defs D:\d4data --out E:\d4-export # build JSON from your install (disclaimer first)
 hcodex map worlds --build "3.3.0 live"                    # worlds made of tiles, largest first
 hcodex map area --world Some_World --center -400,-240 --tiles 3 --build "3.3.0 live"
 hcodex map texture Texture/Example --info --build "3.3.0 live"     # mips, atlas frames, decode check
@@ -472,13 +475,12 @@ data folder, for example to keep test indexes apart from your real ones.
 
 ### Use it from Claude (MCP)
 
-`hcodex mcp` serves the read-only commands (search, get, refs, graph, path, placements, logic, compare, diff, near,
-values, dangling, orphans, hash, enums) to Claude Code or any other MCP client over stdio. Each tool runs the
+`hcodex mcp` serves the read-only commands (builds, search, get, refs, graph, path, placements, logic, compare, diff,
+near, values, dangling, orphans, hash, enums) to Claude Code or any other MCP client over stdio. Each tool runs the
 command of the same name, so the answers match the CLI. Nothing is indexed, written or sent anywhere.
 
 ```powershell
 claude mcp add horadric-codex -- "$PWD\target\release\hcodex.exe" mcp --build "3.3.0 live"
-elease\hcodex.exe" mcp --build "3.3.0 live"
 ```
 
 `--build` picks the build a question uses when it doesn't name one. Then ask things like "what references
