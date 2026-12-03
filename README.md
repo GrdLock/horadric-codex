@@ -39,6 +39,9 @@ the [Getting started](#getting-started) section walks you through it. If you hav
   changed beyond formatting noise, down to the field and the word. Files changed the same way are grouped into
   patterns, so one edit made to 40 files reads as one entry. Marker sets are also compared marker by marker
   (what was placed, removed or moved), and every entrance in the global markers is checked.
+- **Follow clues across a whole build**: the files whose ids sit next to one (made around the same time), every
+  file holding a given number and the field that holds it, references that lead nowhere, and files nothing
+  references.
 - **See where things are placed**: the marker sets and global markers that put an actor in the world, with world
   coordinates and the conditions that switch them on.
 - **Look at the map in 2D or 3D**: every tile, marker and placed object of a world or a dungeon room, including
@@ -209,7 +212,23 @@ open it when it's the same in both builds.
 Results are saved, so reopening a comparison is instant. Home also shows what changed in the selected build since
 another one.
 
-### 9. Look at the map
+### 9. Play detective
+
+**Detective** works on the build selected at the top left and has four tools:
+
+- **Nearby IDs** lists the SNO ids on either side of one, exported or not. The export has no dates, but files made
+  in the same batch get neighbouring ids, so this is the best clue to what was made together. Pick a group to see
+  only its ids, and an older build to mark the ids it doesn't know as **New**. The button next to **Open in Graph** on
+  a file's page opens this tool on that file.
+- **Values** finds every file holding a number and shows the fields that hold it, with array positions
+  (`.arCosts[2].nValue`). Integers match exactly; decimals match at six significant digits.
+- **Dangling references** lists the files this build references but doesn't export, most referenced first, by
+  status (missing, encrypted, replaced, not exported) and by group, with the files that point at each one.
+- **Unreferenced files** lists the files nothing references. StringLists that belong to an entity, GameBalance tables
+  used through GBIDs and the "Axe Bad Data" placeholders don't count. Groups that are 90% or more unreferenced
+  (the game seems to load them by type) are left out unless you include them.
+
+### 10. Look at the map
 
 **Map** starts with a list of worlds. Pick one to see all of it in 2D: every tile, with its minimap, and every
 global marker. Click a spot to open the tiles around it (1 × 1 up to 7 × 7). Dungeon rooms and arenas that aren't
@@ -337,6 +356,10 @@ hcodex watch "New seasons" "^S1[0-9]_"                              # save a wat
 hcodex compare "3.2.4 live" "3.3.0 live" --watch "New seasons"      # matching files by what happened to them
 hcodex compare "3.2.4 live" "3.3.0 live" --report new-dangling      # also unreferenced, newly-referenced,
                                                                     # refs-changed
+hcodex near QST_Example --vs "3.2.4 live" --build "3.3.0 live"     # ids made around the same time
+hcodex values 1250 --build "3.3.0 live"                            # files holding a number, with fields
+hcodex dangling --status missing --build "3.3.0 live"
+hcodex orphans --group Item --build "3.3.0 live"                   # files nothing references
 hcodex diff QST_Example --build "3.3.0 live" --vs "3.2.4 live"
 hcodex validate --build "3.3.0 live"                      # check references against d4data's list
 hcodex casc installs                                      # Diablo IV installs found on this PC

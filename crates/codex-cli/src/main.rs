@@ -18,7 +18,8 @@ use codex_core::enums::{self, EnumTable};
 use codex_core::graph::{self, Direction, GraphRequest};
 use codex_core::placement::PlacementCache;
 use codex_core::{
-    index, install, layout, logic, map, markerdiff, paths, registry, reports, schema, search,
+    detective, index, install, layout, logic, map, markerdiff, paths, registry, reports, schema,
+    search,
 };
 use serde::Serialize;
 
@@ -69,6 +70,63 @@ enum Command {
         /// Maximum hits per kind.
         #[arg(long, default_value_t = 50)]
         limit: usize,
+    },
+    /// SNO ids next to one (exported or not): the closest thing the export has to "created around the same
+    /// time". KEY is an SNO id, Group/Name or a name. --vs marks ids the older build doesn't know.
+    Near {
+        key: String,
+        #[arg(long)]
+        build: Option<String>,
+        /// Ids listed on each side.
+        #[arg(long, default_value_t = 25)]
+        count: usize,
+        /// Only ids of this group.
+        #[arg(long)]
+        group: Option<String>,
+        /// An older build: ids it doesn't know are marked new.
+        #[arg(long)]
+        vs: Option<String>,
+    },
+    /// Every file holding a number (integer, or a float at 6 significant digits), with the fields holding it.
+    Values {
+        value: String,
+        #[arg(long)]
+        build: Option<String>,
+        #[arg(long)]
+        group: Option<String>,
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+        #[arg(long, default_value_t = 0)]
+        offset: usize,
+    },
+    /// References that point at no exported file (missing, notExported, encrypted, replaced), most used first.
+    Dangling {
+        #[arg(long)]
+        build: Option<String>,
+        /// missing, notExported, encrypted or replaced.
+        #[arg(long)]
+        status: Option<String>,
+        /// Only targets of this group.
+        #[arg(long)]
+        group: Option<String>,
+        #[arg(long, default_value_t = 100)]
+        limit: usize,
+        #[arg(long, default_value_t = 0)]
+        offset: usize,
+    },
+    /// Files nothing references, per group. Groups that are 90 %+ unreferenced (loaded by type) are left out of the
+    /// list unless --all or --group.
+    Orphans {
+        #[arg(long)]
+        build: Option<String>,
+        #[arg(long)]
+        group: Option<String>,
+        #[arg(long)]
+        all: bool,
+        #[arg(long, default_value_t = 200)]
+        limit: usize,
+        #[arg(long, default_value_t = 0)]
+        offset: usize,
     },
     /// Compare the index's file-level references with d4data's outgoingSnoReferences.json.
     Validate {
@@ -582,6 +640,81 @@ fn run(cli: Cli) -> Result<String> {
                     hub_limit,
                     ..GraphRequest::default()
                 },
+            )?)?
+        }
+        Command::Near {
+            key,
+            build,
+            count,
+            group,
+            vs,
+        } => {
+            let (_, conn) = open_build(build.as_deref())?;
+            // a bare number needn't be a file: any id can be a center
+            let sno = match key.trim().parse::<i64>() {
+                Ok(n) => n,
+                Err(_) => resolve_key(&conn, &key)?,
+            };
+            let older = match vs.as_deref() {
+                Some(v) => Some(open_build(Some(v))?.1),
+                None => None,
+            };
+            serde_json::to_string_pretty(&detective::neighbours(
+                &conn,
+                sno,
+                count,
+                group.as_deref(),
+                older.as_ref(),
+            )?)?
+        }
+        Command::Values {
+            value,
+            build,
+            group,
+            limit,
+            offset,
+        } => {
+            let (_, conn) = open_build(build.as_deref())?;
+            let root = schema::get_meta(&conn, "root")?.unwrap_or_default();
+            serde_json::to_string_pretty(&detective::value_files(
+                &conn,
+                std::path::Path::new(&root),
+                &value,
+                group.as_deref(),
+                offset,
+                limit,
+            )?)?
+        }
+        Command::Dangling {
+            build,
+            status,
+            group,
+            limit,
+            offset,
+        } => {
+            let (_, conn) = open_build(build.as_deref())?;
+            serde_json::to_string_pretty(&detective::dangling(
+                &conn,
+                status.as_deref(),
+                group.as_deref(),
+                offset,
+                limit,
+            )?)?
+        }
+        Command::Orphans {
+            build,
+            group,
+            all,
+            limit,
+            offset,
+        } => {
+            let (_, conn) = open_build(build.as_deref())?;
+            serde_json::to_string_pretty(&detective::orphans(
+                &conn,
+                group.as_deref(),
+                all,
+                offset,
+                limit,
             )?)?
         }
         Command::Placements {

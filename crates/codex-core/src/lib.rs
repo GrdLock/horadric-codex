@@ -3,6 +3,7 @@
 pub mod assets;
 pub mod casc;
 pub mod compare;
+pub mod detective;
 pub mod doc;
 pub mod entity;
 pub mod enums;

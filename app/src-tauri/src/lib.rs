@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use codex_core::compare::{self, FieldPhase, FieldProgress};
+use codex_core::detective;
 use codex_core::doc::{self, ChildOptions, DocCache};
 use codex_core::entity::{self, RefKind};
 use codex_core::enums::{self, EnumTable};
@@ -673,6 +674,112 @@ async fn entity_placements(
     .await
 }
 
+// ---- Detective (M5) ----
+
+/// The SNO ids next to one (exported or not); KEY is an id, Group/Name or a name. `vs` marks ids an older build
+/// doesn't know.
+#[tauri::command]
+async fn detective_neighbours(
+    build_id: String,
+    key: String,
+    count: Option<usize>,
+    group: Option<String>,
+    vs: Option<String>,
+) -> CmdResult<detective::Neighbours> {
+    blocking(move || {
+        let (conn, _) = open_build(&build_id)?;
+        let sno = match key.trim().parse::<i64>() {
+            Ok(n) => n,
+            Err(_) => entity::resolve(&conn, &key)
+                .map_err(anyhow_err)?
+                .ok_or_else(|| format!("No file matches '{}'.", key.trim()))?,
+        };
+        let older = match vs.as_deref() {
+            Some(v) if v != build_id => Some(open_build(v)?.0),
+            _ => None,
+        };
+        detective::neighbours(
+            &conn,
+            sno,
+            count.unwrap_or(25),
+            group.as_deref(),
+            older.as_ref(),
+        )
+        .map_err(anyhow_err)
+    })
+    .await
+}
+
+/// Every file holding a number, a page at a time, with the fields holding it.
+#[tauri::command]
+async fn detective_values(
+    build_id: String,
+    value: String,
+    group: Option<String>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+) -> CmdResult<detective::ValueHits> {
+    blocking(move || {
+        let (conn, root) = open_build(&build_id)?;
+        detective::value_files(
+            &conn,
+            &root,
+            &value,
+            group.as_deref(),
+            offset.unwrap_or(0),
+            limit.unwrap_or(50),
+        )
+        .map_err(anyhow_err)
+    })
+    .await
+}
+
+/// References that point at no exported file, most used first.
+#[tauri::command]
+async fn detective_dangling(
+    build_id: String,
+    status: Option<String>,
+    group: Option<String>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+) -> CmdResult<detective::DanglingReport> {
+    blocking(move || {
+        let (conn, _) = open_build(&build_id)?;
+        detective::dangling(
+            &conn,
+            status.as_deref(),
+            group.as_deref(),
+            offset.unwrap_or(0),
+            limit.unwrap_or(100),
+        )
+        .map_err(anyhow_err)
+    })
+    .await
+}
+
+/// Files nothing references, per group, and a page of them.
+#[tauri::command]
+async fn detective_orphans(
+    build_id: String,
+    group: Option<String>,
+    all: Option<bool>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+) -> CmdResult<detective::Orphans> {
+    blocking(move || {
+        let (conn, _) = open_build(&build_id)?;
+        detective::orphans(
+            &conn,
+            group.as_deref(),
+            all.unwrap_or(false),
+            offset.unwrap_or(0),
+            limit.unwrap_or(200),
+        )
+        .map_err(anyhow_err)
+    })
+    .await
+}
+
 // ---- Compare (M3) ----
 
 /// Field-diff jobs in progress, keyed by `a__b`.
@@ -1228,6 +1335,10 @@ pub fn run() {
             compare_markers,
             compare_marker_file,
             compare_global_markers,
+            detective_neighbours,
+            detective_values,
+            detective_dangling,
+            detective_orphans,
             watch_lists,
             set_watch_list,
             compare_watch,

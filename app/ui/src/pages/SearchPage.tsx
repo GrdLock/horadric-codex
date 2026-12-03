@@ -19,6 +19,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { search, type Hit, type HitKind } from '../api';
 import { useBuilds } from '../builds';
 import { formatCount, splitHighlights } from '../format';
+import { plainText } from '../markup';
 import { PageHeader } from './PageHeader';
 
 const useStyles = makeStyles({
@@ -125,7 +126,7 @@ function HitRow({ hit }: { hit: Hit }) {
         </Badge>
       </div>
       <div className={styles.main}>
-        <Text className={styles.title}>{target.display ?? target.name}</Text>
+        <Text className={styles.title}>{(target.display && plainText(target.display)) || target.name}</Text>
         <Caption1 className={styles.sub}>
           {target.group} · <span className={styles.mono}>{target.name}</span> · SNO {target.sno}
           {hit.entity && (

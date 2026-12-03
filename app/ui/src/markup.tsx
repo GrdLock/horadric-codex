@@ -64,6 +64,14 @@ function colorFor(name: string): string {
   return COLORS[key] ?? tokens.colorBrandForeground1;
 }
 
+/** One-line text for names and titles: icons and colour tags dropped, other tokens kept. */
+export function plainText(text: string): string {
+  return text
+    .replace(/\{icon:[^{}\n]*\}|\{\/?c(_[\w]+)?\}/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** StringList text with markup rendered, or the raw text when `raw` is set. */
 export function Markup({
   text,

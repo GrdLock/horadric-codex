@@ -956,11 +956,6 @@ export interface ReportFile {
   change: number | null;
 }
 
-export interface GroupCount {
-  group: string;
-  files: number;
-}
-
 export interface WatchReport {
   pattern: string;
   matched: number;
@@ -1088,4 +1083,127 @@ export async function onCompareEvent(handler: (event: CompareEvent) => void): Pr
   if (!inTauri()) return () => undefined;
   const { listen } = await import('@tauri-apps/api/event');
   return listen<CompareEvent>('compare-event', (e) => handler(e.payload));
+}
+
+// ---- Detective (M5) ----
+
+export interface NeighbourRow {
+  sno: number;
+  group: string | null;
+  /** Empty for encrypted entries. */
+  name: string | null;
+  /** The exported file, when there is one. */
+  file: FileBrief | null;
+  encrypted: boolean;
+  keyId: string | null;
+  /** Not known to the older build given (null when none was given). */
+  new: boolean | null;
+}
+
+export interface Neighbours {
+  center: number;
+  rows: NeighbourRow[];
+  /** Rows before the center. */
+  before: number;
+}
+
+export interface ValueFile {
+  file: FileBrief;
+  /** Fields holding the value, with array indices. */
+  paths: string[];
+  more: number;
+  note: string | null;
+}
+
+export interface ValueHits {
+  value: string;
+  kind: 'integer' | 'float';
+  total: number;
+  groups: GroupCount[];
+  offset: number;
+  files: ValueFile[];
+}
+
+export interface StatusCount {
+  status: RefStatus;
+  targets: number;
+  references: number;
+}
+
+export interface DanglingRow {
+  sno: number;
+  group: string | null;
+  name: string | null;
+  status: RefStatus;
+  keyId: string | null;
+  sources: number;
+  sample: FileBrief[];
+}
+
+export interface DanglingReport {
+  statuses: StatusCount[];
+  groups: GroupCount[];
+  total: number;
+  offset: number;
+  rows: DanglingRow[];
+}
+
+export interface OrphanGroup {
+  group: string;
+  orphans: number;
+  files: number;
+  /** 90 %+ of the group is unreferenced: most likely loaded by type. */
+  byType: boolean;
+}
+
+export interface Orphans {
+  groups: OrphanGroup[];
+  total: number;
+  offset: number;
+  rows: FileBrief[];
+}
+
+/** The SNO ids next to `key` (an id, Group/Name or a name); `vs` marks ids an older build doesn't know. */
+export async function detectiveNeighbours(
+  buildId: string,
+  key: string,
+  count: number,
+  group?: string,
+  vs?: string,
+): Promise<Neighbours> {
+  requireTauri();
+  return invoke<Neighbours>('detective_neighbours', { buildId, key, count, group: group ?? null, vs: vs ?? null });
+}
+
+export async function detectiveValues(
+  buildId: string,
+  value: string,
+  group: string | undefined,
+  offset: number,
+  limit: number,
+): Promise<ValueHits> {
+  requireTauri();
+  return invoke<ValueHits>('detective_values', { buildId, value, group: group ?? null, offset, limit });
+}
+
+export async function detectiveDangling(
+  buildId: string,
+  status: string | undefined,
+  group: string | undefined,
+  offset: number,
+  limit: number,
+): Promise<DanglingReport> {
+  requireTauri();
+  return invoke<DanglingReport>('detective_dangling', { buildId, status: status ?? null, group: group ?? null, offset, limit });
+}
+
+export async function detectiveOrphans(
+  buildId: string,
+  group: string | undefined,
+  all: boolean,
+  offset: number,
+  limit: number,
+): Promise<Orphans> {
+  requireTauri();
+  return invoke<Orphans>('detective_orphans', { buildId, group: group ?? null, all, offset, limit });
 }

@@ -14,6 +14,7 @@ import { ENTITY_TABS, EntityPage, type EntityTab } from './pages/EntityPage';
 import { GraphPage, type GraphSearch } from './pages/GraphPage';
 import { ComparePage, validateCompareSearch } from './pages/ComparePage';
 import { MapPage, validateMapSearch } from './pages/MapPage';
+import { DetectivePage, validateDetectiveSearch } from './pages/DetectivePage';
 import { MAIN_NAV } from './nav';
 
 const rootRoute = createRootRoute({ component: Shell });
@@ -65,7 +66,14 @@ const mapRoute = createRoute({
   component: MapPage,
 });
 
-const BUILT = new Set(['/', '/search', '/graph', '/compare', '/map']);
+const detectiveRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/detective',
+  validateSearch: validateDetectiveSearch,
+  component: DetectivePage,
+});
+
+const BUILT = new Set(['/', '/search', '/graph', '/compare', '/detective', '/map']);
 
 // Sections that are still placeholders get a generic page describing what's coming.
 const placeholderRoutes = MAIN_NAV.filter((entry) => !BUILT.has(entry.path)).map((entry) =>
@@ -76,7 +84,7 @@ const placeholderRoutes = MAIN_NAV.filter((entry) => !BUILT.has(entry.path)).map
   }),
 );
 
-const routeTree = rootRoute.addChildren([homeRoute, searchRoute, settingsRoute, entityRoute, graphRoute, compareRoute, mapRoute, ...placeholderRoutes]);
+const routeTree = rootRoute.addChildren([homeRoute, searchRoute, settingsRoute, entityRoute, graphRoute, compareRoute, detectiveRoute, mapRoute, ...placeholderRoutes]);
 
 /** Hash history, because the app is served from Tauri's asset protocol. Tests pass a memory history. */
 export function createAppRouter(history: RouterHistory = createHashHistory()) {

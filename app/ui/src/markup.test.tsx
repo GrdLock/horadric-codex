@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { Markup } from './markup';
+import { Markup, plainText } from './markup';
 
 afterEach(cleanup);
 
@@ -36,5 +36,12 @@ describe('string markup', () => {
   test('raw mode shows the text unchanged', () => {
     const { container } = render(<Markup text={TEXT} raw />);
     expect(container.textContent).toBe(TEXT);
+  });
+});
+
+describe('plain text', () => {
+  test('drops icons and colour tags, keeps other tokens', () => {
+    expect(plainText('{icon:Test_Icon,2.5}Better {c_gold}Together{/c}')).toBe('Better Together');
+    expect(plainText('Deal {s1} damage')).toBe('Deal {s1} damage');
   });
 });

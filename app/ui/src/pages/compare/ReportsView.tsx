@@ -26,7 +26,6 @@ import {
   setWatchList,
   watchLists,
   type DanglingTarget,
-  type GroupCount,
   type RefFile,
   type RefReport,
   type RefReportKind,
@@ -36,6 +35,7 @@ import {
 } from '../../api';
 import { formatCount } from '../../format';
 import { groupColor, STATUS_TEXT } from '../../groups';
+import { GroupChips } from '../GroupChips';
 
 const REF_KINDS: { kind: RefReportKind; label: string; about: string }[] = [
   {
@@ -63,8 +63,6 @@ const REF_KINDS: { kind: RefReportKind; label: string; about: string }[] = [
 const WATCH_PREFIX = 'watch:';
 const NEW_LIST = '\u0000new';
 const PAGE = 200;
-/** Group chips shown before "more groups". */
-const CHIPS = 8;
 
 /** The report picked in the address: a reference report kind, or `watch:<list name>`. */
 export function reportLabel(report: string): string {
@@ -89,21 +87,7 @@ const useStyles = makeStyles({
   },
   editorActions: { display: 'flex', gap: '6px' },
   summary: { display: 'flex', flexDirection: 'column', gap: '2px', paddingBottom: '4px' },
-  chips: { display: 'flex', flexWrap: 'wrap', gap: '4px' },
-  chip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '5px',
-    padding: '2px 8px',
-    border: 'none',
-    borderRadius: tokens.borderRadiusCircular,
-    backgroundColor: tokens.colorSubtleBackgroundHover,
-    color: tokens.colorNeutralForeground1,
-    font: 'inherit',
-    fontSize: tokens.fontSizeBase200,
-    cursor: 'pointer',
-    ':hover': { backgroundColor: tokens.colorSubtleBackgroundPressed },
-  },
+
   pattern: {
     display: '-webkit-box',
     WebkitLineClamp: 2,
@@ -117,7 +101,6 @@ const useStyles = makeStyles({
     cursor: 'pointer',
   },
   patternOpen: { display: 'block' },
-  chipOn: { outline: `2px solid ${tokens.colorBrandStroke1}`, outlineOffset: '-2px' },
   dot: { width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0 },
   section: { display: 'flex', flexDirection: 'column', gap: '2px', paddingTop: '10px' },
   sectionHead: { display: 'flex', alignItems: 'baseline', gap: '8px', padding: '0 2px 4px' },
@@ -156,43 +139,6 @@ function matches(text: string | undefined, ...names: (string | null | undefined)
   if (!text) return true;
   const q = text.toLowerCase();
   return names.some((n) => n?.toLowerCase().includes(q));
-}
-
-function GroupChips({
-  groups,
-  selected,
-  onSelect,
-}: {
-  groups: GroupCount[];
-  selected: string | undefined;
-  onSelect: (group: string | undefined) => void;
-}) {
-  const styles = useStyles();
-  const [all, setAll] = useState(false);
-  if (groups.length < 2) return null;
-  const shown = all ? groups : groups.slice(0, CHIPS);
-  return (
-    <div className={styles.chips} role="group" aria-label="Groups">
-      {shown.map((g) => (
-        <button
-          key={g.group}
-          type="button"
-          className={mergeClasses(styles.chip, selected === g.group && styles.chipOn)}
-          aria-pressed={selected === g.group}
-          onClick={() => onSelect(selected === g.group ? undefined : g.group)}
-        >
-          <span className={styles.dot} style={{ backgroundColor: groupColor(g.group) }} />
-          {g.group}
-          <span className={styles.muted}>{formatCount(g.files)}</span>
-        </button>
-      ))}
-      {groups.length > CHIPS && (
-        <button type="button" className={styles.chip} onClick={() => setAll(!all)}>
-          {all ? 'Fewer groups' : `${formatCount(groups.length - CHIPS)} more groups`}
-        </button>
-      )}
-    </div>
-  );
 }
 
 /** One file of a report; opens its change, or the file itself when it didn't change. */

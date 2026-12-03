@@ -83,7 +83,7 @@ pub(crate) fn brief(row: &Row, at: usize) -> rusqlite::Result<FileBrief> {
     })
 }
 
-fn parse_int(q: &str) -> Option<i64> {
+pub(crate) fn parse_int(q: &str) -> Option<i64> {
     let t = q.trim();
     if let Some(hex) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
         return i64::from_str_radix(hex, 16).ok();
@@ -91,7 +91,7 @@ fn parse_int(q: &str) -> Option<i64> {
     t.parse::<i64>().ok()
 }
 
-fn parse_float(q: &str) -> Option<f64> {
+pub(crate) fn parse_float(q: &str) -> Option<f64> {
     let t = q.trim();
     if !t.contains('.') && !t.contains('e') && !t.contains('E') {
         return None;

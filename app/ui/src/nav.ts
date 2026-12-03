@@ -60,7 +60,6 @@ export const MAIN_NAV: NavEntry[] = [
     path: '/detective',
     label: 'Detective',
     icon: bundleIcon(DocumentSearchFilled, DocumentSearchRegular),
-    milestone: 'M5',
     description: 'Dangling references, files nothing references, SNO ID neighbours and raw value search.',
   },
   {

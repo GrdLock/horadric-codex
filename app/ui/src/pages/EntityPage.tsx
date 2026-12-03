@@ -26,12 +26,14 @@ import {
   MapRegular,
   PinFilled,
   PinRegular,
+  DocumentSearchRegular,
 } from '@fluentui/react-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { entityHeader, type EntityHeader } from '../api';
 import { formatBytes, formatCount } from '../format';
 import { groupColor, STATUS_TEXT } from '../groups';
+import { plainText } from '../markup';
 import { addRecent, togglePin, useIsPinned } from '../recent';
 import { EXPAND_ALL_MAX_BYTES, JsonTree, type JsonTreeHandle } from './entity/JsonTree';
 import { LOGIC_TAB_LABEL, LogicView } from './entity/LogicView';
@@ -96,7 +98,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 function titleOf(h: EntityHeader): string {
-  return h.file?.display ?? h.file?.name ?? h.toc?.name ?? `SNO ${h.sno}`;
+  return (h.file?.display && plainText(h.file.display)) || h.file?.name || h.toc?.name || `SNO ${h.sno}`;
 }
 
 /** Explains files whose contents can't be shown. */
@@ -300,6 +302,15 @@ export function EntityPage() {
                 appearance="subtle"
                 icon={<FlowchartRegular />}
                 onClick={() => void navigate({ to: '/graph', search: { build: buildId, sno } })}
+              />
+            </Tooltip>
+            <Tooltip content="Ids made around the same time" relationship="label">
+              <Button
+                appearance="subtle"
+                icon={<DocumentSearchRegular />}
+                onClick={() =>
+                  void navigate({ to: '/detective', search: { tool: 'near', key: String(sno), build: buildId } })
+                }
               />
             </Tooltip>
             {(group === 'World' || group === 'Scene') && (
