@@ -54,6 +54,15 @@ pub struct PlaceLocation {
     pub spots: Vec<PlaceSpot>,
     /// A scene that no world uses as a tile: it opens on its own.
     pub standalone_scene: bool,
+    /// Worlds linked to the place that have no tile or marker of it (generated worlds, a zone's primary world).
+    pub other_worlds: Vec<WorldName>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldName {
+    pub sno: i64,
+    pub name: String,
 }
 
 fn escape_like(s: &str) -> String {
@@ -310,6 +319,7 @@ pub fn locate_place(
             }],
             place,
             standalone_scene: false,
+            other_worlds: Vec::new(),
         });
     }
 
@@ -342,6 +352,14 @@ pub fn locate_place(
     let mut worlds: BTreeMap<i64, String> =
         referrers(conn, &wanted, "World")?.into_iter().collect();
     let in_place = |g: &&GlobalMarker| g.level_area.is_some_and(|a| areas.contains(&a));
+    // a zone names its primary world
+    for &z in &zones {
+        for w in targets_of(conn, z, "World")? {
+            if let std::collections::btree_map::Entry::Vacant(e) = worlds.entry(w) {
+                e.insert(world_name(conn, w)?);
+            }
+        }
+    }
     for g in globals.unwrap_or(&[]).iter().filter(in_place) {
         if let Some(w) = g.world
             && let std::collections::btree_map::Entry::Vacant(e) = worlds.entry(w)
@@ -351,6 +369,7 @@ pub fn locate_place(
     }
 
     let mut spots = Vec::new();
+    let mut other_worlds = Vec::new();
     for (world, name) in worlds {
         let mut tiles = Vec::new();
         if let Some((_, doc)) = assets.json::<WorldDoc>(world)? {
@@ -384,6 +403,7 @@ pub fn locate_place(
             .filter_map(|g| g.pos.map(|p| [p.x, p.y, p.z]))
             .collect();
         if tiles.is_empty() && points.is_empty() {
+            other_worlds.push(WorldName { sno: world, name });
             continue;
         }
         tiles.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
@@ -402,5 +422,6 @@ pub fn locate_place(
         place,
         spots,
         standalone_scene,
+        other_worlds,
     })
 }

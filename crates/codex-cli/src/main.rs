@@ -561,6 +561,17 @@ struct HashResult {
 }
 
 fn main() {
+    // the command tree is large: an unoptimized build overflows the 1 MB main-thread stack while parsing it
+    let worker = std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(real_main)
+        .expect("start the main thread");
+    if worker.join().is_err() {
+        std::process::exit(101);
+    }
+}
+
+fn real_main() {
     let cli = Cli::parse();
     if let Command::Mcp { build } = cli.command {
         if let Err(err) = mcp::serve(build) {

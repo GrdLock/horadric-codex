@@ -13,7 +13,7 @@
 //! The result is JSON-friendly ([`Area`]) plus a binary instance buffer: per instance, position (3 × f32),
 //! rotation (4 × f32, x y z w), scale (3 × f32) and a u32 index into [`Area::sources`], little-endian.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -390,16 +390,14 @@ fn path_id(conn: &Connection, path: &str) -> Result<Option<i64>> {
         .optional()?)
 }
 
-/// Worlds made of scene-chunk tiles, largest first.
+/// Every world, largest first; generated worlds (no scene-chunk tiles, built by the server) have 0 scenes.
 pub fn worlds(conn: &Connection) -> Result<Vec<WorldInfo>> {
-    let Some(path) = path_id(conn, SCENE_CHUNK_PATH)? else {
-        return Ok(Vec::new());
-    };
+    let path = path_id(conn, SCENE_CHUNK_PATH)?.unwrap_or(-1);
     let mut stmt = conn.prepare(
-        "SELECT f.sno, f.name, count(*) FROM file f JOIN grp g ON g.id = f.grp
-         JOIN sno_ref r ON r.src = f.id
-         WHERE g.name = 'World' AND r.path = ?1
-         GROUP BY f.id ORDER BY count(*) DESC, f.name",
+        "SELECT f.sno, f.name, count(r.src) FROM file f JOIN grp g ON g.id = f.grp
+         LEFT JOIN sno_ref r ON r.src = f.id AND r.path = ?1
+         WHERE g.name = 'World' AND f.name <> 'Axe Bad Data'
+         GROUP BY f.id ORDER BY count(r.src) DESC, f.name",
     )?;
     let rows = stmt.query_map([path], |r| {
         Ok(WorldInfo {
@@ -901,6 +899,23 @@ fn tag_order(key: &str) -> u8 {
     }
 }
 
+/// Layer MarkerSets named after a scene: every "<scene> (<layer>)".
+fn named_layer_sets(conn: &Connection, scene: &str) -> Result<Vec<Ref>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT f.sno, f.name FROM file f JOIN grp g ON g.id = f.grp
+         WHERE g.name = 'MarkerSet' AND f.name >= ?1 COLLATE NOCASE AND f.name < ?2 COLLATE NOCASE
+         ORDER BY f.name",
+    )?;
+    let rows = stmt.query_map(params![format!("{scene} ("), format!("{scene} )")], |r| {
+        Ok(Ref {
+            sno: r.get(0)?,
+            group: "MarkerSet".into(),
+            name: r.get(1)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Zone MarkerSets of some subzones: sets named "<subzone> (<layer>)" plus those the Subzone lists in
 /// `arWorldMarkerSets` (which is incomplete, so the names matter).
 fn zone_sets_of(conn: &Connection, subzones: &BTreeMap<String, i64>) -> Result<Vec<Ref>> {
@@ -1010,6 +1025,7 @@ pub fn build_area(assets: &mut Assets, conn: &Connection, spec: &AreaSpec) -> Re
     };
 
     let mut tiles = Vec::with_capacity(scenes.len());
+    let mut named_off: HashSet<String> = HashSet::new();
     for (r, xf, size, zones) in scenes {
         let Some((_, scene)) = b.load::<SceneDoc>("Scene", &r) else {
             continue;
@@ -1053,8 +1069,19 @@ pub fn build_area(assets: &mut Assets, conn: &Connection, spec: &AreaSpec) -> Re
                 source,
             });
         }
-        for layer in &scene.layers {
-            let Some(set) = &layer.set else { continue };
+        // a scene opened on its own also gets the layer sets the server attaches by name ("<Scene> (<Layer>)"),
+        // which belong to the worlds that use the tile: listed, but off until picked
+        let mut layer_sets: Vec<Ref> = scene.layers.iter().filter_map(|l| l.set.clone()).collect();
+        if interior {
+            let listed: HashSet<i64> = layer_sets.iter().map(|s| s.sno).collect();
+            for named in named_layer_sets(conn, &r.name)? {
+                if !listed.contains(&named.sno) {
+                    named_off.insert(format!("layer:{}", layer_of(&named.name)));
+                    layer_sets.push(named);
+                }
+            }
+        }
+        for set in &layer_sets {
             if set.sno <= 0 || SKIP_LAYERS.iter().any(|s| set.name.ends_with(s)) {
                 continue;
             }
@@ -1179,6 +1206,7 @@ pub fn build_area(assets: &mut Assets, conn: &Connection, spec: &AreaSpec) -> Re
         .map(|&i| {
             let key = &b.tag_keys[i];
             let (label, on) = tag_label(key);
+            let on = on && !named_off.contains(key);
             Tag {
                 key: key.clone(),
                 label,

@@ -129,6 +129,14 @@ fn export() -> (tempfile::TempDir, std::path::PathBuf, Connection) {
             marker(sno(9051, "Actor", "Test_Actor_Missing"), at(1.0, 1.0, 0.0)),
         ]}),
     );
+    // attached by name only (not in arLayers): a world's own layer on this tile
+    write(
+        &root,
+        "MarkerSet",
+        "Test_Tile_A (Test_Ritual)",
+        9018,
+        json!({"tMarkerSet": [marker(actor.clone(), at(30.0, 30.0, 0.0))]}),
+    );
     write(
         &root,
         "MarkerSet",
@@ -349,7 +357,15 @@ fn builds_scenes() {
     assert_eq!(area.tiles.len(), 1);
     assert_eq!(area.tiles[0].size, 96.0);
     assert!(area.zone_sets.is_empty());
-    assert_eq!(area.labels.len(), 2);
+    // the Game layer's two markers and the name-attached layer's one, which starts off
+    assert_eq!(area.labels.len(), 3);
+    let ritual = area
+        .tags
+        .iter()
+        .find(|t| t.key == "layer:Test_Ritual")
+        .unwrap();
+    assert!(!ritual.on);
+    assert!(area.tags.iter().find(|t| t.key == "layer:Game").unwrap().on);
 
     let err = map::build_area(&mut assets, &conn, &AreaSpec::Scene { scene: 9001 }).unwrap_err();
     assert!(err.to_string().contains("isn't a Scene"), "{err}");
