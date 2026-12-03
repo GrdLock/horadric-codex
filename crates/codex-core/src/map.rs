@@ -96,6 +96,24 @@ struct Ref {
 struct WorldDoc {
     #[serde(rename = "ptServerData", default, deserialize_with = "list")]
     server: Vec<ServerData>,
+    #[serde(rename = "arRegionBoundaries", default, deserialize_with = "list")]
+    regions: Vec<RegionDoc>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RegionDoc {
+    #[serde(rename = "snoTerritory", default)]
+    territory: Option<Ref>,
+    #[serde(rename = "arPoints", default, deserialize_with = "list")]
+    points: Vec<Point2>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct Point2 {
+    #[serde(default)]
+    x: f64,
+    #[serde(default)]
+    y: f64,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -418,6 +436,8 @@ pub struct OverviewTile {
     pub x: f64,
     pub y: f64,
     pub minimap: Option<i64>,
+    /// The tile's first subzone; None for tiles outside every zone (sea, edges, cut land).
+    pub zone: Option<String>,
 }
 
 /// A global marker in a world overview.
@@ -444,6 +464,16 @@ pub struct WorldOverview {
     pub bounds: [f64; 4],
     pub tiles: Vec<OverviewTile>,
     pub markers: Vec<OverviewMarker>,
+    /// Territory outlines (`arRegionBoundaries`), in world coordinates.
+    pub regions: Vec<Region>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Region {
+    pub territory: Option<i64>,
+    pub name: String,
+    pub points: Vec<[f64; 2]>,
 }
 
 /// Minimap textures (`mmap_<scene>`) by lowercase scene name.
@@ -505,10 +535,30 @@ type WorldTile = (Ref, PrTransform, Vec<Ref>);
 
 /// The world's name and its tiles.
 fn world_tiles(assets: &Assets, conn: &Connection, world: i64) -> Result<(String, Vec<WorldTile>)> {
+    let (name, tiles, _) = world_doc(assets, conn, world)?;
+    Ok((name, tiles))
+}
+
+/// A world's tiles and its territory outlines.
+fn world_doc(
+    assets: &Assets,
+    conn: &Connection,
+    world: i64,
+) -> Result<(String, Vec<WorldTile>, Vec<Region>)> {
     group_file(conn, world, "World")?;
     let (name, doc) = assets
         .json::<WorldDoc>(world)?
         .ok_or_else(|| anyhow::anyhow!("world {world} isn't in this export"))?;
+    let regions = doc
+        .regions
+        .into_iter()
+        .filter(|r| r.points.len() >= 3)
+        .map(|r| Region {
+            territory: r.territory.as_ref().map(|t| t.sno).filter(|&s| s > 0),
+            name: r.territory.map(|t| t.name).unwrap_or_default(),
+            points: r.points.into_iter().map(|p| [p.x, p.y]).collect(),
+        })
+        .collect();
     let tiles = doc
         .server
         .into_iter()
@@ -524,7 +574,7 @@ fn world_tiles(assets: &Assets, conn: &Connection, world: i64) -> Result<(String
             Some((c.snoname?, c.transform?, subzones))
         })
         .collect();
-    Ok((name, tiles))
+    Ok((name, tiles, regions))
 }
 
 /// A world's tiles (with their minimap textures) and its global markers.
@@ -534,7 +584,7 @@ pub fn world_overview(
     world: i64,
     globals: Option<&[GlobalMarker]>,
 ) -> Result<WorldOverview> {
-    let (name, chunks) = world_tiles(assets, conn, world)?;
+    let (name, chunks, regions) = world_doc(assets, conn, world)?;
     let mm = minimaps(conn)?;
     let mut bounds = [
         f64::INFINITY,
@@ -543,7 +593,7 @@ pub fn world_overview(
         f64::NEG_INFINITY,
     ];
     let mut tiles = Vec::with_capacity(chunks.len());
-    for (scene, t, _) in chunks {
+    for (scene, t, zones) in chunks {
         let (x, y) = (t.wp.x, t.wp.y);
         bounds = [
             bounds[0].min(x),
@@ -557,6 +607,7 @@ pub fn world_overview(
             scene: scene.sno,
             x,
             y,
+            zone: zones.into_iter().map(|z| z.name).find(|n| !n.is_empty()),
         });
     }
     if tiles.is_empty() {
@@ -590,6 +641,7 @@ pub fn world_overview(
         bounds,
         tiles,
         markers,
+        regions,
     })
 }
 

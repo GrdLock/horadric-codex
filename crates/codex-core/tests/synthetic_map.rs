@@ -88,7 +88,12 @@ fn export() -> (tempfile::TempDir, std::path::PathBuf, Connection) {
             chunk(tile_b.clone(), 96.0, zone.clone()),
             {"snoname": tile_b, "transform": at(960.0, 0.0, 0.0),
              "tSceneSpec": {"snoLevelArea": sno(9061, "LevelArea", "Test_Far_Area"), "arSubzones": [{"snoSubzone": far}]}},
-        ]}]}),
+        ]}],
+        "arRegionBoundaries": [
+            {"snoTerritory": sno(9070, "Territory", "Test_Territory"),
+             "arPoints": [{"x": 0, "y": 0}, {"x": 96, "y": 0}, {"x": 48, "y": 90}]},
+            {"snoTerritory": null, "arPoints": [{"x": 1, "y": 1}]},
+        ]}),
     );
     write(&root, "LevelArea", "Test_Isle_Area", 9060, json!({}));
     write(&root, "LevelArea", "Test_Far_Area", 9061, json!({}));
@@ -270,6 +275,10 @@ fn builds_world_areas() {
     let mut assets = Assets::new(&conn, &src, None, &shared);
     let overview = map::world_overview(&assets, &conn, 9001, None).unwrap();
     assert_eq!(overview.tiles.len(), 3);
+    // territory outlines; one with too few points is dropped
+    assert_eq!(overview.regions.len(), 1);
+    assert_eq!(overview.regions[0].name, "Test_Territory");
+    assert_eq!(overview.regions[0].points[2], [48.0, 90.0]);
     assert_eq!(overview.bounds, [0.0, 0.0, 1056.0, 96.0]);
 
     let spec = AreaSpec::World {
