@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Body1, Caption1, Field, makeStyles, Radio, RadioGroup, Subtitle2, tokens } from '@fluentui/react-components';
 import { PageHeader } from './PageHeader';
 import { EnumEditor } from './settings/EnumEditor';
+import { MapSettings } from './settings/MapSettings';
 import { useThemeMode, type ThemeMode } from '../theme';
 import { getAppInfo, inTauri, type AppInfo } from '../tauri';
 import logoUrl from '../../../../assets/logo/logo.webp';
@@ -79,6 +80,11 @@ export function SettingsPage() {
       <section className={styles.section}>
         <Subtitle2 as="h2">Enum names</Subtitle2>
         <EnumEditor />
+      </section>
+
+      <section className={styles.section}>
+        <Subtitle2 as="h2">Map</Subtitle2>
+        <MapSettings />
       </section>
 
       <section className={styles.section}>

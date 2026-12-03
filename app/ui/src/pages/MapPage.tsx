@@ -1,0 +1,848 @@
+// The Map section: pick a world (or a scene), see the whole world in 2D, pick an area, then look at everything
+// placed in it in 2D or 3D. Reads the JSON folder, and the game install for minimaps, scenery and models.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  Badge,
+  Body1,
+  Button,
+  Caption1,
+  Checkbox,
+  Combobox,
+  Input,
+  makeStyles,
+  MessageBar,
+  MessageBarActions,
+  MessageBarBody,
+  MessageBarTitle,
+  Option,
+  Select,
+  Subtitle2,
+  Tab,
+  TabList,
+  tokens,
+} from '@fluentui/react-components';
+import { ArrowLeftRegular, DocumentRegular, SearchRegular } from '@fluentui/react-icons';
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate, useSearch } from '@tanstack/react-router';
+import { resolveEntity } from '../api';
+import { useBuilds } from '../builds';
+import { useBusyTask } from '../busy/Busy';
+import { PageHeader } from './PageHeader';
+import {
+  mapArea,
+  mapAreaInstances,
+  mapInstalls,
+  mapWorldOverview,
+  mapWorlds,
+  type Area,
+  type AreaSpec,
+  type MapInstalls,
+  type Tag,
+  type WorldInfo,
+} from '../map/api';
+import { AreaMap2D, WorldMap2D } from '../map/Map2D';
+import { useMinimaps } from '../map/useMinimaps';
+import { startView, useMapPrefs, type MapView } from '../map/prefs';
+import { areaAround, labelSearchText, MARKER_COLOURS, MAX_TILES, tagColour, TILE } from '../map/view2d';
+
+export interface MapSearch {
+  build?: string;
+  world?: number;
+  scene?: number;
+  x0?: number;
+  y0?: number;
+  n?: number;
+  view?: MapView;
+}
+
+const SIZES = [1, 3, 5, 7];
+
+function int(v: unknown): number | undefined {
+  if (v === undefined || v === null || v === '') return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n) : undefined;
+}
+
+export function validateMapSearch(search: Record<string, unknown>): MapSearch {
+  const out: MapSearch = {};
+  if (typeof search.build === 'string' && search.build) out.build = search.build;
+  for (const key of ['world', 'scene', 'x0', 'y0'] as const) {
+    const v = int(search[key]);
+    if (v !== undefined) out[key] = v;
+  }
+  const n = int(search.n);
+  if (n !== undefined) out.n = Math.min(Math.max(n, 1), MAX_TILES);
+  if (search.view === '2d' || search.view === '3d') out.view = search.view;
+  return out;
+}
+
+/** The area a search names: a scene, or a block of world tiles. */
+export function specOf(s: MapSearch): AreaSpec | null {
+  if (s.scene !== undefined) return { kind: 'scene', scene: s.scene };
+  if (s.world !== undefined && s.x0 !== undefined && s.y0 !== undefined) {
+    const n = s.n ?? 3;
+    return { kind: 'world', world: s.world, x0: s.x0, y0: s.y0, nx: n, ny: n };
+  }
+  return null;
+}
+
+/** Whether a toggle starts on. 2D shows only the Game tile layer, like the in-game map; 3D shows every layer. */
+export function defaultOn(tag: Tag, view: MapView): boolean {
+  if (view === '2d' && tag.key.startsWith('layer:')) return tag.key === 'layer:Game';
+  return tag.on;
+}
+
+export function problemText(p: Area['problems']): string | null {
+  const parts: string[] = [];
+  const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+  for (const [group, n] of Object.entries(p.missingFiles)) parts.push(`${plural(n, `${group} file`)} missing`);
+  if (p.unreadable > 0) parts.push(`${plural(p.unreadable, 'file')} unreadable`);
+  for (const [kind, n] of Object.entries(p.chunkPayloads)) {
+    if (kind === 'noInstall') parts.push(`scenery in ${plural(n, 'chunk')} needs the game install`);
+    else if (kind === 'encrypted') parts.push(`${plural(n, 'scenery chunk')} encrypted`);
+    else parts.push(`${plural(n, 'scenery chunk')}: ${kind}`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+const useStyles = makeStyles({
+  page: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, gap: '10px' },
+  toolbar: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
+  world: { minWidth: '320px' },
+  title: { fontWeight: tokens.fontWeightSemibold, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 },
+  spacer: { flex: '1 1 auto' },
+  body: { display: 'flex', gap: '12px', flex: '1 1 auto', minHeight: 0 },
+  panel: {
+    width: '300px',
+    flexShrink: 0,
+    overflowY: 'auto',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '14px',
+    padding: '12px',
+    borderRadius: tokens.borderRadiusLarge,
+    border: `1px solid ${tokens.colorNeutralStroke2}`,
+    backgroundColor: tokens.colorNeutralBackgroundAlpha,
+  },
+  group: { display: 'flex', flexDirection: 'column', gap: '2px' },
+  groupHead: { display: 'flex', alignItems: 'center', gap: '4px' },
+  toggle: { display: 'flex', alignItems: 'center', gap: '2px', minWidth: 0 },
+  dot: { width: '10px', height: '10px', borderRadius: '50%', flexShrink: 0, marginLeft: '6px' },
+  toggleBox: { display: 'flex', flex: '1 1 auto', minWidth: 0 },
+  toggleLabel: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  count: { color: tokens.colorNeutralForeground3, fontVariantNumeric: 'tabular-nums', flexShrink: 0 },
+  muted: { color: tokens.colorNeutralForeground3 },
+  mono: { fontFamily: tokens.fontFamilyMonospace, wordBreak: 'break-word' },
+  picks: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '8px', maxWidth: '1100px' },
+  pick: { justifyContent: 'space-between' },
+  scene: { display: 'flex', gap: '8px', alignItems: 'center', maxWidth: '640px' },
+  grow: { flex: '1 1 auto' },
+  identify: { display: 'flex', flexDirection: 'column', gap: '6px' },
+  buttons: { display: 'flex', gap: '6px', flexWrap: 'wrap' },
+  legend: { display: 'flex', alignItems: 'center', gap: '8px' },
+  placeholder: {
+    flex: '1 1 auto',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    textAlign: 'center',
+    padding: '24px',
+    borderRadius: tokens.borderRadiusLarge,
+    border: `1px dashed ${tokens.colorNeutralStroke2}`,
+  },
+});
+
+// ---- small pieces ----------------------------------------------------------------------------------------
+
+function WorldPicker({ worlds, value, onPick }: { worlds: WorldInfo[]; value: number | undefined; onPick: (sno: number) => void }) {
+  const styles = useStyles();
+  const [text, setText] = useState('');
+  const [typing, setTyping] = useState(false);
+  const current = worlds.find((w) => w.sno === value);
+  const matches = useMemo(() => {
+    const q = typing ? text.trim().toLowerCase() : '';
+    return (q ? worlds.filter((w) => w.name.toLowerCase().includes(q)) : worlds).slice(0, 200);
+  }, [worlds, text, typing]);
+  return (
+    <Combobox
+      className={styles.world}
+      aria-label="World"
+      freeform
+      placeholder={worlds.length ? `Find a world (${worlds.length.toLocaleString()})` : 'No worlds in this build'}
+      value={typing ? text : (current?.name ?? '')}
+      onChange={(e) => {
+        setText(e.target.value);
+        setTyping(true);
+      }}
+      onBlur={() => setTyping(false)}
+      onOptionSelect={(_, d) => {
+        setTyping(false);
+        if (d.optionValue) onPick(Number(d.optionValue));
+      }}
+    >
+      {matches.map((w) => (
+        <Option key={w.sno} value={String(w.sno)} text={w.name}>
+          {w.name} · {w.scenes.toLocaleString()} {w.scenes === 1 ? 'scene' : 'scenes'}
+        </Option>
+      ))}
+    </Combobox>
+  );
+}
+
+function SceneOpener({ buildId, onOpen }: { buildId: string; onOpen: (sno: number) => void }) {
+  const styles = useStyles();
+  const [text, setText] = useState('');
+  const [message, setMessage] = useState<string | null>(null);
+  const go = async () => {
+    const key = text.trim();
+    if (!key) return;
+    try {
+      const sno = (await resolveEntity(buildId, key.includes('/') ? key : `Scene/${key}`)) ?? (await resolveEntity(buildId, key));
+      if (sno === null) setMessage(`No scene called “${key}” in this build.`);
+      else onOpen(sno);
+    } catch (e) {
+      setMessage(String(e));
+    }
+  };
+  return (
+    <>
+      <div className={styles.scene}>
+        <Input
+          className={styles.grow}
+          aria-label="Scene"
+          placeholder="Scene name or SNO id (dungeon rooms, boss arenas…)"
+          value={text}
+          onChange={(_, d) => {
+            setText(d.value);
+            setMessage(null);
+          }}
+          onKeyDown={(e) => e.key === 'Enter' && void go()}
+        />
+        <Button onClick={() => void go()}>Open scene</Button>
+      </div>
+      {message && (
+        <MessageBar intent="warning">
+          <MessageBarBody>{message}</MessageBarBody>
+        </MessageBar>
+      )}
+    </>
+  );
+}
+
+function InstallBanner({ installs, onSettings }: { installs: MapInstalls | undefined; onSettings: () => void }) {
+  if (!installs) return null;
+  const action = (
+    <MessageBarActions>
+      <Button size="small" onClick={onSettings}>
+        Map settings
+      </Button>
+    </MessageBarActions>
+  );
+  const current = installs.current;
+  if (!current) {
+    return (
+      <MessageBar intent="info">
+        <MessageBarBody>
+          <MessageBarTitle>No Diablo IV install found</MessageBarTitle>
+          Tiles and markers still show. Minimap backdrops, static scenery and the 3D view need a Diablo IV install (live or
+          PTR) that matches this build; it is only read, never changed.
+        </MessageBarBody>
+        {action}
+      </MessageBar>
+    );
+  }
+  if (current.install.error) {
+    return (
+      <MessageBar intent="warning">
+        <MessageBarBody>
+          <MessageBarTitle>The install can't be read</MessageBarTitle>
+          {current.install.path}: {current.install.error}
+        </MessageBarBody>
+        {action}
+      </MessageBar>
+    );
+  }
+  if (!current.versionMatch) {
+    return (
+      <MessageBar intent="warning">
+        <MessageBarBody>
+          <MessageBarTitle>Install version differs</MessageBarTitle>
+          The install is {current.install.version ?? 'an unknown version'};{' '}
+          {installs.buildVersion ? `this build is ${installs.buildVersion}` : 'this build’s version is unknown'}. Minimaps
+          and models are read anyway and may not match the data.
+        </MessageBarBody>
+        {action}
+      </MessageBar>
+    );
+  }
+  return null;
+}
+
+function Section({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
+  const styles = useStyles();
+  return (
+    <section className={styles.group}>
+      <div className={styles.groupHead}>
+        <Subtitle2 as="h2" className={styles.grow}>
+          {title}
+        </Subtitle2>
+        {actions}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Toggle({
+  label,
+  checked,
+  onChange,
+  colour,
+  count,
+  disabled,
+  title,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (on: boolean) => void;
+  colour?: string;
+  count?: number;
+  disabled?: boolean;
+  title?: string;
+}) {
+  const styles = useStyles();
+  return (
+    <div className={styles.toggle} title={title ?? label}>
+      {colour && <span className={styles.dot} style={{ backgroundColor: colour }} />}
+      <Checkbox
+        className={styles.toggleBox}
+        size="medium"
+        checked={checked}
+        disabled={disabled}
+        onChange={(_, d) => onChange(Boolean(d.checked))}
+        label={{ children: label, className: styles.toggleLabel }}
+      />
+      {count !== undefined && <Caption1 className={styles.count}>{count.toLocaleString()}</Caption1>}
+    </div>
+  );
+}
+
+// ---- the area side panel ---------------------------------------------------------------------------------
+
+interface Layers2D {
+  minimap: boolean;
+  outlines: boolean;
+  scenery: boolean;
+}
+
+function AreaPanel({
+  area,
+  view,
+  on,
+  setOn,
+  layers,
+  setLayers,
+  canTexture,
+  selected,
+  onOpen,
+}: {
+  area: Area;
+  view: MapView;
+  on: Record<string, boolean>;
+  setOn: (keys: string[], value: boolean) => void;
+  layers: Layers2D;
+  setLayers: (l: Layers2D) => void;
+  canTexture: boolean;
+  selected: number | null;
+  onOpen: (sno: number) => void;
+}) {
+  const styles = useStyles();
+  const [zoneFilter, setZoneFilter] = useState('');
+  // 2D draws markers, so only tags with markers matter there; 3D also draws the models.
+  const visible = area.tags.filter((t) => (view === '2d' ? t.labels > 0 : true));
+  const layerTags = visible.filter((t) => t.key.startsWith('layer:'));
+  const zf = zoneFilter.trim().toLowerCase();
+  const zoneTags = visible.filter((t) => t.key.startsWith('zone:'));
+  const shownZones = zf ? zoneTags.filter((t) => t.label.toLowerCase().includes(zf)) : zoneTags;
+  const count = (t: Tag) => (view === '2d' ? t.labels : t.instances);
+  const staticTag = area.tags.find((t) => t.key === 'static');
+  const problems = problemText(area.problems);
+  const allNone = (keys: string[]) => (
+    <>
+      <Button size="small" appearance="subtle" onClick={() => setOn(keys, true)}>
+        All
+      </Button>
+      <Button size="small" appearance="subtle" onClick={() => setOn(keys, false)}>
+        None
+      </Button>
+    </>
+  );
+  const label = selected !== null ? area.labels[selected] : null;
+  const source = label ? area.sources[label.source] : undefined;
+  const tagOf = source ? area.tags[source.tag] : undefined;
+
+  return (
+    <aside className={styles.panel} aria-label="Map layers">
+      {label && (
+        <section className={styles.identify} aria-label="Selected marker">
+          <Subtitle2 as="h2" className={styles.mono}>
+            {label.name}
+          </Subtitle2>
+          {tagOf && <Caption1>{tagOf.label}</Caption1>}
+          {source && area.chains[source.chain] && <Caption1 className={styles.mono}>{area.chains[source.chain]}</Caption1>}
+          <Caption1 className={styles.muted}>
+            x {label.p[0].toFixed(1)}, y {label.p[1].toFixed(1)}, z {label.p[2].toFixed(1)}
+          </Caption1>
+          <div className={styles.buttons}>
+            {source && source.actor !== 0 && (
+              <Button size="small" icon={<DocumentRegular />} onClick={() => onOpen(source.actor)}>
+                Open actor
+              </Button>
+            )}
+            {source && source.set !== 0 && (
+              <Button size="small" icon={<DocumentRegular />} onClick={() => onOpen(source.set)}>
+                Open marker set
+              </Button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {view === '2d' && (
+        <Section title="Show">
+          <Toggle
+            label="Minimap backdrop"
+            checked={layers.minimap && canTexture}
+            disabled={!canTexture}
+            title={canTexture ? undefined : 'Needs a Diablo IV install (Settings → Map)'}
+            onChange={(v) => setLayers({ ...layers, minimap: v })}
+          />
+          <Toggle label="Tile outlines" checked={layers.outlines} onChange={(v) => setLayers({ ...layers, outlines: v })} />
+          <Toggle
+            label="Static scenery"
+            checked={layers.scenery}
+            disabled={!staticTag}
+            count={staticTag?.instances}
+            title={staticTag ? 'Every merged scenery piece, as faint dots' : 'No scenery read (it needs the game install)'}
+            onChange={(v) => setLayers({ ...layers, scenery: v })}
+          />
+        </Section>
+      )}
+
+      {view === '3d' && (
+        <Section title="Show">
+          {area.tags
+            .filter((t) => t.key === 'terrain' || t.key === 'static')
+            .map((t) => (
+              <Toggle
+                key={t.key}
+                label={t.key === 'terrain' ? 'Ground and tile meshes' : t.label}
+                count={t.instances}
+                checked={Boolean(on[t.key])}
+                onChange={(v) => setOn([t.key], v)}
+              />
+            ))}
+        </Section>
+      )}
+
+      {layerTags.length > 0 && (
+        <Section title="Tile layers" actions={layerTags.length > 2 ? allNone(layerTags.map((t) => t.key)) : undefined}>
+          {layerTags.map((t) => (
+            <Toggle
+              key={t.key}
+              label={t.label.replace(/^Tile layer: /, '')}
+              colour={tagColour(t.key)}
+              count={count(t)}
+              checked={Boolean(on[t.key])}
+              onChange={(v) => setOn([t.key], v)}
+            />
+          ))}
+        </Section>
+      )}
+
+      {zoneTags.length > 0 && (
+        <Section title={`Zone sets (${zoneTags.length})`} actions={allNone(shownZones.map((t) => t.key))}>
+          {zoneTags.length > 10 && (
+            <Input
+              size="small"
+              aria-label="Filter zone sets"
+              placeholder="Filter"
+              value={zoneFilter}
+              onChange={(_, d) => setZoneFilter(d.value)}
+            />
+          )}
+          {shownZones.map((t) => (
+            <Toggle
+              key={t.key}
+              label={t.label.replace(/^Zone set: /, '')}
+              colour={tagColour(t.key)}
+              count={count(t)}
+              checked={Boolean(on[t.key])}
+              onChange={(v) => setOn([t.key], v)}
+            />
+          ))}
+        </Section>
+      )}
+
+      <Caption1 className={styles.muted}>
+        {area.instanceCount.toLocaleString()} placed instances · {area.labels.length.toLocaleString()} markers ·{' '}
+        {area.tiles.length} {area.tiles.length === 1 ? 'tile' : 'tiles'} · built in {(area.buildMs / 1000).toFixed(1)} s
+      </Caption1>
+      {problems && (
+        <Caption1 className={styles.muted} title={area.problems.examples.join('\n')}>
+          Not shown: {problems}
+        </Caption1>
+      )}
+    </aside>
+  );
+}
+
+// ---- the page --------------------------------------------------------------------------------------------
+
+export function MapPage() {
+  const styles = useStyles();
+  const navigate = useNavigate();
+  const search = useSearch({ strict: false }) as MapSearch;
+  const { selected: selectedBuild, builds } = useBuilds();
+  const buildId = search.build ?? selectedBuild?.id ?? null;
+  const [prefs, setPrefs] = useMapPrefs();
+  const view: MapView = search.view ?? startView(prefs);
+  const size = search.n ?? 3;
+  const spec = specOf(search);
+
+  // `build` stays in the address only when a link put it there (entry points open a given build); otherwise
+  // the map follows the build picked in the title bar.
+  const go = (change: Partial<MapSearch>, replace = false) =>
+    void navigate({ to: '/map', search: { ...search, ...change }, replace });
+  const followed = useRef(selectedBuild?.id);
+  useEffect(() => {
+    const id = selectedBuild?.id;
+    const before = followed.current;
+    if (id === before) return;
+    followed.current = id;
+    // Picking another build in the title bar drops a build pinned by a link (the build list arriving at
+    // start-up isn't a pick). SNOs of worlds and scenes are usually stable across builds, so the place is kept.
+    if (before !== undefined && search.build && search.build !== id) go({ build: undefined }, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedBuild?.id]);
+  const openEntity = (sno: number) =>
+    void navigate({ to: '/entity/$build/$sno', params: { build: buildId!, sno: String(sno) } });
+
+  const worldsQuery = useQuery({
+    queryKey: ['map-worlds', buildId],
+    queryFn: () => mapWorlds(buildId!),
+    enabled: Boolean(buildId),
+    staleTime: Infinity,
+  });
+  const worlds = useMemo(() => worldsQuery.data ?? [], [worldsQuery.data]);
+  const { data: installs } = useQuery({
+    queryKey: ['map-installs', buildId],
+    queryFn: () => mapInstalls(buildId!),
+    enabled: Boolean(buildId),
+  });
+  const canTexture = Boolean(installs?.current && !installs.current.install.error);
+
+  const worldMode = search.world !== undefined && spec === null;
+  const overviewQuery = useQuery({
+    queryKey: ['map-world', buildId, search.world],
+    queryFn: () => mapWorldOverview(buildId!, search.world!),
+    enabled: Boolean(buildId) && worldMode,
+    staleTime: Infinity,
+    retry: false,
+  });
+  const areaQuery = useQuery({
+    queryKey: ['map-area', buildId, spec],
+    queryFn: () => mapArea(buildId!, spec!),
+    enabled: Boolean(buildId) && spec !== null,
+    staleTime: Infinity,
+    retry: false,
+  });
+  const area = areaQuery.data;
+
+  const worldName = worlds.find((w) => w.sno === search.world)?.name;
+  useBusyTask(
+    overviewQuery.isFetching && !overviewQuery.data
+      ? { title: 'Reading the world', detail: worldName }
+      : areaQuery.isFetching && !area
+        ? {
+            title: 'Building the map area',
+            detail:
+              spec?.kind === 'world'
+                ? `${worldName ?? 'World'} · ${spec.nx} × ${spec.ny} tiles`
+                : 'One scene, with everything placed in it',
+          }
+        : null,
+  );
+
+  const installPath = installs?.current?.install.path ?? null;
+  const worldMinimaps = useMinimaps(canTexture ? buildId : null, 64, false, installPath);
+  const areaMinimaps = useMinimaps(canTexture ? buildId : null, 128, area?.interior ?? false, installPath);
+
+  // Toggles: what the user changed, on top of each view's defaults.
+  const [overrides, setOverrides] = useState<Record<string, boolean>>({});
+  const on = useMemo(() => {
+    const out: Record<string, boolean> = {};
+    for (const t of area?.tags ?? []) out[t.key] = overrides[t.key] ?? defaultOn(t, view);
+    return out;
+  }, [area, overrides, view]);
+  const setOn = (keys: string[], value: boolean) =>
+    setOverrides((old) => ({ ...old, ...Object.fromEntries(keys.map((k) => [k, value])) }));
+  const [layers, setLayers] = useState<Layers2D>({ minimap: true, outlines: true, scenery: false });
+  const [query, setQuery] = useState('');
+  const [selectedLabel, setSelectedLabel] = useState<{ key: string; index: number } | null>(null);
+  const areaKey = JSON.stringify(spec);
+  const selected = selectedLabel && selectedLabel.key === areaKey ? selectedLabel.index : null;
+
+  const sceneryQuery = useQuery({
+    queryKey: ['map-instances', buildId, spec],
+    queryFn: () => mapAreaInstances(buildId!, spec!),
+    enabled: Boolean(buildId) && spec !== null && Boolean(area) && view === '2d' && layers.scenery,
+    staleTime: Infinity,
+    gcTime: 30_000,
+    retry: false,
+  });
+  const staticXY = useMemo(() => {
+    const inst = sceneryQuery.data;
+    if (!inst || !area || !layers.scenery) return null;
+    const tag = area.tags.findIndex((t) => t.key === 'static');
+    const xy: number[] = [];
+    for (let i = 0; i < inst.count; i++) {
+      if (area.sources[inst.sources[i * 11 + 10]]?.tag === tag) xy.push(inst.floats[i * 11], inst.floats[i * 11 + 1]);
+    }
+    return new Float32Array(xy);
+  }, [sceneryQuery.data, area, layers.scenery]);
+
+  const q = query.trim().toLowerCase();
+  const searchText = useMemo(() => (area ? labelSearchText(area) : []), [area]);
+  const matches = useMemo(() => (q ? searchText.filter((t) => t.includes(q)).length : 0), [searchText, q]);
+
+  const setView = (v: MapView) => {
+    setPrefs({ lastView: v });
+    go({ view: v }, true);
+  };
+  const pickArea = (x0: number, y0: number, n: number) => go({ x0, y0, n, scene: undefined });
+  const changeSize = (n: number) => {
+    if (spec?.kind === 'world') {
+      const a = areaAround(spec.x0 + (spec.nx * TILE) / 2, spec.y0 + (spec.ny * TILE) / 2, n);
+      go({ x0: a.x0, y0: a.y0, n: a.n }, true);
+    } else go({ n }, true);
+  };
+
+  if (!buildId) {
+    return (
+      <>
+        <PageHeader title="Map" description="Every tile, marker and placement of a world, in 2D or 3D." />
+        <Body1>
+          {builds.length === 0 ? 'Index a build on the Home page first.' : 'No build is ready yet; wait for indexing to finish.'}
+        </Body1>
+      </>
+    );
+  }
+
+  const viewSwitch = (
+    <TabList size="small" selectedValue={view} onTabSelect={(_, d) => setView(d.value as MapView)} aria-label="View">
+      <Tab value="2d">2D</Tab>
+      <Tab value="3d">3D</Tab>
+    </TabList>
+  );
+  const sizePicker = (
+    <Select
+      aria-label="Area size"
+      value={String(size)}
+      onChange={(_, d) => changeSize(Number(d.value))}
+      style={{ width: '120px' }}
+    >
+      {SIZES.map((n) => (
+        <option key={n} value={n}>
+          {n} × {n} tiles
+        </option>
+      ))}
+    </Select>
+  );
+  const banner = <InstallBanner installs={installs} onSettings={() => void navigate({ to: '/settings' })} />;
+  // A link can open the map for another build than the one in the title bar; say which.
+  const pinned =
+    search.build && search.build !== selectedBuild?.id ? (builds.find((b) => b.id === search.build)?.label ?? search.build) : null;
+  const pinnedBadge = pinned && (
+    <Badge appearance="outline" title="Opened for this build; pick a build in the title bar to switch">
+      {pinned}
+    </Badge>
+  );
+
+  // ---- an area (world tiles or a scene) ----
+  if (spec) {
+    return (
+      <div className={styles.page}>
+        <div className={styles.toolbar}>
+          {spec.kind === 'world' ? (
+            <Button icon={<ArrowLeftRegular />} onClick={() => go({ x0: undefined, y0: undefined })}>
+              {worldName ?? 'World'}
+            </Button>
+          ) : (
+            <Button
+              icon={<ArrowLeftRegular />}
+              onClick={() => go({ scene: undefined, world: undefined, x0: undefined, y0: undefined })}
+            >
+              Worlds
+            </Button>
+          )}
+          <Body1 className={styles.title}>{area?.title ?? ''}</Body1>
+          {pinnedBadge}
+          <div className={styles.spacer} />
+          {view === '2d' && (
+            <Input
+              size="small"
+              contentBefore={<SearchRegular />}
+              aria-label="Highlight markers"
+              placeholder="Highlight markers"
+              value={query}
+              onChange={(_, d) => setQuery(d.value)}
+              contentAfter={q ? <Caption1 className={styles.muted}>{matches.toLocaleString()}</Caption1> : undefined}
+            />
+          )}
+          {spec.kind === 'world' && sizePicker}
+          {viewSwitch}
+        </div>
+        {banner}
+        {areaQuery.error && (
+          <MessageBar intent="error">
+            <MessageBarBody>
+              <MessageBarTitle>Couldn't build this area</MessageBarTitle>
+              {String(areaQuery.error)}
+            </MessageBarBody>
+          </MessageBar>
+        )}
+        {area && (
+          <div className={styles.body}>
+            {view === '2d' ? (
+              <AreaMap2D
+                area={area}
+                minimaps={areaMinimaps}
+                on={on}
+                showMinimap={layers.minimap && canTexture}
+                showOutlines={layers.outlines}
+                staticXY={staticXY}
+                query={q}
+                selected={selected}
+                onSelect={(i) => setSelectedLabel(i === null ? null : { key: areaKey, index: i })}
+                worldName={worldName}
+              />
+            ) : (
+              <div className={styles.placeholder}>
+                <Body1>The 3D view isn't available yet. Switch to 2D to see this area.</Body1>
+              </div>
+            )}
+            <AreaPanel
+              area={area}
+              view={view}
+              on={on}
+              setOn={setOn}
+              layers={layers}
+              setLayers={setLayers}
+              canTexture={canTexture}
+              selected={selected}
+              onOpen={openEntity}
+            />
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ---- a whole world ----
+  if (worldMode) {
+    const overview = overviewQuery.data;
+    return (
+      <div className={styles.page}>
+        <div className={styles.toolbar}>
+          <WorldPicker worlds={worlds} value={search.world} onPick={(world) => go({ world })} />
+          {worldName && (
+            <Button appearance="subtle" icon={<DocumentRegular />} onClick={() => openEntity(search.world!)}>
+              Open file
+            </Button>
+          )}
+          {pinnedBadge}
+          <div className={styles.spacer} />
+          {sizePicker}
+          {viewSwitch}
+        </div>
+        {banner}
+        {overviewQuery.error && (
+          <MessageBar intent="error">
+            <MessageBarBody>
+              <MessageBarTitle>Couldn't read this world</MessageBarTitle>
+              {String(overviewQuery.error)}
+            </MessageBarBody>
+          </MessageBar>
+        )}
+        {overview && (
+          <div className={styles.body}>
+            <WorldMap2D overview={overview} minimaps={worldMinimaps} areaSize={size} onPickArea={pickArea} />
+            <aside className={styles.panel} aria-label="World">
+              <Section title={overview.name}>
+                <Caption1 className={styles.muted}>
+                  {overview.tiles.length.toLocaleString()} tiles · {overview.markers.length.toLocaleString()} global markers
+                </Caption1>
+              </Section>
+              <Body1>
+                Click the map to open the {size} × {size} tiles around that point
+                {view === '3d' ? ' in 3D (one area at a time).' : '.'}
+              </Body1>
+              <Section title="Global markers">
+                {Object.entries(MARKER_COLOURS).map(([kind, colour]) => (
+                  <div key={kind} className={styles.legend}>
+                    <span className={styles.dot} style={{ backgroundColor: colour }} />
+                    <Caption1>
+                      {kind} · {overview.markers.filter((m) => m.data === kind).length.toLocaleString()}
+                    </Caption1>
+                  </div>
+                ))}
+              </Section>
+              {worldMinimaps.unavailable && (
+                <Caption1 className={styles.muted}>Minimaps not shown: {worldMinimaps.unavailable}</Caption1>
+              )}
+            </aside>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ---- nothing picked yet ----
+  const biggest = [...worlds].sort((a, b) => b.scenes - a.scenes).slice(0, 12);
+  return (
+    <div className={styles.page}>
+      <PageHeader
+        title="Map"
+        description="Every tile, marker and placement of a world, including places players can't reach. Pick a world to see it whole, then click to open an area in 2D or 3D."
+      />
+      <div className={styles.toolbar}>
+        <WorldPicker worlds={worlds} value={undefined} onPick={(world) => go({ world })} />
+        <div className={styles.spacer} />
+        {viewSwitch}
+      </div>
+      {banner}
+      {biggest.length > 0 && (
+        <section>
+          <Subtitle2 as="h2">Largest worlds</Subtitle2>
+          <div className={styles.picks}>
+            {biggest.map((w) => (
+              <Button key={w.sno} className={styles.pick} onClick={() => go({ world: w.sno })}>
+                <span>{w.name}</span>
+                <Caption1 className={styles.muted}>{w.scenes.toLocaleString()}</Caption1>
+              </Button>
+            ))}
+          </div>
+        </section>
+      )}
+      {worldsQuery.isSuccess && worlds.length === 0 && <Body1>This build has no worlds with tiles.</Body1>}
+      <section>
+        <Subtitle2 as="h2">Scenes</Subtitle2>
+        <Caption1 as="p" className={styles.muted}>
+          Dungeon rooms and arenas that aren't part of an open world open on their own.
+        </Caption1>
+        <SceneOpener buildId={buildId} onOpen={(scene) => go({ scene, world: undefined, x0: undefined, y0: undefined })} />
+      </section>
+    </div>
+  );
+}

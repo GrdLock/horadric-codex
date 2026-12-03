@@ -21,6 +21,8 @@ const SOURCE_COLOURS: Record<string, string> = {
   doc: '#8fd19e',
   graph: '#c5a3ff',
   places: '#e7a56b',
+  map: '#6fd3c4',
+  casc: '#e88fb4',
   app: '#9aa7b8',
 };
 

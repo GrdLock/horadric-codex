@@ -67,8 +67,7 @@ export const MAIN_NAV: NavEntry[] = [
     path: '/map',
     label: 'Map',
     icon: bundleIcon(MapFilled, MapRegular),
-    milestone: 'M6',
-    description: 'World coordinates from global markers and marker sets, with minimap backdrops.',
+    description: 'Every tile, marker and placement of a world in 2D or 3D, including places players can’t reach.',
   },
   {
     path: '/textures',
