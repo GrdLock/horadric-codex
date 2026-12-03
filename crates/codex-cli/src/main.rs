@@ -210,6 +210,50 @@ enum Command {
         #[command(subcommand)]
         command: CascCommand,
     },
+    /// Map data: models, textures and areas read from a build plus its game install. Prints only.
+    Map {
+        #[command(subcommand)]
+        command: MapCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum MapCommand {
+    /// Decode appearances: parts, vertices, triangles, textures and anything that couldn't be read.
+    /// Several keys print an array.
+    Model {
+        #[arg(required = true)]
+        keys: Vec<String>,
+        #[arg(long)]
+        build: Option<String>,
+        /// Install folder (default: the one set for the build, else one with the build's version).
+        #[arg(long)]
+        install: Option<PathBuf>,
+    },
+    /// Decode one texture and compare it with its stored average colour.
+    Texture {
+        key: String,
+        #[arg(long)]
+        build: Option<String>,
+        #[arg(long)]
+        install: Option<PathBuf>,
+        /// Largest side to decode.
+        #[arg(long, default_value_t = 512)]
+        max: u32,
+    },
+    /// Sample textures of every format and report how well each decodes (average-colour check).
+    Formats {
+        #[arg(long)]
+        build: Option<String>,
+        #[arg(long)]
+        install: Option<PathBuf>,
+        /// Samples per format.
+        #[arg(long, default_value_t = 20)]
+        per_format: usize,
+        /// Texture files to read while looking for samples.
+        #[arg(long, default_value_t = 6000)]
+        scan: usize,
+    },
 }
 
 #[derive(Subcommand)]
@@ -591,6 +635,7 @@ fn run(cli: Cli) -> Result<String> {
             }
         }
         Command::Casc { command } => run_casc(command)?,
+        Command::Map { command } => run_map(command)?,
         Command::Diff {
             key,
             build,
@@ -875,6 +920,208 @@ fn run_casc(command: CascCommand) -> Result<String> {
                 detail: read.err().map(|e| e.to_string()),
                 elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
             })?
+        }
+    })
+}
+
+/// The build's index, its JSON root and the install to read payloads from.
+fn open_map_build(
+    build: Option<&str>,
+    install_path: Option<PathBuf>,
+) -> Result<(
+    registry::BuildInfo,
+    codex_core::rusqlite::Connection,
+    Option<Casc>,
+)> {
+    let dir = builds_dir()?;
+    let b = pick_build(&dir, build)?;
+    let conn = schema::open_read(&registry::db_path(&dir, &b.id))?;
+    let path = match install_path {
+        Some(p) => Some(p),
+        None => install::install_for_build(
+            paths::app_data_dir().as_deref(),
+            &b.id,
+            b.version.as_deref(),
+        )
+        .filter(|i| i.install.usable())
+        .map(|i| {
+            if !i.version_match {
+                eprintln!(
+                    "hcodex: the install is version {} but the build is {}",
+                    i.install.version.as_deref().unwrap_or("?"),
+                    b.version.as_deref().unwrap_or("?")
+                );
+            }
+            PathBuf::from(i.install.path)
+        }),
+    };
+    let casc = match path {
+        Some(p) => Some(Casc::open(&p).with_context(|| format!("opening {}", p.display()))?),
+        None => None,
+    };
+    Ok((b, conn, casc))
+}
+
+fn resolve_sno(conn: &codex_core::rusqlite::Connection, key: &str) -> Result<i64> {
+    entity::resolve(conn, key)?.with_context(|| format!("nothing called {key:?} in this build"))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelSummary {
+    #[serde(flatten)]
+    loaded: codex_core::assets::LoadedModel,
+    lod0: LodSummary,
+    low: LodSummary,
+    textures: Vec<i64>,
+    elapsed_ms: f64,
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct LodSummary {
+    parts: usize,
+    vertices: u64,
+    triangles: u64,
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct FormatRow {
+    format: u32,
+    decoder: Option<String>,
+    sampled: usize,
+    decoded: usize,
+    problems: std::collections::BTreeMap<String, usize>,
+    median_error: Option<f32>,
+    worst_error: Option<f32>,
+    worst: Option<String>,
+    /// A few textures that couldn't be decoded, with the reason.
+    examples: Vec<String>,
+}
+
+fn run_map(command: MapCommand) -> Result<String> {
+    use codex_core::assets::{Assets, SharedPayloads};
+    Ok(match command {
+        MapCommand::Model {
+            keys,
+            build,
+            install,
+        } => {
+            let (b, conn, casc) = open_map_build(build.as_deref(), install)?;
+            let root = PathBuf::from(&b.root);
+            let shared = SharedPayloads::load(&root);
+            let mut assets = Assets::new(&conn, &root, casc.as_ref(), &shared);
+            let mut out = Vec::new();
+            for key in &keys {
+                let sno = resolve_sno(&conn, key)?;
+                let t0 = Instant::now();
+                let loaded = assets.model(sno)?;
+                let (mut lod0, mut low) = (LodSummary::default(), LodSummary::default());
+                let mut textures = Vec::new();
+                if let Some(m) = &loaded.model {
+                    for p in &m.parts {
+                        let s = if p.lod == 0 { &mut lod0 } else { &mut low };
+                        s.parts += 1;
+                        s.vertices += u64::from(p.vertices);
+                        s.triangles += u64::from(p.indices / 3);
+                        if let Some(t) = p.texture
+                            && !textures.contains(&t)
+                        {
+                            textures.push(t);
+                        }
+                    }
+                }
+                out.push(ModelSummary {
+                    loaded,
+                    lod0,
+                    low,
+                    textures,
+                    elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
+                });
+            }
+            if out.len() == 1 {
+                serde_json::to_string_pretty(&out[0])?
+            } else {
+                serde_json::to_string_pretty(&out)?
+            }
+        }
+        MapCommand::Texture {
+            key,
+            build,
+            install,
+            max,
+        } => {
+            let (b, conn, casc) = open_map_build(build.as_deref(), install)?;
+            let sno = resolve_sno(&conn, &key)?;
+            let root = PathBuf::from(&b.root);
+            let shared = SharedPayloads::load(&root);
+            let mut assets = Assets::new(&conn, &root, casc.as_ref(), &shared);
+            serde_json::to_string_pretty(&assets.texture(sno, max)?)?
+        }
+        MapCommand::Formats {
+            build,
+            install,
+            per_format,
+            scan,
+        } => {
+            let (b, conn, casc) = open_map_build(build.as_deref(), install)?;
+            let root = PathBuf::from(&b.root);
+            let shared = SharedPayloads::load(&root);
+            let mut assets = Assets::new(&conn, &root, casc.as_ref(), &shared);
+            let snos: Vec<i64> = conn
+                .prepare(
+                    "SELECT f.sno FROM file f JOIN grp g ON g.id = f.grp
+                     WHERE g.name = 'Texture' ORDER BY f.sno",
+                )?
+                .query_map([], |r| r.get(0))?
+                .collect::<codex_core::rusqlite::Result<_>>()?;
+            let step = (snos.len() / scan.max(1)).max(1);
+            let mut samples: std::collections::BTreeMap<u32, Vec<i64>> = Default::default();
+            for &sno in snos.iter().step_by(step) {
+                if let Some((_, doc)) = assets.json::<codex_core::tex::TextureDoc>(sno)? {
+                    let v = samples.entry(doc.format).or_default();
+                    if v.len() < per_format {
+                        v.push(sno);
+                    }
+                }
+            }
+            let mut rows = Vec::new();
+            for (format, list) in samples {
+                let mut row = FormatRow {
+                    format,
+                    decoder: codex_core::tex::Codec::of(format).map(|c| format!("{c:?}")),
+                    sampled: list.len(),
+                    ..FormatRow::default()
+                };
+                let mut errs = Vec::new();
+                for sno in list {
+                    let t = assets.texture(sno, 256)?;
+                    match (&t.problem, t.avg_error) {
+                        (Some(p), _) => {
+                            *row.problems.entry(p.kind.clone()).or_insert(0) += 1;
+                            if row.examples.len() < 3 && p.kind != "unsupported" {
+                                row.examples
+                                    .push(format!("{} ({}): {}", t.name, t.sno, p.detail));
+                            }
+                        }
+                        (None, e) => {
+                            row.decoded += 1;
+                            if let Some(e) = e {
+                                if row.worst_error.is_none_or(|w| e > w) {
+                                    row.worst_error = Some(e);
+                                    row.worst = Some(t.name.clone());
+                                }
+                                errs.push(e);
+                            }
+                        }
+                    }
+                }
+                errs.sort_by(f32::total_cmp);
+                row.median_error = errs.get(errs.len() / 2).copied();
+                rows.push(row);
+            }
+            serde_json::to_string_pretty(&rows)?
         }
     })
 }

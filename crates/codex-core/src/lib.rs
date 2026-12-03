@@ -1,5 +1,6 @@
 //! Horadric Codex core: indexing, queries, diffs and logic rendering shared by the app, CLI and MCP server.
 
+pub mod assets;
 pub mod casc;
 pub mod compare;
 pub mod doc;
@@ -13,11 +14,13 @@ pub mod index;
 pub mod install;
 pub mod layout;
 pub mod logic;
+pub mod mesh;
 pub mod paths;
 pub mod placement;
 pub mod registry;
 pub mod schema;
 pub mod search;
+pub mod tex;
 pub mod util;
 
 /// Re-exported so the app and CLI use the same SQLite bindings.
