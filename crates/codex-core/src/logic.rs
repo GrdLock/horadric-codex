@@ -367,6 +367,8 @@ pub struct MarkerPortal {
     pub pos: Option<Vec3>,
     /// True when a Subzone lists the set as authored in world coordinates.
     pub world_coords: bool,
+    /// The world those coordinates are in, when known.
+    pub world: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1543,6 +1545,11 @@ pub fn entrances(
     }
     for (set, relpath) in sets.into_iter().take(MAX_MARKER_SETS) {
         let world_coords = placement::is_world_set(ctx.conn, set.sno)?;
+        let set_world = if world_coords {
+            placement::world_of_set(ctx.conn, set.sno)?
+        } else {
+            None
+        };
         let read = root.read_string(&relpath).and_then(|t| parse_json(&t));
         match read {
             Err(e) => out.notes.push(format!("{}: {e:#}", set.name)),
@@ -1556,6 +1563,7 @@ pub fn entrances(
                         kind,
                         pos,
                         world_coords,
+                        world: set_world,
                     });
                 }
             }

@@ -1,7 +1,7 @@
 // Readable logic views with invented data (no game content): condition trees, quest flow, entrances and
 // conditions on placements.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { App } from '../App';
 import { createAppRouter } from '../router';
@@ -20,6 +20,11 @@ vi.mock('../api', async (importOriginal) => {
     conditionTrees: vi.fn(),
     entityPlacements: vi.fn(),
   };
+});
+
+vi.mock('../map/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../map/api')>();
+  return { ...actual, mapWorlds: vi.fn(async () => [{ sno: 2003, name: 'Test_World_Cave', scenes: 9 }]) };
 });
 
 useFakeLayout();
@@ -185,7 +190,7 @@ const WORLD: LogicView = {
       fromWorld: target(2006, 'World', 'Test_World_Outside'),
       levelArea: target(2007, 'LevelArea', 'Test_Area_Gate'),
       actor: target(2004, 'Actor', 'Test_Portal_Actor'),
-      markerSet: null,
+      markerSet: target(2009, 'MarkerSet', 'Test_Zone (Hidden)'),
       pos: { x: -10.5, y: 20, z: 1 },
       archetype: { ...link(2008, 'GameBalance', 'Test_Archetypes'), kind: 'gbid', name: 'TestDungeon', value: 77, gbType: 90 },
       destLevelArea: null,
@@ -326,6 +331,35 @@ describe('logic tab', () => {
     expect(screen.getByText(/at -10\.5, 20\.0, 1\.0/)).toBeInTheDocument();
     expect(screen.getByText("the world's default start")).toBeInTheDocument();
     expect(screen.getByText('Quests and conditions that name it')).toBeInTheDocument();
+  });
+
+  test('"How do I get in?" opens the world and shows where each portal stands', async () => {
+    const router = renderAt('/entity/test-build/2003?tab=logic');
+    const open = await screen.findByRole('button', { name: 'Open this world' });
+    await waitFor(() => expect(open).toBeEnabled());
+    fireEvent.click(open);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/map'));
+    expect(router.state.location.search).toMatchObject({ build: 'test-build', world: 2003 });
+
+    await router.navigate({ to: '/entity/$build/$sno', params: { build: 'test-build', sno: '2003' }, search: { tab: 'logic' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Show where the portal stands' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/map'));
+    // the portal's world, framed on it, its zone set on and the global marker selected
+    expect(router.state.location.search).toMatchObject({
+      world: 2006,
+      px: -10.5,
+      py: 20,
+      gm: 3,
+      on: 'zone:Test_Zone (Hidden)',
+    });
+  });
+
+  test('the World header map menu offers the world and its portals', async () => {
+    const router = renderAt('/entity/test-build/2003?tab=logic');
+    fireEvent.click(await screen.findByRole('button', { name: 'World map' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '#3 · Test_Portal_Actor in Test_World_Outside' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/map'));
+    expect(router.state.location.search).toMatchObject({ world: 2006, gm: 3 });
   });
 
   test('files without logic have no Logic tab', async () => {

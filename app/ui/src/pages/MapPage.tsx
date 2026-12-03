@@ -87,6 +87,8 @@ export interface MapSearch {
   on?: string;
   /** The generated world a scene was opened from (the toolbar goes back to it). */
   from?: number;
+  /** A global marker (its #N) to select, e.g. the portal a "Show where the portal stands" link came from. */
+  gm?: number;
 }
 
 const SIZES = [1, 3, 5, 7];
@@ -101,7 +103,7 @@ function int(v: unknown): number | undefined {
 export function validateMapSearch(search: Record<string, unknown>): MapSearch {
   const out: MapSearch = {};
   if (typeof search.build === 'string' && search.build) out.build = search.build;
-  for (const key of ['world', 'scene', 'x0', 'y0', 'place', 'from'] as const) {
+  for (const key of ['world', 'scene', 'x0', 'y0', 'place', 'from', 'gm'] as const) {
     const v = int(search[key]);
     if (v !== undefined) out[key] = v;
   }
@@ -915,8 +917,12 @@ export function MapPage() {
   // a global marker picked on a 2D map, for the side panel
   const [pickedGlobal, setPickedGlobal] = useState<{ key: string; m: OverviewMarker } | null>(null);
   const globalKey = spec ? areaKey : `world:${search.world}`;
-  const global = pickedGlobal && pickedGlobal.key === globalKey ? pickedGlobal.m : null;
-  const pickGlobal = (m: OverviewMarker | null) => setPickedGlobal(m ? { key: globalKey, m } : null);
+  const linked = search.gm !== undefined ? (overviewQuery.data?.markers.find((m) => m.index === search.gm) ?? null) : null;
+  const global = pickedGlobal && pickedGlobal.key === globalKey ? pickedGlobal.m : linked;
+  const pickGlobal = (m: OverviewMarker | null) => {
+    setPickedGlobal(m ? { key: globalKey, m } : null);
+    if (!m && search.gm !== undefined) go({ gm: undefined }, true);
+  };
   const areaGlobals = useMemo(() => {
     const overview = overviewQuery.data;
     if (spec?.kind !== 'world' || !overview || overview.world !== spec.world) return undefined;
@@ -953,7 +959,7 @@ export function MapPage() {
     [search.px, search.py, search.pz],
   );
   const pin2 = useMemo<[number, number] | null>(() => pin && [pin[0], pin[1]], [pin]);
-  const noPin = { px: undefined, py: undefined, pz: undefined };
+  const noPin = { px: undefined, py: undefined, pz: undefined, gm: undefined };
   const setView = (v: MapView) => {
     setPrefs({ lastView: v });
     go({ view: v }, true);
@@ -1213,8 +1219,9 @@ export function MapPage() {
       });
     const showEntrance = (e: Entrance) => {
       if (!e.fromWorld || !e.pos) return;
-      const at = placeOnMap(buildId, e.fromWorld.sno, { x: e.pos[0], y: e.pos[1], z: e.pos[2] });
-      void navigate({ to: '/map', search: { ...at, build: search.build, view: search.view } });
+      const at = placeOnMap(buildId, e.fromWorld.sno, { x: e.pos[0], y: e.pos[1], z: e.pos[2] }, zoneKeyOf(e.set?.name));
+      const gm = e.kind === 'globalMarker' && e.index != null ? e.index : undefined;
+      void navigate({ to: '/map', search: { ...at, gm, build: search.build, view: search.view } });
     };
     return (
       <div className={styles.page}>

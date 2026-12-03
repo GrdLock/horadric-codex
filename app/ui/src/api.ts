@@ -717,6 +717,8 @@ export interface MarkerPortal {
   kind: string | null;
   pos: Vec3 | null;
   worldCoords: boolean;
+  /** The world of those coordinates, when known. */
+  world?: number | null;
 }
 
 export interface Entrances {

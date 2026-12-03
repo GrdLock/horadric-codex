@@ -41,12 +41,13 @@ import { addRecent, togglePin, useIsPinned } from '../recent';
 import { EXPAND_ALL_MAX_BYTES, JsonTree, type JsonTreeHandle } from './entity/JsonTree';
 import { LOGIC_TAB_LABEL, LogicView } from './entity/LogicView';
 import { PlacementsView } from './entity/PlacementsView';
-import { placeLink, sceneOnMap, worldOnMap } from '../map/links';
+import { placeLink, sceneOnMap } from '../map/links';
 import { RawView } from './entity/RawView';
 import { RefChip } from './entity/RefChip';
 import { RefsIn } from './entity/RefsIn';
 import { RefsOut } from './entity/RefsOut';
 import { StringsView } from './entity/StringsView';
+import { WorldMapMenu } from './entity/WorldMapMenu';
 import { EntityIcon } from '../textures/EntityIcon';
 import { useBuildLabel } from '../builds';
 import { AddToNotebook } from '../notebooks/AddToNotebook';
@@ -366,17 +367,13 @@ export function EntityPage() {
                 />
               </Tooltip>
             )}
-            {(group === 'World' || group === 'Scene') && (
-              <Tooltip content={group === 'World' ? 'Open map' : 'Open in map'} relationship="label">
+            {group === 'World' && <WorldMapMenu buildId={buildId} world={sno} />}
+            {group === 'Scene' && (
+              <Tooltip content="Open in map" relationship="label">
                 <Button
                   appearance="subtle"
                   icon={<MapRegular />}
-                  onClick={() =>
-                    void navigate({
-                      to: '/map',
-                      search: group === 'World' ? worldOnMap(buildId, sno) : sceneOnMap(buildId, sno),
-                    })
-                  }
+                  onClick={() => void navigate({ to: '/map', search: sceneOnMap(buildId, sno) })}
                 />
               </Tooltip>
             )}

@@ -2,9 +2,15 @@
 // them), arrival points inside it, markers in MarkerSets that name it, and quests and conditions that
 // mention it. Shown as evidence with its source, since no single file lists a world's entrances.
 import { Fragment } from 'react';
-import { Badge, Body1, Caption1, makeStyles, Subtitle2, tokens } from '@fluentui/react-components';
+import { Badge, Body1, Button, Caption1, makeStyles, Subtitle2, tokens, Tooltip } from '@fluentui/react-components';
+import { MapRegular } from '@fluentui/react-icons';
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import type { Entrances, RefTarget, Vec3 } from '../../../api';
 import { formatCount } from '../../../format';
+import { mapWorlds } from '../../../map/api';
+import { markerPortalOnMap, portalOnMap, worldOnMap } from '../../../map/links';
+import type { MapSearch } from '../../MapPage';
 import { ConditionChip } from './ConditionTree';
 import { RefChip } from '../RefChip';
 import { LinkChip, TargetChip, useLogic } from './Sentence';
@@ -37,7 +43,43 @@ const useStyles = makeStyles({
   list: { display: 'flex', flexDirection: 'column', gap: '4px' },
   ref: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' },
   path: { fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3 },
+  top: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px' },
+  portalHead: { gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' },
 });
+
+/** "Open this world": its own map when it has baked tiles, its Dungeon view when the server builds it. */
+export function OpenWorldButton({ buildId, world }: { buildId: string; world: number }) {
+  const navigate = useNavigate();
+  const { data: worlds, isLoading, error } = useQuery({
+    queryKey: ['map-worlds', buildId],
+    queryFn: () => mapWorlds(buildId),
+    staleTime: Infinity,
+  });
+  const info = worlds?.find((w) => w.sno === world);
+  const what = !info ? null : info.scenes > 0 ? `its map (${formatCount(info.scenes)} scenes)` : 'its Dungeon view (generated)';
+  const reason = isLoading ? 'Reading the worlds…' : error ? String(error) : !info ? 'The map has no World file with this SNO.' : null;
+  return (
+    <Tooltip content={reason ?? `Opens ${what}`} relationship="description">
+      <Button
+        icon={<MapRegular />}
+        disabled={reason !== null}
+        onClick={() => void navigate({ to: '/map', search: worldOnMap(buildId, world) })}
+      >
+        Open this world
+      </Button>
+    </Tooltip>
+  );
+}
+
+function ShowPortal({ search }: { search: MapSearch | null }) {
+  const navigate = useNavigate();
+  if (!search) return null;
+  return (
+    <Button size="small" icon={<MapRegular />} onClick={() => void navigate({ to: '/map', search })}>
+      Show where the portal stands
+    </Button>
+  );
+}
 
 function pos(p: Vec3 | null): string {
   if (!p) return '—';
@@ -55,13 +97,19 @@ const ROLE_TEXT: Record<string, string> = {
   gizmo: 'usable when',
 };
 
-export function EntrancesView({ data }: { data: Entrances }) {
+export function EntrancesView({ data, world }: { data: Entrances; world?: number }) {
   const styles = useStyles();
-  const { onOpen } = useLogic();
+  const { onOpen, buildId } = useLogic();
+  const navigate = useNavigate();
   const nothing =
     data.portals.length === 0 && data.arrivals.length === 0 && data.markerPortals.length === 0 && data.referencedBy.length === 0;
   return (
     <div className={styles.wrap}>
+      {world !== undefined && (
+        <div className={styles.top}>
+          <OpenWorldButton buildId={buildId} world={world} />
+        </div>
+      )}
       {nothing && (
         <Body1 className={styles.muted}>
           No portal, arrival point or marker names this world, and no quest or condition mentions it. It may be reached
@@ -76,6 +124,9 @@ export function EntrancesView({ data }: { data: Entrances }) {
           </div>
           {data.portals.map((p) => (
             <div key={p.index} className={styles.portal}>
+              <span className={styles.portalHead}>
+                <ShowPortal search={portalOnMap(buildId, p)} />
+              </span>
               <span className={styles.label}>Portal</span>
               <span className={styles.cell}>
                 <Opt target={p.actor} />
@@ -199,6 +250,16 @@ export function EntrancesView({ data }: { data: Entrances }) {
                 <Caption1>{m.kind ?? '—'}</Caption1>
                 <span className={styles.pos}>
                   {pos(m.pos)} <Badge size="small" appearance="outline">{m.worldCoords ? 'world' : 'local'}</Badge>
+                  {markerPortalOnMap(buildId, m) && (
+                    <Tooltip content="Show where the portal stands" relationship="label">
+                      <Button
+                        size="small"
+                        appearance="transparent"
+                        icon={<MapRegular />}
+                        onClick={() => void navigate({ to: '/map', search: markerPortalOnMap(buildId, m)! })}
+                      />
+                    </Tooltip>
+                  )}
                 </span>
               </Fragment>
             ))}

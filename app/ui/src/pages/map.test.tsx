@@ -363,6 +363,13 @@ describe('map page', () => {
     expect(screen.getByTestId('shown')).not.toHaveTextContent('zone:Test_Zone (Hidden)');
   });
 
+  test('a link can select a global marker in the area', async () => {
+    renderAt('/map?world=9001&x0=-288&y0=-96&n=3&gm=7&on=zone:Test_Zone%20(Hidden)');
+    const card = await screen.findByRole('region', { name: 'Selected global marker' });
+    expect(within(card).getByText('Global marker #7')).toBeInTheDocument();
+    expect(within(card).getByRole('switch', { name: 'Its zone set is shown' })).toBeChecked();
+  });
+
   test('the 2D/3D switch keeps the area and is remembered', async () => {
     const router = renderAt('/map?world=9001&x0=-288&y0=-96&n=3');
     await screen.findByTestId('area-map');

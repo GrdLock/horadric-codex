@@ -75,7 +75,7 @@ export function LogicView({
       body = <QuestFlowView flow={data} />;
       break;
     case 'world':
-      body = <EntrancesView data={data} />;
+      body = <EntrancesView data={data} world={sno} />;
       break;
     case 'inline':
       body = (
