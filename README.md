@@ -34,7 +34,8 @@ the [Getting started](#getting-started) section walks you through it. If you hav
   return, grouped by type and by the field that holds the reference.
 - **Explore a reference graph** that grows outward from a file, filtered by depth, direction and group, and find
   the shortest chain of references between any two files.
-- **Ask Claude**: `hcodex mcp` lets Claude Code and other MCP clients query your indexes with the same tools.
+- **Ask your AI assistant**: `hcodex mcp` lets Claude, ChatGPT, Gemini, Grok, Copilot and other assistants that
+  support MCP query your indexes with the same tools.
 - **Read logic in plain English**:
   - conditions as a tree of tests ("Player's world tier ≥ Torment X");
   - quests as a flow chart of phases with what each one waits for;
@@ -286,11 +287,14 @@ another one.
 
 ### 10. Look at the map
 
-**Map** starts with a list of worlds. Pick one to see all of it in 2D: every tile, with its minimap, and every
-global marker. Click a spot to open the tiles around it (1 × 1 up to 7 × 7). Dungeon rooms and arenas that aren't
-part of an open world open on their own under **Scenes**. You can also get here from a file: World and Scene files
-have an **Open map** button in their header, and placements and global markers have a **Show on map** button that
-opens the area around them with a pin.
+**Map** starts with **Find a place**: type the name of a town, zone, dungeon or area as the game shows it (or part of
+its internal name, or an SNO id) and pick it from the list. The map opens around it with the place outlined in gold;
+a place that spans several worlds lists the others under **Also in**. Below that is the list of worlds. Pick one to
+see all of it in 2D: every tile, with its minimap, and every global marker. Click a spot to open the tiles around it
+(1 × 1 up to 7 × 7). Dungeon rooms and arenas that aren't part of an open world open on their own under **Scenes**.
+You can also get here from a file: World and Scene files have an **Open map** button in their header, zones and
+level areas a **Show on map** button, and placements and global markers a **Show on map** button that opens the area
+around them with a pin.
 
 An area shows everything placed in it, in two views. Switch between them at the top right; Settings → Map chooses
 which one opens first.
@@ -465,6 +469,8 @@ hcodex validate --build "3.3.0 live"                      # check references aga
 hcodex casc installs                                      # Diablo IV installs found on this PC
 hcodex extract --defs D:\d4data --out E:\d4-export # build JSON from your install (disclaimer first)
 hcodex map worlds --build "3.3.0 live"                    # worlds made of tiles, largest first
+hcodex map find "some town" --build "3.3.0 live"          # worlds, zones, areas and scenes by name
+hcodex map place LevelArea/Example --build "3.3.0 live"   # the tiles and markers where a place is
 hcodex map area --world Some_World --center -400,-240 --tiles 3 --build "3.3.0 live"
 hcodex map texture Texture/Example --info --build "3.3.0 live"     # mips, atlas frames, decode check
 hcodex map formats --candidates --build "3.3.0 live"               # how well each texture format decodes
@@ -473,18 +479,115 @@ hcodex map formats --candidates --build "3.3.0 live"               # how well ea
 `hcodex --help` and `hcodex <command> --help` describe every option. Set `HORADRIC_CODEX_HOME` to use a different
 data folder, for example to keep test indexes apart from your real ones.
 
-### Use it from Claude (MCP)
+### Use it from an AI assistant (MCP)
 
-`hcodex mcp` serves the read-only commands (builds, search, get, refs, graph, path, placements, logic, compare, diff,
-near, values, dangling, orphans, hash, enums) to Claude Code or any other MCP client over stdio. Each tool runs the
-command of the same name, so the answers match the CLI. Nothing is indexed, written or sent anywhere.
+`hcodex mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server. It serves the read-only commands
+(builds, search, get, refs, graph, path, placements, logic, compare, diff, near, values, dangling, orphans, hash,
+enums) as tools to any assistant that can start a local MCP server (the "stdio" kind). Each tool runs the command of
+the same name, so the answers match the CLI. `hcodex` itself indexes, writes and sends nothing; the answers it gives
+go to your assistant's service like anything else you share with it.
+
+Every setup below runs the same thing: `hcodex.exe` with the arguments `mcp --build "3.3.0 live"`. `--build` picks
+the build a question uses when it doesn't name one; use the name you gave yours. `hcodex.exe` is in
+`%LOCALAPPDATA%\Horadric Codex` when you used the installer, in the folder you unzipped for the portable app, or in
+`target\release` when you built it yourself. The commands below expect its path in `$hc`:
 
 ```powershell
-claude mcp add horadric-codex -- "$PWD\target\release\hcodex.exe" mcp --build "3.3.0 live"
+$hc = "$env:LOCALAPPDATA\Horadric Codex\hcodex.exe"
 ```
 
-`--build` picks the build a question uses when it doesn't name one. Then ask things like "what references
-Actor/Example, and under which conditions is it placed in the world?"
+Most apps that are set up with a file use this JSON. If the file already has an `mcpServers` section, add the
+`horadric-codex` entry to it. JSON needs every backslash doubled, and `<you>` is your Windows user name:
+
+```json
+{
+  "mcpServers": {
+    "horadric-codex": {
+      "command": "C:\\Users\\<you>\\AppData\\Local\\Horadric Codex\\hcodex.exe",
+      "args": ["mcp", "--build", "3.3.0 live"]
+    }
+  }
+}
+```
+
+Restart the app after editing its file. Then ask things like "what references Actor/Example, and under which
+conditions is it placed in the world?"
+
+**Claude Code**
+
+```powershell
+claude mcp add --transport stdio --scope user horadric-codex -- "$hc" mcp --build "3.3.0 live"
+```
+
+`--scope user` makes it available in every folder; leave it out to add it to the current project only. `claude mcp
+list` checks it.
+
+**Claude Desktop**: Settings → Developer → **Edit Config** opens `%APPDATA%\Claude\claude_desktop_config.json`. Add
+the JSON above, then quit Claude completely (from the tray icon too) and start it again.
+
+**ChatGPT desktop app and OpenAI Codex CLI**
+
+```powershell
+codex mcp add horadric-codex -- "$hc" mcp --build "3.3.0 live"
+```
+
+This writes to `%USERPROFILE%\.codex\config.toml`, which the ChatGPT desktop app reads too. In the app you can also
+use Settings → MCP servers → **Add server** → STDIO. To edit the file by hand:
+
+```toml
+[mcp_servers.horadric-codex]
+command = 'C:\Users\<you>\AppData\Local\Horadric Codex\hcodex.exe'
+args = ["mcp", "--build", "3.3.0 live"]
+```
+
+ChatGPT in a browser connects only to servers on the internet, so it can't start `hcodex` on your PC.
+
+**Gemini CLI**
+
+```powershell
+gemini mcp add -s user horadric-codex "$hc" mcp -- --build "3.3.0 live"
+```
+
+The `--` keeps Gemini from reading `--build` as its own option, and `-s user` makes it available in every folder.
+**Antigravity CLI** (`agy`), which replaced Gemini CLI for most accounts, has no add command: put the JSON above in
+`~/.gemini/config/mcp_config.json` and type `/mcp` to reload.
+
+**Grok Build** (xAI's command-line assistant)
+
+```powershell
+grok mcp add horadric-codex -- "$hc" mcp --build "3.3.0 live"
+```
+
+`grok mcp list` checks it. Grok Build also picks up servers you added to Claude Code or Cursor. Grok on the web and
+the xAI API connect only to servers on the internet.
+
+**GitHub Copilot** (VS Code and Copilot CLI): add the entry to `%USERPROFILE%\.copilot\mcp-config.json`, with two
+more fields Copilot expects:
+
+```json
+{
+  "mcpServers": {
+    "horadric-codex": {
+      "type": "stdio",
+      "command": "C:\\Users\\<you>\\AppData\\Local\\Horadric Codex\\hcodex.exe",
+      "args": ["mcp", "--build", "3.3.0 live"],
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+**Cursor**: put the JSON above in `%USERPROFILE%\.cursor\mcp.json` (every project) or `.cursor\mcp.json` in a project.
+
+**Devin Desktop (formerly Windsurf) and Devin CLI**
+
+```powershell
+devin mcp add -s user horadric-codex -- "$hc" mcp --build "3.3.0 live"
+```
+
+**Other apps**: anything that can start a local MCP server works with the same command and arguments. In Zed it's
+Settings → AI → MCP Servers → **Add Local Server**; in LM Studio, the Program tab → Install → **Edit mcp.json**, which
+takes the JSON above.
 
 ### Project layout
 
