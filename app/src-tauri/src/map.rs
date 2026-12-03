@@ -12,7 +12,9 @@ use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
+use codex_core::areacache::{self, AreaCache};
 use codex_core::assets::{Assets, LoadedModel, LoadedTexture, Problem, SharedPayloads};
 use codex_core::casc::Casc;
 use codex_core::dungeon::{self, Coverage, DungeonView, LinkIndex, LinkRules};
@@ -25,8 +27,8 @@ use codex_core::source::Source;
 use codex_core::texview::{self, TextureInfo, TextureList};
 use codex_core::{paths, registry};
 use serde::Serialize;
-use tauri::State;
 use tauri::ipc::Response;
+use tauri::{AppHandle, Emitter, State};
 
 use super::{CmdResult, anyhow_err, blocking, builds_dir, checked_id, err, open_build};
 
@@ -468,16 +470,86 @@ pub async fn map_coverage(
     .await
 }
 
-fn area_for(state: &MapState, build_id: &str, spec: &AreaSpec) -> CmdResult<Arc<Area>> {
+pub const AREA_EVENT: &str = "map-area";
+
+/// Progress of an area being built (or read from the disk cache).
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AreaEvent {
+    pub build_id: String,
+    pub spec: AreaSpec,
+    /// tiles, zone sets, scenery chunks, ground colours, or cached.
+    pub stage: String,
+    pub done: usize,
+    pub total: usize,
+}
+
+/// What an area was built from: the index, the install (or none) and the payloads it could open.
+fn area_stamp(build_id: &str, c: &Ctx) -> CmdResult<String> {
+    let info = registry::info(&builds_dir()?, checked_id(build_id)?).map_err(anyhow_err)?;
+    let install = c
+        .casc
+        .as_ref()
+        .map(|k| {
+            format!(
+                "{}|{}|{}",
+                k.install.display(),
+                k.info.version,
+                k.info.build_key
+            )
+        })
+        .unwrap_or_else(|| "no install".into());
+    Ok(format!("{}|{install}", info.indexed_at.unwrap_or(0)))
+}
+
+fn area_for(
+    state: &MapState,
+    build_id: &str,
+    spec: &AreaSpec,
+    report: &dyn Fn(AreaEvent),
+) -> CmdResult<Arc<Area>> {
     if let Some(a) = state.cached_area(build_id, spec) {
         return Ok(a);
     }
     let c = ctx(state, build_id, true)?;
+    let event = |stage: &str, done: usize, total: usize| AreaEvent {
+        build_id: build_id.to_string(),
+        spec: spec.clone(),
+        stage: stage.to_string(),
+        done,
+        total,
+    };
+    // built before for the same index and install: read it back
+    let disk = paths::app_data_dir()
+        .map(|home| AreaCache::for_build(&home, build_id, areacache::DEFAULT_CAP));
+    let key = AreaCache::key(spec, &area_stamp(build_id, &c)?);
+    if let Some(area) = disk.as_ref().and_then(|d| d.load(&key)) {
+        log::info!(target: "map", "area read from the cache: {}", describe(spec));
+        report(event("cached", 1, 1));
+        let area = Arc::new(area);
+        state.keep_area(build_id, area.clone());
+        return Ok(area);
+    }
     log::info!(target: "map", "building the area: {}", describe(spec));
     let mut assets = Assets::new(&c.conn, &c.root, c.casc.as_deref(), &c.shared);
-    let area = Arc::new(map::build_area(&mut assets, &c.conn, spec).map_err(anyhow_err)?);
+    let mut last = Instant::now() - Duration::from_secs(1);
+    let mut progress = |stage: &str, done: usize, total: usize| {
+        if last.elapsed() >= Duration::from_millis(150) {
+            last = Instant::now();
+            report(event(stage, done, total));
+        }
+    };
+    let area = Arc::new(
+        map::build_area_with(&mut assets, &c.conn, spec, &mut progress).map_err(anyhow_err)?,
+    );
     for line in area.problems.summary() {
         log::warn!(target: "map", "area: {line}");
+    }
+    log::info!(target: "map", "area built in {:.1} s", area.build_ms as f64 / 1000.0);
+    if let Some(d) = &disk
+        && let Err(e) = d.store(&key, &area)
+    {
+        log::warn!(target: "map", "couldn't cache the area: {e:#}");
     }
     state.keep_area(build_id, area.clone());
     Ok(area)
@@ -493,12 +565,19 @@ fn describe(spec: &AreaSpec) -> String {
 /// Builds an area (or takes it from the cache) and returns everything but its instance buffer.
 #[tauri::command]
 pub async fn map_area(
+    app: AppHandle,
     state: State<'_, Arc<MapState>>,
     build_id: String,
     spec: AreaSpec,
 ) -> CmdResult<AreaJson> {
     let state = state.inner().clone();
-    blocking(move || area_for(&state, &build_id, &spec).map(AreaJson)).await
+    blocking(move || {
+        let report = |e: AreaEvent| {
+            let _ = app.emit(AREA_EVENT, e);
+        };
+        area_for(&state, &build_id, &spec, &report).map(AreaJson)
+    })
+    .await
 }
 
 /// An area's instance buffer (44 bytes per instance; see `codex_core::map`).
@@ -510,7 +589,7 @@ pub async fn map_area_instances(
 ) -> CmdResult<Response> {
     let state = state.inner().clone();
     blocking(move || {
-        let area = area_for(&state, &build_id, &spec)?;
+        let area = area_for(&state, &build_id, &spec, &|_| {})?;
         Ok(Response::new(area.instances.clone()))
     })
     .await

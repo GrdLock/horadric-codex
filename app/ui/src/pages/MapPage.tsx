@@ -40,7 +40,10 @@ import {
   mapLocatePlace,
   mapWorldOverview,
   mapWorlds,
+  areaStep,
+  onMapAreaEvent,
   type Area,
+  type AreaEvent,
   type AreaSpec,
   type Entrance,
   type InteriorTile,
@@ -830,6 +833,24 @@ export function MapPage() {
     retry: false,
   });
   const area = areaQuery.data;
+  // build progress from the backend while the area is being built
+  const [areaEvent, setAreaEvent] = useState<AreaEvent | null>(null);
+  const building = areaQuery.isFetching && !area;
+  useEffect(() => {
+    if (!building) return;
+    setAreaEvent(null);
+    const want = JSON.stringify(spec);
+    let off: (() => void) | undefined;
+    let alive = true;
+    void onMapAreaEvent((e) => {
+      if (e.buildId === buildId && JSON.stringify(e.spec) === want) setAreaEvent(e);
+    }).then((u) => (alive ? (off = u) : u()));
+    return () => {
+      alive = false;
+      off?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [building, buildId, JSON.stringify(spec)]);
   const dungeonQuery = useQuery({
     queryKey: ['map-dungeon', buildId, search.world],
     queryFn: () => mapDungeon(buildId!, search.world!),
@@ -874,13 +895,18 @@ export function MapPage() {
       ? { title: 'Reading the world', detail: worldName }
       : dungeonQuery.isFetching && !dungeonQuery.data
       ? { title: 'Finding the dungeon’s tiles', detail: worldName }
-      : areaQuery.isFetching && !area
+      : building
         ? {
-            title: 'Building the map area',
-            detail:
+            title: areaEvent?.stage === 'cached' ? 'Reading the saved map area' : 'Building the map area',
+            detail: [
               spec?.kind === 'world'
                 ? `${worldName ?? 'World'} · ${spec.nx} × ${spec.ny} tiles`
                 : 'One scene, with everything placed in it',
+              areaEvent ? areaStep(areaEvent).detail : null,
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            progress: areaEvent ? areaStep(areaEvent).progress : null,
           }
         : null,
   );

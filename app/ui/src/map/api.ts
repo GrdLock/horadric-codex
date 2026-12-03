@@ -344,6 +344,34 @@ export async function mapArea(buildId: string, spec: AreaSpec): Promise<Area> {
   return invoke<Area>('map_area', { buildId, spec });
 }
 
+/** Progress of an area being built: tiles, zone sets, scenery chunks, ground colours, or cached (read back). */
+export interface AreaEvent {
+  buildId: string;
+  spec: AreaSpec;
+  stage: string;
+  done: number;
+  total: number;
+}
+
+/** Subscribes to area build progress. Returns an unsubscribe function. */
+export async function onMapAreaEvent(handler: (event: AreaEvent) => void): Promise<() => void> {
+  if (!inTauri()) return () => undefined;
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<AreaEvent>('map-area', (e) => handler(e.payload));
+}
+
+/** The busy overlay's text for an area event: "Zone sets 4 of 12", and the share done across the steps. */
+export function areaStep(e: AreaEvent): { detail: string; progress: number } {
+  const steps = ['tiles', 'zone sets', 'scenery chunks', 'ground colours'];
+  const i = Math.max(steps.indexOf(e.stage), 0);
+  const within = e.total > 0 ? Math.min(e.done / e.total, 1) : 0;
+  const label = e.stage.charAt(0).toUpperCase() + e.stage.slice(1);
+  return {
+    detail: e.total > 1 ? `${label} ${e.done + 1} of ${e.total}` : label,
+    progress: e.stage === 'cached' ? 1 : (i + within) / steps.length,
+  };
+}
+
 /** Bytes per instance: position (3 f32), rotation x y z w (4 f32), scale (3 f32), source index (u32). */
 export const INSTANCE_BYTES = 44;
 

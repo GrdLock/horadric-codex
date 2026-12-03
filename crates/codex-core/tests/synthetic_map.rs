@@ -433,6 +433,52 @@ fn builds_scenes() {
 }
 
 #[test]
+fn caches_built_areas_on_disk() {
+    use codex_core::areacache::AreaCache;
+    let (tmp, root, conn) = export();
+    let src = Source::folder(&root);
+    let shared = SharedPayloads::load(&src);
+    let mut assets = Assets::new(&conn, &src, None, &shared);
+    let spec = AreaSpec::World {
+        world: 9001,
+        x0: 0.0,
+        y0: 0.0,
+        nx: 2,
+        ny: 1,
+    };
+    let mut steps = Vec::new();
+    let area = map::build_area_with(&mut assets, &conn, &spec, &mut |what, done, total| {
+        steps.push((what.to_owned(), done, total))
+    })
+    .unwrap();
+    // progress: each tile, then the ground colours
+    assert_eq!(steps[0], ("tiles".to_owned(), 0, 2));
+    assert!(steps.iter().any(|s| s.0 == "ground colours"));
+
+    let cache = AreaCache::new(tmp.path().join("areas"), 1 << 20);
+    let key = AreaCache::key(&spec, "stamp-1");
+    assert!(cache.load(&key).is_none());
+    cache.store(&key, &area).unwrap();
+    let back = cache.load(&key).unwrap();
+    assert_eq!(
+        serde_json::to_value(&back).unwrap(),
+        serde_json::to_value(&area).unwrap()
+    );
+    assert_eq!(back.instances, area.instances);
+    // another stamp (a re-index, another install) misses
+    assert_ne!(AreaCache::key(&spec, "stamp-2"), key);
+    // a damaged file is dropped, not trusted
+    let path = tmp.path().join("areas").join(format!("{key}.area"));
+    std::fs::write(&path, b"HCAREA01 not zstd").unwrap();
+    assert!(cache.load(&key).is_none());
+    assert!(!path.exists());
+    // the cap trims the oldest entries
+    let tiny = AreaCache::new(tmp.path().join("tiny"), 1);
+    tiny.store("a", &area).unwrap();
+    assert_eq!(tiny.usage().1, 0);
+}
+
+#[test]
 fn finds_and_locates_places() {
     use codex_core::mapfind::{find_places, locate_place};
     use codex_core::placement::{GlobalMarker, Vec3};

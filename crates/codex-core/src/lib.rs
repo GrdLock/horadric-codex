@@ -1,5 +1,6 @@
 //! Horadric Codex core: indexing, queries, diffs and logic rendering shared by the app, CLI and MCP server.
 
+pub mod areacache;
 pub mod assets;
 pub mod casc;
 pub mod compare;

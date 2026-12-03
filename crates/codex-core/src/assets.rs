@@ -41,7 +41,7 @@ impl Problem {
 }
 
 /// A material's base colour map, for surfaces drawn from a material alone (terrain layers).
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MaterialColor {
     pub name: String,

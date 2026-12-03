@@ -256,7 +256,7 @@ pub struct WorldInfo {
 }
 
 /// One 16 m section of a tile's ground and its first baked terrain layer.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Section {
     pub line: u32,
@@ -264,7 +264,7 @@ pub struct Section {
     pub material: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Tile {
     /// The scene's name.
@@ -283,7 +283,7 @@ pub struct Tile {
 }
 
 /// A toggle: a group of instances and labels.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Tag {
     pub key: String,
@@ -295,7 +295,7 @@ pub struct Tag {
 }
 
 /// Where an instance or label came from (click to identify).
-#[derive(Debug, Clone, Serialize, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "camelCase")]
 pub struct Source {
     /// Index into [`Area::tags`].
@@ -309,7 +309,7 @@ pub struct Source {
 }
 
 /// `count` instances of one model under one tag, from `offset` in the instance buffer.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Batch {
     pub model: i64,
@@ -318,7 +318,7 @@ pub struct Batch {
     pub count: u32,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelRef {
     pub sno: i64,
@@ -326,7 +326,7 @@ pub struct ModelRef {
 }
 
 /// A placed actor, drawn as a label or pin.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Label {
     pub p: [f32; 3],
@@ -337,7 +337,7 @@ pub struct Label {
     pub model: bool,
 }
 
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Problems {
     /// Files the walk needed but this export doesn't have, by group.
@@ -372,7 +372,7 @@ impl Problems {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Area {
     pub spec: AreaSpec,
@@ -1068,6 +1068,16 @@ fn zone_sets_of(conn: &Connection, subzones: &BTreeMap<String, i64>) -> Result<V
 
 /// Builds an area: walks its tiles' layers and its zone sets, then reads the static instance chunks.
 pub fn build_area(assets: &mut Assets, conn: &Connection, spec: &AreaSpec) -> Result<Area> {
+    build_area_with(assets, conn, spec, &mut |_, _, _| {})
+}
+
+/// [`build_area`], reporting each step: (what, done, total) for tiles, zone sets and scenery chunks.
+pub fn build_area_with(
+    assets: &mut Assets,
+    conn: &Connection,
+    spec: &AreaSpec,
+    progress: &mut dyn FnMut(&str, usize, usize),
+) -> Result<Area> {
     let t0 = Instant::now();
     let mm = minimaps(conn)?;
 
@@ -1134,7 +1144,9 @@ pub fn build_area(assets: &mut Assets, conn: &Connection, spec: &AreaSpec) -> Re
 
     let mut tiles = Vec::with_capacity(scenes.len());
     let mut named_off: HashSet<String> = HashSet::new();
-    for (r, xf, size, zones) in scenes {
+    let n_scenes = scenes.len();
+    for (i, (r, xf, size, zones)) in scenes.into_iter().enumerate() {
+        progress("tiles", i, n_scenes);
         let Some((_, scene)) = b.load::<SceneDoc>("Scene", &r) else {
             continue;
         };
@@ -1232,7 +1244,8 @@ pub fn build_area(assets: &mut Assets, conn: &Connection, spec: &AreaSpec) -> Re
     } else {
         zone_sets_of(conn, &subzones)?
     };
-    for z in &zone_refs {
+    for (i, z) in zone_refs.iter().enumerate() {
+        progress("zone sets", i, zone_refs.len());
         if SKIP_LAYERS.iter().any(|s| z.name.ends_with(s)) {
             continue;
         }
@@ -1263,7 +1276,10 @@ pub fn build_area(assets: &mut Assets, conn: &Connection, spec: &AreaSpec) -> Re
     // static instance chunks: tile layers' chunks are the "static" toggle; zone sets keep their own
     let static_tag = b.tag("static");
     let zone_tags: Vec<bool> = b.tag_keys.iter().map(|k| k.starts_with("zone:")).collect();
-    for cs in std::mem::take(&mut b.chunk_sets) {
+    let chunk_sets = std::mem::take(&mut b.chunk_sets);
+    let n_chunks = chunk_sets.len();
+    for (i, cs) in chunk_sets.into_iter().enumerate() {
+        progress("scenery chunks", i, n_chunks);
         let zone = zone_tags[cs.tag as usize];
         let tag = if zone { cs.tag } else { static_tag };
         let keep = |p: &[f64; 3]| !zone || inside(p, ZONE_PAD);
@@ -1271,6 +1287,7 @@ pub fn build_area(assets: &mut Assets, conn: &Connection, spec: &AreaSpec) -> Re
     }
 
     // terrain section colours
+    progress("ground colours", 0, 1);
     let mut materials: Vec<i64> = tiles
         .iter()
         .flat_map(|t| t.sections.iter().filter_map(|s| s.material))
