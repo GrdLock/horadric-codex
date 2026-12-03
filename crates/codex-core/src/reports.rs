@@ -315,6 +315,8 @@ pub struct RefFile {
     pub removed: Vec<Target>,
     pub added_total: usize,
     pub removed_total: usize,
+    /// For a StringList: the file it names (its entity), so lists can be folded under their owner.
+    pub owner: Option<Target>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -431,6 +433,7 @@ pub fn ref_report(
         removed: Vec::new(),
         added_total: 0,
         removed_total: 0,
+        owner: None,
     };
     let mut files: Vec<RefFile> = Vec::new();
     let mut dangling: Vec<DanglingTarget> = Vec::new();
@@ -492,6 +495,7 @@ pub fn ref_report(
                     referrers: 0,
                     added_total: added.len(),
                     removed_total: removed.len(),
+                    owner: None,
                     added: added.iter().take(TARGET_CAP).map(|s| unnamed(*s)).collect(),
                     removed: removed
                         .iter()
@@ -574,6 +578,22 @@ pub fn ref_report(
     });
     files.truncate(LIST_CAP);
     dangling.truncate(LIST_CAP);
+    let mut owner_of = conn_b.prepare_cached(
+        "SELECT e.sno, g.name, e.name FROM file s JOIN strlist l ON l.stl = s.id JOIN file e ON e.id = l.entity
+         JOIN grp g ON g.id = e.grp WHERE s.sno = ?1",
+    )?;
+    for f in files.iter_mut().filter(|f| f.file.group == "StringList") {
+        f.owner = owner_of
+            .query_row([f.file.sno], |r| {
+                Ok(Target {
+                    sno: r.get(0)?,
+                    group: r.get(1)?,
+                    name: r.get(2)?,
+                })
+            })
+            .optional()?;
+    }
+    drop(owner_of);
     if kind == RefReportKind::RefsChanged {
         for f in &mut files {
             for t in &mut f.added {

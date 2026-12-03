@@ -16,6 +16,7 @@ import {
   OptionGroup,
   Spinner,
   Subtitle2,
+  Switch,
   tokens,
 } from '@fluentui/react-components';
 import { AddRegular, DeleteRegular, EditRegular } from '@fluentui/react-icons';
@@ -370,6 +371,30 @@ function DanglingCard({
   );
 }
 
+const FOLD_KEY = 'hc.foldStringLists';
+
+function readFold(): boolean {
+  try {
+    return localStorage.getItem(FOLD_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+/** String lists whose owner is in the same list are folded under it; the rest keep their row. */
+export function foldStringLists(files: RefFile[]): { rows: RefFile[]; folded: Map<number, RefFile[]> } {
+  const listed = new Set(files.map((f) => f.file.sno));
+  const folded = new Map<number, RefFile[]>();
+  const rows: RefFile[] = [];
+  for (const f of files) {
+    const owner = f.owner?.sno;
+    if (owner !== undefined && owner !== f.file.sno && listed.has(owner)) {
+      folded.set(owner, [...(folded.get(owner) ?? []), f]);
+    } else rows.push(f);
+  }
+  return { rows, folded };
+}
+
 function RefResults({
   a,
   b,
@@ -389,6 +414,7 @@ function RefResults({
 }) {
   const styles = useStyles();
   const [group, setGroup] = useState<string | undefined>();
+  const [fold, setFold] = useState(readFold);
   const full = useQuery({
     queryKey: ['compareRefReport', a, b, kind, art],
     queryFn: () => compareRefReport(a, b, kind, art),
@@ -407,7 +433,10 @@ function RefResults({
   if (error) return <Body1>{String(error)}</Body1>;
   if (!data || !full.data) return null;
   const listed = listedIn(data);
-  const files = data.files.filter((f) => (!group || f.file.group === group) && matches(text, f.file.name));
+  const filtered = data.files.filter((f) => (!group || f.file.group === group) && matches(text, f.file.name));
+  const canFold = kind !== 'newDangling' && filtered.some((f) => f.owner);
+  const { rows: files, folded } = fold && canFold ? foldStringLists(filtered) : { rows: filtered, folded: new Map<number, RefFile[]>() };
+  const foldedCount = [...folded.values()].reduce((n, l) => n + l.length, 0);
   const dangling = data.dangling
     .map((d) => (group ? { ...d, sources: d.sources.filter((s) => s.group === group) } : d))
     .filter((d) => d.sources.length > 0 || !group)
@@ -422,6 +451,20 @@ function RefResults({
         </Caption1>
       </div>
       <GroupChips groups={full.data.groups} selected={group} onSelect={setGroup} />
+      {canFold && (
+        <Switch
+          checked={fold}
+          onChange={(_, d) => {
+            setFold(d.checked);
+            try {
+              localStorage.setItem(FOLD_KEY, d.checked ? '1' : '0');
+            } catch {
+              // a per-viewer convenience only
+            }
+          }}
+          label={`Fold string lists under their owner${fold && foldedCount > 0 ? ` (${formatCount(foldedCount)} folded)` : ''}`}
+        />
+      )}
       {data.total === 0 && <Body1 className={styles.muted}>Nothing to report.</Body1>}
       {kind === 'newDangling' ? (
         <Section title="Targets" items={dangling} render={(d) => <DanglingCard key={d.target.sno} d={d} selected={selected} onPick={onPick} />} />
@@ -437,6 +480,16 @@ function RefResults({
                 </Caption1>
               )}
               {kind === 'refsChanged' && <TargetLines file={f} />}
+              {folded.get(f.file.sno)?.map((l) => (
+                <Caption1 key={l.file.sno} className={styles.muted}>
+                  + its string list <span className={styles.mono}>{l.file.name}</span>
+                </Caption1>
+              ))}
+              {f.owner && !folded.has(f.owner.sno) && fold && (
+                <Caption1 className={styles.muted}>
+                  string list of <span className={styles.mono}>{targetText(f.owner)}</span>
+                </Caption1>
+              )}
             </FileRow>
           )}
         />

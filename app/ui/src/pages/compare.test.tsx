@@ -8,6 +8,7 @@ import { readyBuild, useFakeLayout } from '../test/fixtures';
 import { tokenize, wordDiff } from './compare/wordDiff';
 import { compareBuilds, compareVersions, defaultPair } from './ComparePage';
 import { gmMatches } from './compare/MarkerChanges';
+import { foldStringLists } from './compare/ReportsView';
 
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
@@ -368,6 +369,7 @@ describe('compare page', () => {
                 removed: [{ sno: 2002, group: null, name: null }],
                 addedTotal: 1,
                 removedTotal: 1,
+                owner: null,
               },
             ],
             dangling: [],
@@ -407,6 +409,7 @@ describe('compare page', () => {
       removed: [],
       addedTotal: 0,
       removedTotal: 0,
+      owner: null,
     });
     vi.mocked(api.compareRefReport).mockImplementation(async (_a, _b, kind, _art, group) =>
       group
@@ -528,6 +531,23 @@ describe('global marker filter', () => {
       expect(gmMatches(change, q)).toBe(true);
     }
     for (const q of ['#310', '310', 'nothing']) expect(gmMatches(change, q)).toBe(false);
+  });
+});
+
+describe('string list folding', () => {
+  const row = (sno: number, group: string, owner: number | null): api.RefFile => ({
+    file: { group, name: `Test_${sno}`, sno, change: null },
+    referrers: 0,
+    added: [],
+    removed: [],
+    addedTotal: 0,
+    removedTotal: 0,
+    owner: owner === null ? null : { sno: owner, group: 'Item', name: `Test_${owner}` },
+  });
+  test('lists fold under an owner in the same list only', () => {
+    const { rows, folded } = foldStringLists([row(1, 'Item', null), row(2, 'StringList', 1), row(3, 'StringList', 9)]);
+    expect(rows.map((r) => r.file.sno)).toEqual([1, 3]);
+    expect(folded.get(1)?.map((r) => r.file.sno)).toEqual([2]);
   });
 });
 

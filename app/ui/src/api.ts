@@ -1129,6 +1129,8 @@ export interface RefFile {
   removed: ReportTarget[];
   addedTotal: number;
   removedTotal: number;
+  /** For a StringList: the file it names. */
+  owner: ReportTarget | null;
 }
 
 export interface DanglingTarget {
