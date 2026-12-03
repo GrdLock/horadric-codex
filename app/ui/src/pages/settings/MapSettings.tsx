@@ -12,6 +12,7 @@ import {
   Radio,
   RadioGroup,
   Slider,
+  Switch,
   tokens,
 } from '@fluentui/react-components';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -184,6 +185,13 @@ export function MapSettings() {
           <Radio value="3d" label="3D" />
           <Radio value="last" label="The view I used last" />
         </RadioGroup>
+      </Field>
+      <Field label="2D orientation" hint="The game's map is turned 45° from the world's axes.">
+        <Switch
+          checked={!prefs.rawAxes}
+          onChange={(_, d) => setPrefs({ rawAxes: !d.checked })}
+          label={prefs.rawAxes ? 'Raw world axes (x right, y up)' : 'As in game (turned 45°)'}
+        />
       </Field>
       <Field label="3D texture quality" hint="Higher quality reads and decodes more from the install.">
         <RadioGroup

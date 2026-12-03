@@ -1,5 +1,21 @@
 import { describe, expect, test } from 'vitest';
-import { areaAround, fitView, labelSearchText, nearest, overlaps, shortTileName, tagColour, tintMask, toScreen, toWorld, zoomAt } from './view2d';
+import {
+  areaAround,
+  compassDirs,
+  fitView,
+  inPolygon,
+  labelSearchText,
+  nearest,
+  overlaps,
+  shortTileName,
+  tagColour,
+  tintMask,
+  toScreen,
+  toWorld,
+  worldMatrix,
+  zoomAt,
+} from './view2d';
+import { isEmptyMask } from './useMinimaps';
 
 describe('2D view maths', () => {
   test('fits bounds into the canvas and round-trips points', () => {
@@ -18,6 +34,47 @@ describe('2D view maths', () => {
   test('world y points up on screen', () => {
     const v = fitView([0, 0, 10, 10], 100, 100);
     expect(toScreen(v, 0, 10)[1]).toBeLessThan(toScreen(v, 0, 0)[1]);
+  });
+
+  test('the game orientation turns the world 45°: right = (y − x)/√2, up = −(x + y)/√2', () => {
+    const v = fitView([-100, -100, 100, 100], 800, 800, 0, 0.94, true);
+    const [X0, Y0] = toScreen(v, 0, 0);
+    expect(X0).toBeCloseTo(400);
+    expect(Y0).toBeCloseTo(400);
+    // world +y goes right and down; world +x goes left and down; −x −y goes straight up
+    const [Xy, Yy] = toScreen(v, 0, 10);
+    expect(Xy - X0).toBeCloseTo((10 / Math.SQRT2) * v.s);
+    expect(Yy - Y0).toBeCloseTo((10 / Math.SQRT2) * v.s);
+    const [Xn, Yn] = toScreen(v, -10, -10);
+    expect(Xn).toBeCloseTo(X0);
+    expect(Yn).toBeLessThan(Y0);
+    // round trip, and the canvas matrix agrees with toScreen
+    const [x, y] = toWorld(v, 123, 456);
+    expect(toScreen(v, x, y)[0]).toBeCloseTo(123);
+    expect(toScreen(v, x, y)[1]).toBeCloseTo(456);
+    const [a, b, c, d, e, f] = worldMatrix(v);
+    expect(a * 30 + c * -20 + e).toBeCloseTo(toScreen(v, 30, -20)[0]);
+    expect(b * 30 + d * -20 + f).toBeCloseTo(toScreen(v, 30, -20)[1]);
+    // a 200 m square turned 45° is 283 m across
+    expect(v.s).toBeCloseTo((800 / (200 * Math.SQRT2)) * 0.94);
+    // the compass: north is up when turned, down-left on raw axes
+    expect(compassDirs(v).north[1]).toBeCloseTo(-1);
+    const raw = compassDirs(fitView([0, 0, 10, 10], 100, 100));
+    expect(raw.north[0]).toBeLessThan(0);
+    expect(raw.north[1]).toBeGreaterThan(0);
+    expect(raw.x).toEqual([1, 0]);
+  });
+
+  test('point in polygon and empty masks', () => {
+    const tri: [number, number][] = [
+      [0, 0],
+      [10, 0],
+      [5, 10],
+    ];
+    expect(inPolygon(tri, 5, 3)).toBe(true);
+    expect(inPolygon(tri, 9, 9)).toBe(false);
+    expect(isEmptyMask(new Uint8Array([0, 0, 0, 255, 3, 3, 3, 255]))).toBe(true);
+    expect(isEmptyMask(new Uint8Array([0, 0, 0, 255, 200, 200, 200, 255]))).toBe(false);
   });
 
   test('zooming keeps the point under the cursor still', () => {

@@ -16,6 +16,10 @@ export interface Minimaps {
   version: number;
   /** Why minimaps can't be shown at all (no install, …), once a request has said so. */
   unavailable: string | null;
+  /** True for a loaded mask with no walkable ground at all (open water, void). */
+  empty: (sno: number) => boolean;
+  /** Why one texture couldn't be shown (encrypted, missing, …). */
+  problem: (sno: number) => string | undefined;
 }
 
 function toCanvas(rgba: Uint8Array, w: number, h: number, interior: boolean): HTMLCanvasElement | null {
@@ -30,9 +34,17 @@ function toCanvas(rgba: Uint8Array, w: number, h: number, interior: boolean): HT
   return c;
 }
 
+/** A mask with no walkable pixel (every red value near zero). */
+export function isEmptyMask(rgba: ArrayLike<number>): boolean {
+  for (let k = 0; k < rgba.length; k += 4) if (rgba[k] > 8) return false;
+  return true;
+}
+
 /** `install` names the install the textures come from; changing it starts over like a new build. */
 export function useMinimaps(buildId: string | null, size: number, interior = false, install: string | null = null): Minimaps {
   const cache = useRef(new Map<number, HTMLCanvasElement | null>());
+  const empties = useRef(new Set<number>());
+  const problems = useRef(new Map<number, string>());
   const pending = useRef(new Set<number>());
   const queue = useRef<number[]>([]);
   const running = useRef(0);
@@ -45,6 +57,8 @@ export function useMinimaps(buildId: string | null, size: number, interior = fal
     // a new build, install or size starts over
     generation.current += 1;
     cache.current = new Map();
+    empties.current = new Set();
+    problems.current = new Map();
     pending.current = new Set();
     queue.current = [];
     running.current = 0;
@@ -65,6 +79,8 @@ export function useMinimaps(buildId: string | null, size: number, interior = fal
           for (const t of textures) {
             const canvas = t.rgba && t.width > 0 ? toCanvas(t.rgba, t.width, t.height, interior) : null;
             cache.current.set(t.sno, canvas);
+            if (canvas && t.rgba && isEmptyMask(t.rgba)) empties.current.add(t.sno);
+            if (t.problem) problems.current.set(t.sno, t.problem.kind);
             pending.current.delete(t.sno);
             if (t.problem?.kind === 'noInstall') {
               stop.current = true;
@@ -105,5 +121,7 @@ export function useMinimaps(buildId: string | null, size: number, interior = fal
   );
 
   const get = useCallback((sno: number) => cache.current.get(sno), []);
-  return { get, request, version, unavailable };
+  const empty = useCallback((sno: number) => empties.current.has(sno), []);
+  const problem = useCallback((sno: number) => problems.current.get(sno), []);
+  return { get, request, version, unavailable, empty, problem };
 }

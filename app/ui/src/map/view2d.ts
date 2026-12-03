@@ -1,5 +1,9 @@
-// Pure helpers for the 2D map: the world ↔ screen transform (world y points up, screen y down), zooming,
-// hit testing, area picking and colours. Kept free of React and the DOM so they can be unit-tested.
+// Pure helpers for the 2D map: the world ↔ screen transform, zooming, hit testing, area picking and colours.
+// Kept free of React and the DOM so they can be unit-tested.
+//
+// Two orientations: raw axes (world x right, world y up) and the game's, which turns the world 45° like the
+// in-game map: screen right = (y − x)/√2, screen up = −(x + y)/√2. The view works in that "plane" and maps world
+// points into it first.
 import type { Area } from './api';
 
 /** Side of an open-world tile, in metres (matches codex-core). */
@@ -7,33 +11,98 @@ export const TILE = 96;
 /** Most tiles per side of an area (matches codex-core). */
 export const MAX_TILES = 7;
 
-/** Screen = (ox + (x - minx)·s, oy + (maxy - y)·s), in device pixels. */
+/** Screen = (ox + (u - minx)·s, oy + (maxy - v)·s) in device pixels, where (u, v) is the world point in the
+ *  view's plane (see `toPlane`); minx and maxy are plane coordinates. */
 export interface View {
   s: number;
   ox: number;
   oy: number;
   minx: number;
   maxy: number;
+  /** The game's 45° orientation (otherwise raw world axes). */
+  rot?: boolean;
 }
 
 export type Bounds = [number, number, number, number];
 
-/** A view showing `bounds` centred in a `width` × `height` canvas, leaving `left` pixels free on the left. */
-export function fitView(bounds: Bounds, width: number, height: number, left = 0, margin = 0.94): View {
-  const [minx, miny, maxx, maxy] = bounds;
+const R = Math.SQRT1_2;
+
+/** A world point in the view plane: itself on raw axes, turned 45° in the game's orientation. */
+export function toPlane(rot: boolean | undefined, x: number, y: number): [number, number] {
+  return rot ? [(y - x) * R, -(x + y) * R] : [x, y];
+}
+
+export function fromPlane(rot: boolean | undefined, u: number, v: number): [number, number] {
+  return rot ? [-(u + v) * R, (u - v) * R] : [u, v];
+}
+
+/** The plane bounds around a world rectangle (all four corners, so a turned rectangle fits). */
+export function planeBounds(b: Bounds, rot?: boolean): Bounds {
+  if (!rot) return b;
+  const corners = [toPlane(true, b[0], b[1]), toPlane(true, b[2], b[1]), toPlane(true, b[2], b[3]), toPlane(true, b[0], b[3])];
+  const us = corners.map((c) => c[0]);
+  const vs = corners.map((c) => c[1]);
+  return [Math.min(...us), Math.min(...vs), Math.max(...us), Math.max(...vs)];
+}
+
+/** A view showing `bounds` (world) centred in a `width` × `height` canvas, leaving `left` pixels free on the left. */
+export function fitView(bounds: Bounds, width: number, height: number, left = 0, margin = 0.94, rot = false): View {
+  const [minx, miny, maxx, maxy] = planeBounds(bounds, rot);
   const w = Math.max(maxx - minx, 1);
   const h = Math.max(maxy - miny, 1);
   const free = Math.max(width - left, 1);
   const s = Math.min(free / w, height / h) * margin;
-  return { s, ox: left + (free - w * s) / 2, oy: (height - h * s) / 2, minx, maxy };
+  return { s, ox: left + (free - w * s) / 2, oy: (height - h * s) / 2, minx, maxy, rot };
 }
 
 export function toScreen(v: View, x: number, y: number): [number, number] {
-  return [v.ox + (x - v.minx) * v.s, v.oy + (v.maxy - y) * v.s];
+  const [u, p] = toPlane(v.rot, x, y);
+  return [v.ox + (u - v.minx) * v.s, v.oy + (v.maxy - p) * v.s];
 }
 
 export function toWorld(v: View, X: number, Y: number): [number, number] {
-  return [v.minx + (X - v.ox) / v.s, v.maxy - (Y - v.oy) / v.s];
+  return fromPlane(v.rot, v.minx + (X - v.ox) / v.s, v.maxy - (Y - v.oy) / v.s);
+}
+
+/** The world → screen transform as a canvas matrix [a, b, c, d, e, f] (screen = (a·x + c·y + e, b·x + d·y + f)). */
+export function worldMatrix(v: View): [number, number, number, number, number, number] {
+  const e = v.ox - v.minx * v.s;
+  const f = v.oy + v.maxy * v.s;
+  return v.rot ? [-v.s * R, v.s * R, v.s * R, v.s * R, e, f] : [v.s, 0, 0, -v.s, e, f];
+}
+
+/** The screen corners of a world rectangle, in order around it. */
+export function screenCorners(v: View, x0: number, y0: number, x1: number, y1: number): [number, number][] {
+  return [toScreen(v, x0, y0), toScreen(v, x1, y0), toScreen(v, x1, y1), toScreen(v, x0, y1)];
+}
+
+/** The screen box (X0, Y0, X1, Y1) around a world rectangle. */
+export function screenBox(v: View, x0: number, y0: number, x1: number, y1: number): Bounds {
+  const c = screenCorners(v, x0, y0, x1, y1);
+  const xs = c.map((p) => p[0]);
+  const ys = c.map((p) => p[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+/** Unit screen directions of game north (world −x −y), world +x and world +y, for the compass. */
+export function compassDirs(v: View): { north: [number, number]; x: [number, number]; y: [number, number] } {
+  const [a, b, c, d] = worldMatrix(v);
+  const unit = (X: number, Y: number): [number, number] => {
+    const n = Math.hypot(X, Y) || 1;
+    return [X / n, Y / n];
+  };
+  return { north: unit(-a - c, -b - d), x: unit(a, b), y: unit(c, d) };
+}
+
+/** True when (x, y) lies inside the polygon. */
+export function inPolygon(points: [number, number][], x: number, y: number): boolean {
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const [xi, yi] = points[i];
+    const [xj, yj] = points[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
 }
 
 /** Zooms by `factor` keeping the screen point (X, Y) over the same world point. */
@@ -49,7 +118,8 @@ export function panBy(v: View, dx: number, dy: number): View {
 
 /** A view centred on a world point at a given scale. */
 export function centreOn(v: View, x: number, y: number, s: number, width: number, height: number): View {
-  return { ...v, s, ox: width / 2 - (x - v.minx) * s, oy: height / 2 - (v.maxy - y) * s };
+  const [u, p] = toPlane(v.rot, x, y);
+  return { ...v, s, ox: width / 2 - (u - v.minx) * s, oy: height / 2 - (v.maxy - p) * s };
 }
 
 /** Index of the screen point nearest to (X, Y) within `radius`, or -1. `xy` holds X, Y pairs. */

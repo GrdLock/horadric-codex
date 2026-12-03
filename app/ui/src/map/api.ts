@@ -64,6 +64,8 @@ export interface OverviewTile {
   x: number;
   y: number;
   minimap: number | null;
+  /** The tile's first subzone; null outside every zone (sea, edges, cut land). */
+  zone?: string | null;
 }
 
 export interface OverviewMarker {
@@ -85,6 +87,14 @@ export interface WorldOverview {
   bounds: [number, number, number, number];
   tiles: OverviewTile[];
   markers: OverviewMarker[];
+  /** Territory outlines (arRegionBoundaries), in world coordinates. */
+  regions?: Region[];
+}
+
+export interface Region {
+  territory: number | null;
+  name: string;
+  points: [number, number][];
 }
 
 export type AreaSpec =

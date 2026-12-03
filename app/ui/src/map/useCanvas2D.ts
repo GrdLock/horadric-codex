@@ -22,9 +22,11 @@ interface Options {
   onClick?: (p: PointerInfo, view: View) => void;
   /** A key that, when it changes, fits the view to `bounds` again. */
   fitKey: string;
+  /** The game's 45° orientation (refits when it changes). */
+  rot?: boolean;
 }
 
-export function useCanvas2D({ bounds, draw, onHover, onClick, fitKey }: Options) {
+export function useCanvas2D({ bounds, draw, onHover, onClick, fitKey, rot = false }: Options) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewRef = useRef<View | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0, dpr: 1 });
@@ -80,16 +82,17 @@ export function useCanvas2D({ bounds, draw, onHover, onClick, fitKey }: Options)
     const oldH = c.height;
     c.width = size.w;
     c.height = size.h;
-    if (fitted.current !== fitKey || !old) {
-      viewRef.current = fitView(bounds, size.w, size.h);
-      fitted.current = fitKey;
+    const key = `${fitKey}|${rot ? 'rot' : 'raw'}`;
+    if (fitted.current !== key || !old) {
+      viewRef.current = fitView(bounds, size.w, size.h, 0, 0.94, rot);
+      fitted.current = key;
     } else if (resized) {
       viewRef.current = panBy(old, (size.w - oldW) / 2, (size.h - oldH) / 2);
     }
     redraw();
     // bounds are covered by fitKey
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [size, fitKey, redraw]);
+  }, [size, fitKey, rot, redraw]);
 
   // pointer handling
   useEffect(() => {

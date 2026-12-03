@@ -1,26 +1,40 @@
 // The 2D map: a world overview (every tile with its minimap, every global marker; click to pick an area)
 // and an area view (every placement in the area, coloured by toggle, with hover names and click to identify).
+// Both draw in the game's 45° orientation or on raw world axes (`rot`); tiles are drawn as world paths, so a
+// turned tile is a diamond.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { makeStyles } from '@fluentui/react-components';
-import type { Area, WorldOverview } from './api';
+import type { Area, Region, WorldOverview } from './api';
 import { useCanvas2D, type PointerInfo } from './useCanvas2D';
 import type { Minimaps } from './useMinimaps';
 import {
   areaAround,
+  compassDirs,
+  inPolygon,
   labelSearchText,
   markerColour,
   nearest,
+  screenBox,
+  screenCorners,
   shortTileName,
   tagColour,
   toScreen,
   toWorld,
   TILE,
+  worldMatrix,
   type Bounds,
   type View,
 } from './view2d';
 
 const BACKGROUND = '#141414';
 const GOLD = '#d9b26a';
+/** A tile with no minimap texture at all. */
+const NO_MINIMAP = '#25303a';
+/** A minimap that couldn't be read (encrypted, missing). */
+const UNREADABLE = '#3a2530';
+/** A mask with no walkable ground (open water, void). */
+const EMPTY_MASK = '#18222c';
+const REGION = 'rgba(126, 200, 255, 0.75)';
 
 const useStyles = makeStyles({
   box: { position: 'relative', flex: '1 1 auto', minHeight: 0, minWidth: 0, overflow: 'hidden', borderRadius: '8px' },
@@ -63,6 +77,21 @@ export interface PlaceMark {
   points: [number, number, number][];
 }
 
+/** Adds a world rectangle to the current path. */
+function rectPath(ctx: CanvasRenderingContext2D, v: View, x0: number, y0: number, x1: number, y1: number) {
+  const c = screenCorners(v, x0, y0, x1, y1);
+  ctx.moveTo(c[0][0], c[0][1]);
+  for (let i = 1; i < 4; i++) ctx.lineTo(c[i][0], c[i][1]);
+  ctx.closePath();
+}
+
+function line(ctx: CanvasRenderingContext2D, v: View, x0: number, y0: number, x1: number, y1: number) {
+  const [X0, Y0] = toScreen(v, x0, y0);
+  const [X1, Y1] = toScreen(v, x1, y1);
+  ctx.moveTo(X0, Y0);
+  ctx.lineTo(X1, Y1);
+}
+
 /** Gold fill on the place's tiles, an outline around their outer edges, and rings on its markers. When the
  *  tiles are too small to see (a zoomed-out world), a ring around the whole place shows where it is. */
 function drawPlace(ctx: CanvasRenderingContext2D, v: View, mark: PlaceMark, fill: number, dpr: number) {
@@ -70,22 +99,15 @@ function drawPlace(ctx: CanvasRenderingContext2D, v: View, mark: PlaceMark, fill
   const keys = new Set(mark.tiles.map(([x, y]) => `${x},${y}`));
   const has = (x: number, y: number) => keys.has(`${x},${y}`);
   ctx.fillStyle = `rgba(217, 178, 106, ${fill})`;
-  for (const [x, y] of mark.tiles) {
-    const [X, Y] = toScreen(v, x, y + TILE);
-    ctx.fillRect(X, Y, px, px);
-  }
+  ctx.beginPath();
+  for (const [x, y] of mark.tiles) rectPath(ctx, v, x, y, x + TILE, y + TILE);
+  ctx.fill();
   ctx.beginPath();
   for (const [x, y] of mark.tiles) {
-    // screen: (X, Y) is the top-left corner (world y + TILE is the top edge)
-    const [X, Y] = toScreen(v, x, y + TILE);
-    const edge = (x0: number, y0: number, x1: number, y1: number) => {
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-    };
-    if (!has(x, y + TILE)) edge(X, Y, X + px, Y);
-    if (!has(x, y - TILE)) edge(X, Y + px, X + px, Y + px);
-    if (!has(x - TILE, y)) edge(X, Y, X, Y + px);
-    if (!has(x + TILE, y)) edge(X + px, Y, X + px, Y + px);
+    if (!has(x, y + TILE)) line(ctx, v, x, y + TILE, x + TILE, y + TILE);
+    if (!has(x, y - TILE)) line(ctx, v, x, y, x + TILE, y);
+    if (!has(x - TILE, y)) line(ctx, v, x, y, x, y + TILE);
+    if (!has(x + TILE, y)) line(ctx, v, x + TILE, y, x + TILE, y + TILE);
   }
   ctx.strokeStyle = GOLD;
   ctx.lineWidth = 2.5 * dpr;
@@ -104,8 +126,7 @@ function drawPlace(ctx: CanvasRenderingContext2D, v: View, mark: PlaceMark, fill
   if (px < 12 * dpr) {
     const b = placeBounds(mark);
     if (b) {
-      const [X0, Y0] = toScreen(v, b[0], b[3]);
-      const [X1, Y1] = toScreen(v, b[2], b[1]);
+      const [X0, Y0, X1, Y1] = screenBox(v, b[0], b[1], b[2], b[3]);
       const r = Math.max(Math.hypot(X1 - X0, Y1 - Y0) / 2 + 8 * dpr, 16 * dpr);
       ctx.beginPath();
       ctx.arc((X0 + X1) / 2, (Y0 + Y1) / 2, r, 0, Math.PI * 2);
@@ -126,12 +147,74 @@ export function placeBounds(mark: PlaceMark): Bounds | null {
 
 /** Draws a tile's minimap: image row = world x, column = world y. */
 function drawMinimap(ctx: CanvasRenderingContext2D, v: View, img: HTMLCanvasElement, x: number, y: number, size: number) {
-  const k = (size / img.width) * v.s;
+  const m = size / img.width;
+  const [a, b, c, d] = worldMatrix(v);
   const [X, Y] = toScreen(v, x, y);
-  ctx.setTransform(0, -k, k, 0, X, Y);
+  // image column i → world y + i·m, row j → world x + j·m
+  ctx.setTransform(m * c, m * d, m * a, m * b, X, Y);
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(img, 0, 0);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+/** A small compass in the lower-left corner: N is the game's north; x and y show the raw world axes. */
+function drawCompass(ctx: CanvasRenderingContext2D, v: View, h: number, dpr: number) {
+  const r = 22 * dpr;
+  const cx = 16 * dpr + r;
+  const cy = h - 16 * dpr - r;
+  const { north, x, y } = compassDirs(v);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(20, 20, 20, 0.75)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  const arrow = (dir: [number, number], len: number, colour: string, label: string) => {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + dir[0] * len, cy + dir[1] * len);
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 2 * dpr;
+    ctx.stroke();
+    ctx.fillStyle = colour;
+    ctx.font = `${10 * dpr}px "Segoe UI", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, cx + dir[0] * (len + 7 * dpr), cy + dir[1] * (len + 7 * dpr));
+  };
+  arrow(x, r * 0.45, 'rgba(255, 140, 120, 0.9)', 'x');
+  arrow(y, r * 0.45, 'rgba(140, 220, 140, 0.9)', 'y');
+  arrow(north, r * 0.62, GOLD, 'N');
+  ctx.restore();
+}
+
+function drawRegions(ctx: CanvasRenderingContext2D, v: View, regions: Region[], hovered: number, dpr: number) {
+  ctx.save();
+  regions.forEach((r, i) => {
+    ctx.beginPath();
+    r.points.forEach(([x, y], k) => {
+      const [X, Y] = toScreen(v, x, y);
+      if (k === 0) ctx.moveTo(X, Y);
+      else ctx.lineTo(X, Y);
+    });
+    ctx.closePath();
+    if (i === hovered) {
+      ctx.fillStyle = 'rgba(126, 200, 255, 0.15)';
+      ctx.fill();
+    }
+    ctx.strokeStyle = REGION;
+    ctx.lineWidth = (i === hovered ? 2 : 1.2) * dpr;
+    ctx.setLineDash([5 * dpr, 3 * dpr]);
+    ctx.stroke();
+  });
+  ctx.restore();
+}
+
+/** Whether a world point lies on one of the tiles. */
+function onTile(keys: Set<string>, x: number, y: number): boolean {
+  return keys.has(`${Math.floor(x / TILE) * TILE},${Math.floor(y / TILE) * TILE}`);
 }
 
 // ---- world mode ------------------------------------------------------------------------------------------
@@ -146,13 +229,31 @@ export interface WorldMap2DProps {
   place?: PlaceMark | null;
   /** Changes when another place is outlined (refits the view). */
   placeKey?: string;
+  /** The game's 45° orientation (otherwise raw world axes). */
+  rot?: boolean;
+  /** Territory outlines. */
+  showRegions?: boolean;
 }
 
-export function WorldMap2D({ overview, minimaps, areaSize, onPickArea, place, placeKey }: WorldMap2DProps) {
+/** Why a tile looks the way it does, for its tooltip. */
+export function tileNote(t: WorldOverview['tiles'][number], minimaps: Minimaps): string {
+  const notes: string[] = [];
+  if (t.minimap === null) notes.push('no minimap texture');
+  else if (minimaps.get(t.minimap) === null) notes.push(`minimap ${minimaps.problem(t.minimap) ?? 'unreadable'}`);
+  else if (minimaps.empty(t.minimap)) notes.push('no walkable ground');
+  if (t.zone === null) notes.push('in no zone');
+  else if (t.zone) notes.push(t.zone);
+  return notes.join(' · ');
+}
+
+export function WorldMap2D({ overview, minimaps, areaSize, onPickArea, place, placeKey, rot = false, showRegions = false }: WorldMap2DProps) {
   const styles = useStyles();
   const [tip, setTip] = useState<Tip | null>(null);
   const hover = useRef<[number, number] | null>(null);
+  const hoveredRegion = useRef(-1);
   const markerXY = useRef<Float32Array>(new Float32Array(0));
+  const regions = useMemo(() => overview.regions ?? [], [overview]);
+  const tileKeys = useMemo(() => new Set(overview.tiles.map((t) => `${t.x},${t.y}`)), [overview]);
   const framed = place ? placeBounds(place) : null;
   // frame a found place with some of its surroundings (at least 9 tiles across)
   const bounds: Bounds = framed
@@ -165,28 +266,59 @@ export function WorldMap2D({ overview, minimaps, areaSize, onPickArea, place, pl
     : overview.bounds;
 
   const draw = (ctx: CanvasRenderingContext2D, v: View, w: number, h: number) => {
+    const dpr = window.devicePixelRatio || 1;
     ctx.fillStyle = BACKGROUND;
     ctx.fillRect(0, 0, w, h);
     const px = TILE * v.s;
     const wanted: number[] = [];
+    const special: { t: (typeof overview.tiles)[number]; fill: string }[] = [];
     for (const t of overview.tiles) {
-      const [X, Y] = toScreen(v, t.x, t.y + TILE);
-      if (X > w || Y > h || X + px < 0 || Y + px < 0) continue;
+      const [X0, Y0, X1, Y1] = screenBox(v, t.x, t.y, t.x + TILE, t.y + TILE);
+      if (X0 > w || Y0 > h || X1 < 0 || Y1 < 0) continue;
       const img = t.minimap !== null ? minimaps.get(t.minimap) : null;
-      if (img) drawMinimap(ctx, v, img, t.x, t.y, TILE);
+      if (img && t.minimap !== null && minimaps.empty(t.minimap)) special.push({ t, fill: EMPTY_MASK });
+      else if (img) drawMinimap(ctx, v, img, t.x, t.y, TILE);
+      else if (t.minimap === null) special.push({ t, fill: NO_MINIMAP });
+      else if (img === null) special.push({ t, fill: UNREADABLE });
       else {
         ctx.fillStyle = '#2a2520';
-        ctx.fillRect(X, Y, px, px);
-        if (t.minimap !== null && img === undefined && px >= 10) wanted.push(t.minimap);
-      }
-      if (px >= 8) {
-        ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(X, Y, px, px);
+        ctx.beginPath();
+        rectPath(ctx, v, t.x, t.y, t.x + TILE, t.y + TILE);
+        ctx.fill();
+        if (px >= 10) wanted.push(t.minimap!);
       }
     }
+    // tiles without a usable minimap: their own fill, and a dashed edge so they don't read as blocked ground
+    for (const { t, fill } of special) {
+      ctx.beginPath();
+      rectPath(ctx, v, t.x, t.y, t.x + TILE, t.y + TILE);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      if (px >= 6) {
+        ctx.setLineDash([3 * dpr, 3 * dpr]);
+        ctx.strokeStyle = fill === UNREADABLE ? 'rgba(255,140,170,0.45)' : 'rgba(150,190,230,0.35)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+    if (px >= 8) {
+      ctx.beginPath();
+      for (const t of overview.tiles) if (t.zone !== null) rectPath(ctx, v, t.x, t.y, t.x + TILE, t.y + TILE);
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // tiles in no zone: a dotted outline
+      ctx.beginPath();
+      for (const t of overview.tiles) if (t.zone === null) rectPath(ctx, v, t.x, t.y, t.x + TILE, t.y + TILE);
+      ctx.setLineDash([1.5 * dpr, 3 * dpr]);
+      ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     if (wanted.length) minimaps.request(wanted);
-    if (place) drawPlace(ctx, v, place, 0.3, window.devicePixelRatio || 1);
+    if (showRegions) drawRegions(ctx, v, regions, hoveredRegion.current, dpr);
+    if (place) drawPlace(ctx, v, place, 0.3, dpr);
     const r = Math.min(Math.max(v.s * 1.5, 2), 6);
     const xy = new Float32Array(overview.markers.length * 2);
     overview.markers.forEach((m, i) => {
@@ -201,36 +333,53 @@ export function WorldMap2D({ overview, minimaps, areaSize, onPickArea, place, pl
       ctx.lineWidth = 1;
       ctx.strokeStyle = '#111';
       ctx.stroke();
+      // placed off every tile: a red ring
+      if (!onTile(tileKeys, m.p[0], m.p[1])) {
+        ctx.beginPath();
+        ctx.arc(X, Y, r + 3 * dpr, 0, Math.PI * 2);
+        ctx.strokeStyle = '#ff6b6b';
+        ctx.lineWidth = 1.5 * dpr;
+        ctx.stroke();
+      }
     });
     markerXY.current = xy;
     if (hover.current) {
       const a = areaAround(hover.current[0], hover.current[1], areaSize);
-      const [X, Y] = toScreen(v, a.x0, a.y0 + a.n * TILE);
+      ctx.beginPath();
+      rectPath(ctx, v, a.x0, a.y0, a.x0 + a.n * TILE, a.y0 + a.n * TILE);
       ctx.strokeStyle = GOLD;
       ctx.lineWidth = 2;
-      ctx.strokeRect(X, Y, a.n * TILE * v.s, a.n * TILE * v.s);
+      ctx.stroke();
     }
+    drawCompass(ctx, v, h, dpr);
   };
 
   const onHover = (p: PointerInfo | null, v: View) => {
     if (!p) {
       hover.current = null;
+      hoveredRegion.current = -1;
       setTip(null);
       redraw();
       return;
     }
     const [x, y] = toWorld(v, p.X, p.Y);
     hover.current = [x, y];
+    hoveredRegion.current = showRegions ? regions.findIndex((r) => inPolygon(r.points, x, y)) : -1;
     redraw();
     const dpr = window.devicePixelRatio || 1;
     const i = nearest(markerXY.current, p.X, p.Y, 8 * dpr);
     if (i >= 0) {
       const m = overview.markers[i];
-      setTip({ x: p.cssX, y: p.cssY, text: `${m.name ?? `Actor ${m.actor ?? '?'}`}  ·  ${m.data ?? 'marker'}` });
+      const off = onTile(tileKeys, m.p[0], m.p[1]) ? '' : '\nplaced outside every tile';
+      setTip({ x: p.cssX, y: p.cssY, text: `${m.name ?? `Actor ${m.actor ?? '?'}`}  ·  ${m.data ?? 'marker'}${off}` });
       return;
     }
     const tile = overview.tiles.find((t) => x >= t.x && x < t.x + TILE && y >= t.y && y < t.y + TILE);
-    setTip(tile ? { x: p.cssX, y: p.cssY, text: shortTileName(tile.name, overview.name) } : null);
+    const region = hoveredRegion.current >= 0 ? `\nTerritory: ${regions[hoveredRegion.current].name || '?'}` : '';
+    if (tile) {
+      const note = tileNote(tile, minimaps);
+      setTip({ x: p.cssX, y: p.cssY, text: `${shortTileName(tile.name, overview.name)}${note ? `\n${note}` : ''}${region}` });
+    } else setTip(region ? { x: p.cssX, y: p.cssY, text: region.trim() } : null);
   };
 
   const onClick = (p: PointerInfo, v: View) => {
@@ -240,8 +389,8 @@ export function WorldMap2D({ overview, minimaps, areaSize, onPickArea, place, pl
   };
 
   const fitKey = `world:${overview.world}:${framed ? (placeKey ?? 'place') : ''}`;
-  const { canvasRef, redraw } = useCanvas2D({ bounds, draw, onHover, onClick, fitKey });
-  useEffect(redraw, [minimaps.version, areaSize, place, redraw]);
+  const { canvasRef, redraw } = useCanvas2D({ bounds, draw, onHover, onClick, fitKey, rot });
+  useEffect(redraw, [minimaps.version, areaSize, place, showRegions, redraw]);
 
   return (
     <div className={styles.box}>
@@ -271,6 +420,8 @@ export interface AreaMap2DProps {
   pin?: [number, number] | null;
   /** A found place to outline. */
   place?: PlaceMark | null;
+  /** The game's 45° orientation (otherwise raw world axes). */
+  rot?: boolean;
 }
 
 /** A map pin whose point is at (X, Y): a gold head on a short needle, drawn over the markers. */
@@ -300,14 +451,25 @@ export function labelTagKeys(area: Area): string[] {
   return area.labels.map((l) => area.tags[area.sources[l.source]?.tag]?.key ?? '');
 }
 
+/** Whether a point lies on one of the area's tiles. */
+function inTiles(area: Area, x: number, y: number): boolean {
+  return area.tiles.some((t) => x >= t.p[0] && x <= t.p[0] + t.size && y >= t.p[1] && y <= t.p[1] + t.size);
+}
+
 export function AreaMap2D(props: AreaMap2DProps) {
-  const { area, minimaps, on, showMinimap, showOutlines, staticXY, query, selected, onSelect, worldName, pin, place } = props;
+  const { area, minimaps, on, showMinimap, showOutlines, staticXY, query, selected, onSelect, worldName, pin, place, rot = false } =
+    props;
   const styles = useStyles();
   const [tip, setTip] = useState<Tip | null>(null);
   const shownXY = useRef<{ xy: Float32Array; index: Int32Array }>({ xy: new Float32Array(0), index: new Int32Array(0) });
   const keys = useMemo(() => labelTagKeys(area), [area]);
   const searchText = useMemo(() => labelSearchText(area), [area]);
   const tagLabel = useMemo(() => new Map(area.tags.map((t) => [t.key, t.label])), [area]);
+  // world tiles only: a lone scene's markers are in its own frame, and its bounds are its extent
+  const outside = useMemo(
+    () => (area.interior ? area.labels.map(() => false) : area.labels.map((l) => !inTiles(area, l.p[0], l.p[1]))),
+    [area],
+  );
   const bounds: Bounds = area.bounds;
 
   const draw = (ctx: CanvasRenderingContext2D, v: View, w: number, h: number) => {
@@ -316,30 +478,33 @@ export function AreaMap2D(props: AreaMap2DProps) {
     // Ask for missing minimaps on every draw (not once in an effect): the loader starts over when the build
     // or install changes, which drops requests made before it, and each restart triggers a redraw.
     const wanted: number[] = [];
+    const dpr = window.devicePixelRatio || 1;
     for (const t of area.tiles) {
-      if (showMinimap && t.minimap !== null) {
-        const img = minimaps.get(t.minimap);
-        if (img) drawMinimap(ctx, v, img, t.p[0], t.p[1], t.size);
-        else if (img === undefined) wanted.push(t.minimap);
-      }
+      const img = showMinimap && t.minimap !== null ? minimaps.get(t.minimap) : undefined;
+      if (showMinimap && t.minimap !== null && img && !minimaps.empty(t.minimap)) drawMinimap(ctx, v, img, t.p[0], t.p[1], t.size);
+      else if (showMinimap && (t.minimap === null || img === null || (img && minimaps.empty(t.minimap!)))) {
+        ctx.beginPath();
+        rectPath(ctx, v, t.p[0], t.p[1], t.p[0] + t.size, t.p[1] + t.size);
+        ctx.fillStyle = t.minimap === null ? NO_MINIMAP : img === null ? UNREADABLE : EMPTY_MASK;
+        ctx.fill();
+      } else if (showMinimap && img === undefined && t.minimap !== null) wanted.push(t.minimap);
     }
     if (wanted.length) minimaps.request(wanted);
-    const dpr = window.devicePixelRatio || 1;
     if (showOutlines) {
       for (const t of area.tiles) {
-        const [X, Y] = toScreen(v, t.p[0], t.p[1] + t.size);
-        const px = t.size * v.s;
+        ctx.beginPath();
+        rectPath(ctx, v, t.p[0], t.p[1], t.p[0] + t.size, t.p[1] + t.size);
         ctx.strokeStyle = 'rgba(255,255,255,0.3)';
         ctx.lineWidth = 1;
-        ctx.strokeRect(X, Y, px, px);
-        if (px > 90 * dpr) {
+        ctx.stroke();
+        const [X0, Y0, X1, Y1] = screenBox(v, t.p[0], t.p[1], t.p[0] + t.size, t.p[1] + t.size);
+        if (X1 - X0 > 90 * dpr) {
           ctx.save();
-          ctx.beginPath();
-          ctx.rect(X, Y, px, px);
           ctx.clip();
           ctx.fillStyle = 'rgba(255,255,255,0.55)';
           ctx.font = `${11 * dpr}px "Segoe UI", sans-serif`;
-          ctx.fillText(shortTileName(t.name, worldName), X + 6 * dpr, Y + 16 * dpr);
+          ctx.textAlign = 'center';
+          ctx.fillText(shortTileName(t.name, worldName), (X0 + X1) / 2, (Y0 + Y1) / 2 - (Y1 - Y0) * 0.3);
           ctx.restore();
         }
       }
@@ -373,17 +538,26 @@ export function AreaMap2D(props: AreaMap2DProps) {
       if (X < -10 || Y < -10 || X > w + 10 || Y > h + 10) return;
       const hit = matches(i);
       ctx.globalAlpha = query !== '' && !hit ? 0.35 : 1;
+      const radius = keys[i].startsWith('layer:') && !hit ? r * 0.7 : r * (hit ? 1.3 : 1);
       ctx.beginPath();
-      ctx.arc(X, Y, keys[i].startsWith('layer:') && !hit ? r * 0.7 : r * (hit ? 1.3 : 1), 0, Math.PI * 2);
+      ctx.arc(X, Y, radius, 0, Math.PI * 2);
       ctx.fillStyle = tagColour(keys[i]);
       ctx.fill();
       ctx.lineWidth = hit || i === selected ? 2 * dpr : 1;
       ctx.strokeStyle = i === selected ? GOLD : hit ? '#fff' : '#111';
       ctx.stroke();
+      if (outside[i]) {
+        ctx.beginPath();
+        ctx.arc(X, Y, radius + 2.5 * dpr, 0, Math.PI * 2);
+        ctx.strokeStyle = '#ff6b6b';
+        ctx.lineWidth = 1.5 * dpr;
+        ctx.stroke();
+      }
     });
     ctx.globalAlpha = 1;
     shownXY.current = { xy, index };
     if (pin) drawPin(ctx, ...toScreen(v, pin[0], pin[1]), dpr);
+    drawCompass(ctx, v, h, dpr);
   };
 
   const pick = (p: PointerInfo) => {
@@ -400,7 +574,8 @@ export function AreaMap2D(props: AreaMap2DProps) {
     const src = area.sources[l.source];
     const chain = src ? area.chains[src.chain] : '';
     const label = (tagLabel.get(keys[i]) ?? keys[i]).replace(/^Tile layer: |^Zone set: /, '');
-    setTip({ x: p.cssX, y: p.cssY, text: `${l.name}  ·  ${label}${chain ? `\n${chain}` : ''}` });
+    const off = outside[i] ? '\nplaced outside the tiles' : '';
+    setTip({ x: p.cssX, y: p.cssY, text: `${l.name}  ·  ${label}${chain ? `\n${chain}` : ''}${off}` });
   };
 
   const onClick = (p: PointerInfo) => {
@@ -409,7 +584,7 @@ export function AreaMap2D(props: AreaMap2DProps) {
   };
 
   const fitKey = `area:${JSON.stringify(area.spec)}`;
-  const { canvasRef, redraw } = useCanvas2D({ bounds, draw, onHover, onClick, fitKey });
+  const { canvasRef, redraw } = useCanvas2D({ bounds, draw, onHover, onClick, fitKey, rot });
   useEffect(redraw, [minimaps.version, on, showMinimap, showOutlines, staticXY, query, selected, worldName, pin, place, redraw]);
 
   return (

@@ -12,9 +12,20 @@ export interface MapPrefs {
   quality: 512 | 1024;
   /** How far the 3D view draws models, in metres: they fade into fog towards it and aren't drawn past it. */
   drawDistance: number;
+  /** 2D on raw world axes (x right, y up) instead of the game's 45° orientation. */
+  rawAxes: boolean;
+  /** 2D world maps outline territories (arRegionBoundaries). */
+  regions: boolean;
 }
 
-export const DEFAULT_PREFS: MapPrefs = { defaultView: '2d', lastView: '2d', quality: 512, drawDistance: 600 };
+export const DEFAULT_PREFS: MapPrefs = {
+  defaultView: '2d',
+  lastView: '2d',
+  quality: 512,
+  drawDistance: 600,
+  rawAxes: false,
+  regions: false,
+};
 
 const KEY = 'hc.map';
 const EVENT = 'hc-map-prefs';
@@ -32,6 +43,8 @@ export function readMapPrefs(): MapPrefs {
         typeof p.drawDistance === 'number' && Number.isFinite(p.drawDistance)
           ? Math.min(Math.max(p.drawDistance, 150), 2000)
           : DEFAULT_PREFS.drawDistance,
+      rawAxes: p.rawAxes === true,
+      regions: p.regions === true,
     };
   } catch {
     return DEFAULT_PREFS;

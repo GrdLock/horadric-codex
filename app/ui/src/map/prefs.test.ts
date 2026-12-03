@@ -7,7 +7,7 @@ describe('map preferences', () => {
   test('start at 2D and survive bad stored values', () => {
     expect(readMapPrefs()).toEqual(DEFAULT_PREFS);
     localStorage.setItem('hc.map', '{"defaultView":"4d","quality":77,"drawDistance":99999}');
-    expect(readMapPrefs()).toEqual({ defaultView: '2d', lastView: '2d', quality: 512, drawDistance: 2000 });
+    expect(readMapPrefs()).toEqual({ ...DEFAULT_PREFS, drawDistance: 2000 });
     localStorage.setItem('hc.map', 'not json');
     expect(readMapPrefs()).toEqual(DEFAULT_PREFS);
   });

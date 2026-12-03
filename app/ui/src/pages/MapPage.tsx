@@ -570,6 +570,8 @@ function AreaPanel({
   pin,
   onClearPin,
   top,
+  rot,
+  setRot,
 }: {
   area: Area;
   view: MapView;
@@ -586,6 +588,8 @@ function AreaPanel({
   onClearPin: () => void;
   /** Shown first (the found place). */
   top?: ReactNode;
+  rot: boolean;
+  setRot: (v: boolean) => void;
 }) {
   const styles = useStyles();
   const [zoneFilter, setZoneFilter] = useState('');
@@ -659,6 +663,7 @@ function AreaPanel({
             onChange={(v) => setLayers({ ...layers, minimap: v })}
           />
           <Toggle label="Tile outlines" checked={layers.outlines} onChange={(v) => setLayers({ ...layers, outlines: v })} />
+          <Toggle label="Game orientation (45°)" checked={rot} onChange={setRot} />
           <Toggle
             label="Static scenery"
             checked={layers.scenery}
@@ -1068,6 +1073,7 @@ export function MapPage() {
           <div className={styles.body} ref={mapBody}>
             {view === '2d' ? (
               <AreaMap2D
+                rot={!prefs.rawAxes}
                 area={area}
                 minimaps={areaMinimaps}
                 on={on}
@@ -1133,6 +1139,8 @@ export function MapPage() {
               onOpen={openEntity}
               pin={pin}
               onClearPin={() => go(noPin, true)}
+              rot={!prefs.rawAxes}
+              setRot={(v) => setPrefs({ rawAxes: !v })}
               top={spec.kind === 'world' ? placeInfo : null}
             />
           </div>
@@ -1227,6 +1235,8 @@ export function MapPage() {
         {overview && (
           <div className={styles.body} ref={mapBody}>
             <WorldMap2D
+              rot={!prefs.rawAxes}
+              showRegions={prefs.regions}
               overview={overview}
               minimaps={worldMinimaps}
               areaSize={size}
@@ -1240,6 +1250,22 @@ export function MapPage() {
                 <Caption1 className={styles.muted}>
                   {overview.tiles.length.toLocaleString()} tiles · {overview.markers.length.toLocaleString()} global markers
                 </Caption1>
+              </Section>
+              <Section title="Show">
+                <Toggle
+                  label="Game orientation (45°)"
+                  title="Turn the map like the in-game map; off shows raw world axes (x right, y up)"
+                  checked={!prefs.rawAxes}
+                  onChange={(v) => setPrefs({ rawAxes: !v })}
+                />
+                <Toggle
+                  label="Territory outlines"
+                  count={overview.regions?.length ?? 0}
+                  disabled={!overview.regions?.length}
+                  title="The world's region boundaries (arRegionBoundaries)"
+                  checked={prefs.regions}
+                  onChange={(v) => setPrefs({ regions: v })}
+                />
               </Section>
               <Body1>
                 Click the map to open the {size} × {size} tiles around that point
