@@ -331,3 +331,16 @@ export function pathText(result: PathResult, plain: (s: string) => string = (s) 
   });
   return lines.join('\n');
 }
+
+/** A drawn hover card in viewport pixels. */
+export interface PillRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** Whether a viewport point falls on a drawn hover card. */
+export function inPill(r: PillRect | undefined, x: number, y: number): boolean {
+  return r !== undefined && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+}

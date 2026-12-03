@@ -73,6 +73,7 @@ import { DEFAULT_CURVE, EdgeCurveProgram, NodeOrbProgram, type CurveData, type O
 import {
   blend,
   buildSvg,
+  inPill,
   matchNodes,
   pathText,
   placeChain,
@@ -81,6 +82,7 @@ import {
   separate,
   type Disc,
   type LayoutRequest,
+  type PillRect,
   type SavedLayout,
 } from './graphTools';
 import { AddToNotebook } from '../notebooks/AddToNotebook';
@@ -194,6 +196,8 @@ const PIN_RING = '#4f8fd6';
 /** The starting file's ring (Horadric amber). */
 const ROOT_RING = '#e8c170';
 const LABEL_MAX = 42;
+/** Graphs with at most this many nodes label every node. */
+export const LABEL_ALL_BELOW = 60;
 const FONT = "'Segoe UI Variable Text', 'Segoe UI', sans-serif";
 /** The stage's colour behind the graph, for faded nodes and exported pictures. */
 const BACKDROP = { dark: '#14161c', light: '#f7f8fb' };
@@ -235,8 +239,9 @@ function labelDrawer(dark: boolean) {
   };
 }
 
-/** Hover card that follows the theme: the node at its left end, the name, then group and SNO. */
-function hoverDrawer(dark: boolean) {
+/** Hover card that follows the theme: the node at its left end, the name, then group and SNO. `onRect` gets where
+ * each card was drawn, so the pointer can rest on it. */
+function hoverDrawer(dark: boolean, onRect?: (node: string, rect: PillRect) => void) {
   return (ctx: CanvasRenderingContext2D, data: LabelData, settings: Settings<NodeAttrs, EdgeAttrs>) => {
     const size = settings.labelSize;
     const title = data.label ?? '';
@@ -250,6 +255,7 @@ function hoverDrawer(dark: boolean) {
     const h = Math.max(sub ? size * 2 + 14 : size + 12, data.size * 2 + 10);
     const left = data.x - data.size - 6;
     const right = textX + Math.max(w1, w2) + 12;
+    if (info) onRect?.(String(info.sno), { left, top: data.y - h / 2, right, bottom: data.y + h / 2 });
     ctx.save();
     ctx.shadowColor = dark ? 'rgba(0, 0, 0, 0.6)' : 'rgba(20, 30, 60, 0.25)';
     ctx.shadowBlur = 16;
@@ -562,6 +568,7 @@ export function GraphView({
     setPinned(pinnedCount(graph));
     setRestored(useSaved);
     graphRef.current = graph;
+    const pillRects = new Map<string, PillRect>();
     // Nodes are shaded orbs with a glow and links are curves blending from the source's colour to the target's
     // (programs.ts). Colours passed to WebGL stay opaque; the programs handle their own translucency.
     const backdrop = dark ? BACKDROP.dark : BACKDROP.light;
@@ -588,10 +595,12 @@ export function GraphView({
       minCameraRatio: 0.02,
       maxCameraRatio: 8,
       defaultDrawNodeLabel: labelDrawer(dark),
-      defaultDrawNodeHover: hoverDrawer(dark),
+      defaultDrawNodeHover: hoverDrawer(dark, (node, rect) => pillRects.set(node, rect)),
       nodeReducer: (node, attrs) => {
         const focus = hoveredRef.current ?? selectedRef.current;
         const out: Partial<NodeDisplayData> & NodeAttrs = { ...attrs };
+        // small graphs name every node
+        if (graph.order <= LABEL_ALL_BELOW) out.forceLabel = true;
         if (attrs.info.depth === 0 && attrs.sno === rootSno) {
           out.ring = ROOT_RING;
           out.glow = 1;
@@ -604,6 +613,8 @@ export function GraphView({
           out.forceLabel = true;
           out.zIndex = 2;
         }
+        // the hovered node keeps its card while the pointer rests on the card itself
+        if (node === hoveredRef.current) out.highlighted = true;
         if (node === selectedRef.current) {
           out.highlighted = true;
           out.ring = selectRing;
@@ -651,22 +662,50 @@ export function GraphView({
     });
     rendererRef.current = renderer;
 
-    renderer.on('enterNode', ({ node }) => {
+    // The hover card stays while the pointer is over the orb or the card; clicking the card selects the node.
+    let overNode = false;
+    const setHover = (node: string | null) => {
+      if (hoveredRef.current === node) return;
       hoveredRef.current = node;
-      container.style.cursor = 'pointer';
+      container.style.cursor = node ? 'pointer' : '';
       renderer.refresh({ skipIndexation: true });
+    };
+    const pillAt = (x: number, y: number): string | null => {
+      const node = hoveredRef.current;
+      return node && inPill(pillRects.get(node), x, y) ? node : null;
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (overNode || !hoveredRef.current) return;
+      const box = container.getBoundingClientRect();
+      if (!pillAt(e.clientX - box.left, e.clientY - box.top)) setHover(null);
+    };
+    const onPointerLeave = () => {
+      overNode = false;
+      setHover(null);
+    };
+    container.addEventListener('pointermove', onPointerMove);
+    container.addEventListener('pointerleave', onPointerLeave);
+    renderer.on('enterNode', ({ node }) => {
+      overNode = true;
+      pillRects.clear();
+      setHover(node);
     });
-    renderer.on('leaveNode', () => {
-      hoveredRef.current = null;
-      container.style.cursor = '';
-      renderer.refresh({ skipIndexation: true });
+    renderer.on('leaveNode', ({ event }) => {
+      overNode = false;
+      if (!pillAt(event.x, event.y)) setHover(null);
     });
-    renderer.on('clickNode', ({ node }) => {
+    const select = (node: string) => {
       selectedRef.current = node;
       setSelected(node);
       renderer.refresh({ skipIndexation: true });
-    });
-    renderer.on('clickStage', () => {
+    };
+    renderer.on('clickNode', ({ node }) => select(node));
+    renderer.on('clickStage', ({ event }) => {
+      const onCard = pillAt(event.x, event.y);
+      if (onCard) {
+        select(onCard);
+        return;
+      }
       selectedRef.current = null;
       setSelected(null);
       renderer.refresh({ skipIndexation: true });
@@ -728,6 +767,9 @@ export function GraphView({
     setRevision((r) => r + 1);
     return () => {
       stopLayoutRef.current?.();
+      container.removeEventListener('pointermove', onPointerMove);
+      container.removeEventListener('pointerleave', onPointerLeave);
+      hoveredRef.current = null;
       renderer.kill();
       rendererRef.current = null;
       graphRef.current = null;

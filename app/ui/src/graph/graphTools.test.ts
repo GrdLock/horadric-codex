@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { blend, buildSvg, matchNodes, placeChain, readLayout, sameRequest, separate, type LayoutRequest } from './graphTools';
+import { blend, buildSvg, inPill, matchNodes, placeChain, readLayout, sameRequest, separate, type LayoutRequest } from './graphTools';
 
 // Invented names (no game content).
 const items = [
@@ -108,5 +108,16 @@ describe('graph tools', () => {
     const before = placeChain(['z', 'a'], known, 8);
     expect(before.get('z')!.x).toBeCloseTo(-8);
     expect(placeChain(['p', 'q'], new Map()).size).toBe(2);
+  });
+});
+
+describe('hover card', () => {
+  test('a point is on the card only inside its rect', () => {
+    const r = { left: 10, top: 20, right: 110, bottom: 44 };
+    expect(inPill(r, 10, 20)).toBe(true);
+    expect(inPill(r, 60, 30)).toBe(true);
+    expect(inPill(r, 111, 30)).toBe(false);
+    expect(inPill(r, 60, 45)).toBe(false);
+    expect(inPill(undefined, 60, 30)).toBe(false);
   });
 });
