@@ -1,5 +1,6 @@
 //! Horadric Codex core: indexing, queries, diffs and logic rendering shared by the app, CLI and MCP server.
 
+pub mod casc;
 pub mod compare;
 pub mod doc;
 pub mod entity;
@@ -9,6 +10,7 @@ pub mod fielddiff;
 pub mod graph;
 pub mod hash;
 pub mod index;
+pub mod install;
 pub mod layout;
 pub mod logic;
 pub mod paths;

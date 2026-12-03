@@ -10,13 +10,14 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
+use codex_core::casc::{Casc, PayloadKind};
 use codex_core::compare::{self, FieldProgress, Filter};
 use codex_core::doc::{ChildOptions, Doc};
 use codex_core::entity::{self, RefKind};
 use codex_core::enums::{self, EnumTable};
 use codex_core::graph::{self, Direction, GraphRequest};
 use codex_core::placement::PlacementCache;
-use codex_core::{index, layout, logic, paths, registry, schema, search};
+use codex_core::{index, install, layout, logic, paths, registry, schema, search};
 use serde::Serialize;
 
 #[derive(Parser)]
@@ -203,6 +204,32 @@ enum Command {
         /// Include rows the noise rules filter out.
         #[arg(long)]
         noise: bool,
+    },
+    /// Read-only look at a Diablo IV install's storage (CASC). Prints only; never writes files.
+    Casc {
+        #[command(subcommand)]
+        command: CascCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum CascCommand {
+    /// Diablo IV installs found in the usual folders.
+    Installs,
+    /// Version, build key and how many payloads the install lists.
+    Info {
+        /// Install folder (default: the first one found).
+        #[arg(long)]
+        install: Option<PathBuf>,
+    },
+    /// Where one payload lives and whether it can be read: size, spans, encrypted or not.
+    Stat {
+        sno: u32,
+        /// payload or paylow (a texture's low mips).
+        #[arg(long, default_value = "payload")]
+        kind: String,
+        #[arg(long)]
+        install: Option<PathBuf>,
     },
 }
 
@@ -563,6 +590,7 @@ fn run(cli: Cli) -> Result<String> {
                 serde_json::to_string_pretty(&compare::summary(&conn)?)?
             }
         }
+        Command::Casc { command } => run_casc(command)?,
         Command::Diff {
             key,
             build,
@@ -782,4 +810,71 @@ mod tests {
         assert_eq!(out[0].hash, 4_062_401);
         assert_eq!(out[0].hex, "0x003dfcc1");
     }
+}
+
+fn open_install(path: Option<PathBuf>) -> Result<Casc> {
+    let path = match path {
+        Some(p) => p,
+        None => install::detect()
+            .into_iter()
+            .find(install::InstallInfo::usable)
+            .map(|i| PathBuf::from(i.path))
+            .context("no Diablo IV install found; pass --install <folder>")?,
+    };
+    Casc::open(&path).with_context(|| format!("opening {}", path.display()))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CascInfo<'a> {
+    install: String,
+    build: &'a codex_core::casc::BuildInfo,
+    stats: &'a codex_core::casc::CascStats,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CascStat {
+    sno: u32,
+    kind: PayloadKind,
+    listed: bool,
+    spans: Vec<codex_core::casc::SpanInfo>,
+    /// ok, missing, notLocal, encrypted, unsupported, corrupt or io.
+    status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    size: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<String>,
+    elapsed_ms: f64,
+}
+
+fn run_casc(command: CascCommand) -> Result<String> {
+    Ok(match command {
+        CascCommand::Installs => serde_json::to_string_pretty(&install::detect())?,
+        CascCommand::Info { install } => {
+            let casc = open_install(install)?;
+            serde_json::to_string_pretty(&CascInfo {
+                install: casc.install.display().to_string(),
+                build: &casc.info,
+                stats: &casc.stats,
+            })?
+        }
+        CascCommand::Stat { sno, kind, install } => {
+            let kind = PayloadKind::parse(&kind).context("--kind is payload or paylow")?;
+            let casc = open_install(install)?;
+            let t0 = Instant::now();
+            let spans = casc.stat(kind, sno).unwrap_or_default();
+            let read = casc.read(kind, sno);
+            serde_json::to_string_pretty(&CascStat {
+                sno,
+                kind,
+                listed: casc.has(kind, sno),
+                spans,
+                status: read.as_ref().map(|_| "ok").unwrap_or_else(|e| e.kind()),
+                size: read.as_ref().ok().map(Vec::len),
+                detail: read.err().map(|e| e.to_string()),
+                elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
+            })?
+        }
+    })
 }
