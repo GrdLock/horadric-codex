@@ -26,7 +26,9 @@ const searchRoute = createRoute({
   path: '/search',
   validateSearch: (search: Record<string, unknown>): SearchSearch => {
     const out: SearchSearch = {};
-    if (typeof search.q === 'string' && search.q.length > 0) out.q = search.q;
+    // a query of digits arrives as a number when the URL was typed or pasted
+    if (typeof search.q === 'number' && Number.isFinite(search.q)) out.q = String(search.q);
+    else if (typeof search.q === 'string' && search.q.length > 0) out.q = search.q;
     // set by the top search box: open the file when the query names exactly one
     if (search.open === true || search.open === 'true' || search.open === 1 || search.open === '1') out.open = true;
     return out;

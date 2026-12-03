@@ -141,7 +141,13 @@ export type HitKind =
   | 'labelHash'
   | 'handle'
   | 'number'
-  | 'float';
+  | 'float'
+  | 'rowName'
+  | 'message'
+  | 'missing';
+
+/** What a search looks through (the core's `Scope`). */
+export type SearchScope = 'names' | 'display' | 'text' | 'ids' | 'rows' | 'messages' | 'missing' | 'values';
 
 export interface Hit {
   kind: HitKind;
@@ -208,9 +214,90 @@ export async function buildLog(buildId: string, limit = 200): Promise<LogEntry[]
   return invoke<LogEntry[]>('build_log', { buildId, limit });
 }
 
-export async function search(buildId: string, query: string, limit = 200): Promise<SearchResults> {
+export interface SearchOptions {
+  /** Hits per kind (default 200). */
+  limit?: number;
+  /** Kinds to look through; none = all. */
+  scopes?: SearchScope[];
+  /** Groups to keep; none = all. */
+  groups?: string[];
+}
+
+export async function search(buildId: string, query: string, options: SearchOptions = {}): Promise<SearchResults> {
   requireTauri();
-  return invoke<SearchResults>('search', { buildId, query, limit });
+  const { limit = 200, scopes, groups } = options;
+  const args: Record<string, unknown> = { buildId, query, limit };
+  if (scopes?.length) args.scopes = scopes;
+  if (groups?.length) args.groups = groups;
+  return invoke<SearchResults>('search', args);
+}
+
+export interface FieldMatch {
+  /** The field's path with indexes (`.arSeasons[0]`), or with `[]` for a compare. */
+  path: string;
+  value: string;
+  /** The older build's value (changed-since queries only). */
+  old: string | null;
+}
+
+export interface FieldFile {
+  file: FileBrief;
+  matches: FieldMatch[];
+  more: number;
+}
+
+export interface FieldHits {
+  query: string;
+  group: string;
+  groupFiles: number;
+  scanned: number;
+  total: number;
+  files: FieldFile[];
+  narrowedBy: string | null;
+  skipped: number;
+  /** [older label, newer label] for a changed-since query. */
+  changed: [string, string] | null;
+  elapsedMs: number;
+}
+
+/** A field query (`Recipe.bRecipeIsHidden = 1`); with `since` (an older build id), only fields that changed. */
+export async function fieldQuery(buildId: string, query: string, since?: string, limit = 1000): Promise<FieldHits> {
+  requireTauri();
+  return invoke<FieldHits>('field_query', { buildId, query, since: since ?? null, limit });
+}
+
+export async function cancelFieldQuery(): Promise<void> {
+  if (!inTauri()) return;
+  await invoke('field_query_cancel');
+}
+
+/** Files read so far by the running field query. Returns an unsubscribe function. */
+export async function onFieldQueryEvent(handler: (e: { done: number; total: number }) => void): Promise<() => void> {
+  if (!inTauri()) return () => undefined;
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<{ done: number; total: number }>('field-query', (e) => handler(e.payload));
+}
+
+export interface FieldStat {
+  /** `tRequirementsToBeActive.arSeasons[]` */
+  path: string;
+  /** Sampled files holding it. */
+  files: number;
+  kind: 'number' | 'text' | 'reference' | 'null' | 'mixed';
+  examples: string[];
+}
+
+export interface GroupFields {
+  group: string;
+  groupFiles: number;
+  sampled: number;
+  fields: FieldStat[];
+}
+
+/** A group's fields from a sample of its files (for the query builder). */
+export async function groupFields(buildId: string, group: string, sample = 400): Promise<GroupFields> {
+  requireTauri();
+  return invoke<GroupFields>('group_fields', { buildId, group, sample });
 }
 
 /** Keeps (or updates, or resumes) a compressed copy of a build's export in the app data folder. */
@@ -526,7 +613,7 @@ export async function graphPath(buildId: string, request: PathRequest): Promise<
 }
 
 /** Asks where to save a PNG, SVG or Markdown file and writes it there. Returns the path, or null when cancelled. */
-export async function saveFile(bytes: Uint8Array, fileName: string, kind: 'png' | 'svg' | 'md'): Promise<string | null> {
+export async function saveFile(bytes: Uint8Array, fileName: string, kind: 'png' | 'svg' | 'md' | 'csv'): Promise<string | null> {
   requireTauri();
   return invoke<string | null>('save_file', bytes, {
     headers: { 'x-file-name': encodeURIComponent(fileName), 'x-file-kind': kind },
@@ -620,6 +707,8 @@ export type LogicPart =
   | { t: 'text'; text: string }
   | { t: 'value'; text: string }
   | { t: 'link'; link: JsonLink }
+  /** A server message: the files sending or listening for it can be listed. */
+  | { t: 'message'; text: string }
   | {
       t: 'enum';
       field: string;

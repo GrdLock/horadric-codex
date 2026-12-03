@@ -4,25 +4,79 @@ import {
   Body1,
   Button,
   Caption1,
+  Dropdown,
   Link,
   makeStyles,
+  Menu,
+  MenuButton,
+  MenuItem,
+  MenuItemCheckbox,
+  MenuList,
+  MenuPopover,
+  MenuTrigger,
   mergeClasses,
   MessageBar,
   MessageBarBody,
+  Option,
   SearchBox,
   Spinner,
   Text,
   ToggleButton,
+  Tooltip,
   tokens,
 } from '@fluentui/react-components';
-import { useQuery } from '@tanstack/react-query';
+import {
+  ArrowDownloadRegular,
+  FilterRegular,
+  DismissRegular,
+  MapRegular,
+  StarFilled,
+  StarRegular,
+} from '@fluentui/react-icons';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { search, type Hit, type HitKind } from '../api';
-import { useBuilds } from '../builds';
+import {
+  cancelFieldQuery,
+  fieldQuery,
+  groupCounts,
+  onFieldQueryEvent,
+  saveFile,
+  search,
+  type FieldHits,
+  type SearchResults,
+  type SearchScope,
+} from '../api';
+import { isSearchable, useBuilds } from '../builds';
+import { useBusyTask } from '../busy/Busy';
 import { formatCount, splitHighlights } from '../format';
-import { PageHeader } from './PageHeader';
+import { placeLink, sceneOnMap, worldOnMap } from '../map/links';
 import { nameOf } from '../names';
+import { FieldBuilder } from '../search/FieldBuilder';
+import {
+  applyFilters,
+  CATEGORIES,
+  CATEGORY_LABEL,
+  countBy,
+  fieldRow,
+  forgetRecent,
+  hitRow,
+  looksLikeFieldQuery,
+  recentSearches,
+  rememberSearch,
+  savedSearches,
+  SCOPES,
+  SORT_LABEL,
+  sortRows,
+  toCsv,
+  toggleSaved,
+  toMarkdown,
+  type Category,
+  type Row,
+  type SavedSearch,
+  type SortKey,
+} from '../search/model';
+import { PageHeader } from './PageHeader';
 
 const useStyles = makeStyles({
   page: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 },
@@ -32,7 +86,7 @@ const useStyles = makeStyles({
     minHeight: 0,
     overflow: 'auto',
     outline: 'none',
-    marginTop: '8px',
+    marginTop: '4px',
     borderRadius: tokens.borderRadiusMedium,
   },
   row: {
@@ -47,21 +101,26 @@ const useStyles = makeStyles({
     ':hover': { backgroundColor: tokens.colorSubtleBackgroundHover },
   },
   active: { backgroundColor: tokens.colorSubtleBackgroundSelected },
-  kind: { flexShrink: 0, width: '104px', paddingTop: '2px' },
-  main: { display: 'flex', flexDirection: 'column', minWidth: 0, gap: '1px' },
+  kind: { flexShrink: 0, width: '128px', paddingTop: '2px', display: 'flex', flexDirection: 'column', gap: '2px', alignItems: 'flex-start' },
+  main: { display: 'flex', flexDirection: 'column', minWidth: 0, gap: '1px', flex: '1 1 auto' },
+  actions: { flexShrink: 0, display: 'flex', alignItems: 'flex-start', gap: '4px' },
   title: { fontWeight: tokens.fontWeightSemibold, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   sub: { color: tokens.colorNeutralForeground2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   mono: { fontFamily: tokens.fontFamilyMonospace },
-  detail: { color: tokens.colorNeutralForeground2 },
+  detail: { color: tokens.colorNeutralForeground2, overflowWrap: 'anywhere' },
   mark: {
     backgroundColor: tokens.colorPaletteYellowBackground2,
     color: tokens.colorNeutralForeground1,
     borderRadius: '2px',
   },
   empty: { color: tokens.colorNeutralForeground2, marginTop: '12px' },
-  queryRow: { display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px' },
-  queryBox: { flex: '1 1 auto', maxWidth: '720px' },
+  queryRow: { display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap' },
+  queryBox: { flex: '1 1 320px', maxWidth: '720px' },
+  options: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '8px' },
   chips: { display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' },
+  lists: { display: 'flex', gap: '32px', flexWrap: 'wrap', marginTop: '16px' },
+  listCol: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: '240px' },
+  listItem: { display: 'flex', alignItems: 'center', gap: '4px' },
 });
 
 /** Search route parameters: the query, and whether to open the file it names exactly (set by the top box). */
@@ -70,45 +129,7 @@ export interface SearchSearch {
   open?: boolean;
 }
 
-type Category = 'names' | 'display' | 'text' | 'hashes' | 'numbers';
-
-const CATEGORY_KINDS: Record<Category, HitKind[]> = {
-  names: ['sno', 'name', 'nameContains'],
-  display: ['display'],
-  text: ['text'],
-  hashes: ['gbid', 'labelHash', 'handle'],
-  numbers: ['number', 'float'],
-};
-
-const CATEGORY_LABEL: Record<Category, string> = {
-  names: 'Files',
-  display: 'Display names',
-  text: 'Text',
-  hashes: 'GBIDs & hashes',
-  numbers: 'Numbers',
-};
-
-const KIND_LABEL: Record<HitKind, string> = {
-  sno: 'SNO id',
-  name: 'Name',
-  nameContains: 'Name',
-  display: 'Display name',
-  text: 'Text',
-  gbid: 'GBID',
-  labelHash: 'Label hash',
-  handle: 'Handle',
-  number: 'Number',
-  float: 'Decimal',
-};
-
-const CATEGORIES = Object.keys(CATEGORY_LABEL) as Category[];
-
-function categoryOf(kind: HitKind): Category {
-  for (const [cat, kinds] of Object.entries(CATEGORY_KINDS)) {
-    if (kinds.includes(kind)) return cat as Category;
-  }
-  return 'names';
-}
+const MAP_GROUPS = new Set(['World', 'Scene', 'LevelArea', 'Subzone']);
 
 function Highlighted({ text }: { text: string }) {
   const styles = useStyles();
@@ -127,15 +148,37 @@ function Highlighted({ text }: { text: string }) {
   );
 }
 
-function HitRow({ hit, exact }: { hit: Hit; exact: boolean }) {
+function ResultRow({
+  row,
+  exact,
+  showBuild,
+  onMap,
+  onOpenReferrer,
+}: {
+  row: Row;
+  exact: boolean;
+  showBuild: boolean;
+  onMap: (() => void) | null;
+  onOpenReferrer: (() => void) | null;
+}) {
   const styles = useStyles();
-  const target = hit.entity ?? hit.file;
+  const t = row.target;
+  const missing = row.category === 'missing';
   return (
     <>
       <div className={styles.kind}>
-        <Badge appearance="tint" color={hit.kind === 'text' ? 'informative' : 'brand'} size="small">
-          {KIND_LABEL[hit.kind]}
+        <Badge
+          appearance="tint"
+          color={missing ? 'danger' : row.category === 'text' ? 'informative' : row.category === 'fields' ? 'success' : 'brand'}
+          size="small"
+        >
+          {row.label}
         </Badge>
+        {showBuild && (
+          <Badge appearance="outline" size="small">
+            {row.buildLabel}
+          </Badge>
+        )}
         {exact && (
           <Badge appearance="filled" color="success" size="small">
             Exact
@@ -143,91 +186,252 @@ function HitRow({ hit, exact }: { hit: Hit; exact: boolean }) {
         )}
       </div>
       <div className={styles.main}>
-        <Text className={styles.title}>{nameOf(target.display, target.name, target.sno)}</Text>
+        <Text className={styles.title}>{missing ? `SNO ${t.sno}${t.name ? ` · ${t.name}` : ''}` : nameOf(t.display, t.name, t.sno)}</Text>
         <Caption1 className={styles.sub}>
-          {target.group} · <span className={styles.mono}>{target.name}</span> · SNO {target.sno}
-          {hit.entity && (
+          {missing ? (
+            <>{t.group} · not in this build</>
+          ) : (
+            <>
+              {t.group} · <span className={styles.mono}>{t.name}</span> · SNO {t.sno}
+            </>
+          )}
+          {row.via && (
             <>
               {' '}
-              · in <span className={styles.mono}>{hit.file.name}</span>
+              · in <span className={styles.mono}>{row.via.name}</span>
             </>
           )}
         </Caption1>
-        {hit.detail && (
+        {row.detail && (
           <Caption1 className={styles.detail}>
-            <Highlighted text={hit.detail} />
+            <Highlighted text={row.detail} />
           </Caption1>
+        )}
+      </div>
+      <div className={styles.actions}>
+        {onOpenReferrer && (
+          <Button
+            size="small"
+            appearance="subtle"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenReferrer();
+            }}
+          >
+            Open the referencing file
+          </Button>
+        )}
+        {onMap && (
+          <Tooltip content="Show on the map" relationship="label">
+            <Button
+              size="small"
+              appearance="subtle"
+              icon={<MapRegular />}
+              onClick={(e) => {
+                e.stopPropagation();
+                onMap();
+              }}
+            />
+          </Tooltip>
         )}
       </div>
     </>
   );
 }
 
+function SearchList({
+  title,
+  items,
+  onPick,
+  onRemove,
+  removeLabel,
+}: {
+  title: string;
+  items: SavedSearch[];
+  onPick: (q: string) => void;
+  onRemove: (q: string) => void;
+  removeLabel: string;
+}) {
+  const styles = useStyles();
+  if (items.length === 0) return null;
+  return (
+    <div className={styles.listCol} role="group" aria-label={title}>
+      <Text weight="semibold">{title}</Text>
+      {items.map((s) => (
+        <div key={s.q} className={styles.listItem}>
+          <Link onClick={() => onPick(s.q)} className={styles.mono}>
+            {s.q}
+          </Link>
+          <Tooltip content={removeLabel} relationship="label">
+            <Button size="small" appearance="subtle" icon={<DismissRegular />} onClick={() => onRemove(s.q)} />
+          </Tooltip>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const ALL_SCOPES = new Set<SearchScope>(SCOPES);
+
 export function SearchPage() {
   const styles = useStyles();
   const navigate = useNavigate();
-  const { q, open: openExact } = useSearch({ strict: false }) as SearchSearch;
+  const params = useSearch({ strict: false }) as SearchSearch;
+  const q = params.q === undefined ? undefined : String(params.q);
+  const openExact = params.open;
   const { selected, builds } = useBuilds();
-  // Kinds of result to show; none picked shows them all. Kept while the query is refined.
-  const [picked, setPicked] = useState<Set<Category>>(() => new Set());
+  const searchable = useMemo(() => builds.filter(isSearchable), [builds]);
+
+  // What to search (kept across queries).
+  const [scopes, setScopes] = useState<Set<SearchScope>>(() => new Set(ALL_SCOPES));
+  const [fieldsOn, setFieldsOn] = useState(true);
+  const [buildPick, setBuildPick] = useState<string[] | null>(null);
+  const [since, setSince] = useState<string | null>(null);
+  const [serverGroups, setServerGroups] = useState<string[] | null>(null);
+  // How to show the results (kept while the query is refined).
+  const [cats, setCats] = useState<Set<Category>>(() => new Set());
+  const [groupPick, setGroupPick] = useState<Set<string>>(() => new Set());
+  const [sort, setSort] = useState<SortKey>('relevance');
+  const [builder, setBuilder] = useState(false);
+  const [recent, setRecent] = useState<SavedSearch[]>(() => recentSearches());
+  const [saved, setSaved] = useState<SavedSearch[]>(() => savedSearches());
   const [active, setActive] = useState(0);
   const [draft, setDraft] = useState(q ?? '');
+  const [note, setNote] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLInputElement>(null);
 
   const query = q?.trim() ?? '';
   useEffect(() => setDraft(q ?? ''), [q]);
   useEffect(() => boxRef.current?.focus(), []);
+  useEffect(() => {
+    if (query) setRecent(rememberSearch(query));
+  }, [query]);
 
-  const { data, isFetching, error } = useQuery({
-    queryKey: ['search', selected?.id, selected?.indexedAt, query],
-    queryFn: () => search(selected!.id, query),
-    enabled: Boolean(selected && query),
+  // the builds searched: the picked ones still searchable, else the selected build
+  const buildIds = useMemo(() => {
+    const ok = (buildPick ?? []).filter((id) => searchable.some((b) => b.id === id));
+    return ok.length > 0 ? ok : selected ? [selected.id] : [];
+  }, [buildPick, searchable, selected]);
+  const labelOf = (id: string) => searchable.find((b) => b.id === id)?.label ?? id;
+  const stampOf = (id: string) => searchable.find((b) => b.id === id)?.indexedAt ?? null;
+
+  const groupsQuery = useQuery({
+    queryKey: ['groupCounts', buildIds[0]],
+    queryFn: () => groupCounts(buildIds[0]),
+    enabled: buildIds.length > 0,
   });
+  const groupNames = useMemo(() => (groupsQuery.data ?? []).map((g) => g.group), [groupsQuery.data]);
+  const isField = fieldsOn && looksLikeFieldQuery(query, groupNames);
+  const scopeList = scopes.size === SCOPES.length ? [] : [...scopes];
+  const sinceOk = isField && since && since !== buildIds[0] ? since : null;
+
+  const results = useQueries({
+    queries: buildIds.map((id) => ({
+      queryKey: isField
+        ? ['fieldQuery', id, stampOf(id), query, sinceOk]
+        : ['search', id, stampOf(id), query, scopeList.join(','), (serverGroups ?? []).join(',')],
+      queryFn: (): Promise<SearchResults | FieldHits> =>
+        isField
+          ? fieldQuery(id, query, sinceOk ?? undefined)
+          : search(id, query, { scopes: scopeList, groups: serverGroups ?? undefined }),
+      enabled: Boolean(query),
+      staleTime: 60_000,
+    })),
+  });
+  const isFetching = results.some((r) => r.isFetching);
+  const error = results.find((r) => r.error)?.error;
+  const loaded = results.every((r) => r.data || r.error || !query);
+
+  // field queries read files: show progress and let the user stop
+  const [fieldProgress, setFieldProgress] = useState<{ done: number; total: number } | null>(null);
+  const fieldRunning = isField && isFetching;
+  useEffect(() => {
+    if (!fieldRunning) {
+      setFieldProgress(null);
+      return;
+    }
+    let off: (() => void) | undefined;
+    let alive = true;
+    void onFieldQueryEvent((e) => setFieldProgress(e)).then((u) => (alive ? (off = u) : u()));
+    return () => {
+      alive = false;
+      off?.();
+    };
+  }, [fieldRunning]);
+  useBusyTask(
+    fieldRunning && !sinceOk
+      ? {
+          title: 'Running the field query',
+          detail: fieldProgress ? `Read ${formatCount(fieldProgress.done)} of ${formatCount(fieldProgress.total)} files` : query,
+          progress: fieldProgress && fieldProgress.total > 0 ? fieldProgress.done / fieldProgress.total : null,
+          onCancel: () => void cancelFieldQuery(),
+        }
+      : null,
+  );
+
+  const first = results[0]?.data;
+  const firstSearch = first && 'hits' in first ? first : null;
 
   // From the top box, a query that names exactly one file opens it; this page stays out of the history.
   useEffect(() => {
-    if (!openExact || !selected || !data?.exact || data.query !== query) return;
+    if (!openExact || buildIds.length !== 1 || !firstSearch?.exact || firstSearch.query !== query) return;
     void navigate({
       to: '/entity/$build/$sno',
-      params: { build: selected.id, sno: String(data.exact.sno) },
+      params: { build: buildIds[0], sno: String(firstSearch.exact.sno) },
       search: { found: query },
       replace: true,
     });
-  }, [openExact, selected, data, query, navigate]);
+  }, [openExact, buildIds, firstSearch, query, navigate]);
 
-  const counts = useMemo(() => {
-    const c: Record<Category, number> = { names: 0, display: 0, text: 0, hashes: 0, numbers: 0 };
-    for (const hit of data?.hits ?? []) c[categoryOf(hit.kind)] += 1;
-    return c;
-  }, [data]);
+  const all = useMemo(() => {
+    const rows: Row[] = [];
+    results.forEach((r, bi) => {
+      const id = buildIds[bi];
+      const data = r.data;
+      if (!data || !id) return;
+      const label = labelOf(id);
+      // interleave builds: rank = position × builds + build index
+      if ('hits' in data) data.hits.forEach((h, i) => rows.push(hitRow(h, id, label, i * buildIds.length + bi)));
+      else data.files.forEach((f, i) => rows.push(fieldRow(f, id, label, i * buildIds.length + bi)));
+    });
+    return rows;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [results.map((r) => r.dataUpdatedAt).join(','), buildIds.join(',')]);
 
-  const all = useMemo(() => data?.hits ?? [], [data]);
-  const hits = useMemo(
-    () => (picked.size === 0 ? all : all.filter((h) => picked.has(categoryOf(h.kind)))),
-    [all, picked],
-  );
-  const hidden = all.length - hits.length;
-  const exactSno = data?.exact?.sno;
-  const exactIndex = exactSno === undefined ? -1 : hits.findIndex((h) => (h.entity ?? h.file).sno === exactSno);
+  const counts = useMemo(() => countBy(all), [all]);
+  const rows = useMemo(() => sortRows(applyFilters(all, { categories: cats, groups: groupPick }), sort), [all, cats, groupPick, sort]);
+  const hidden = all.length - rows.length;
+  const filtered = cats.size > 0 || groupPick.size > 0;
+  const exactSno = buildIds.length === 1 ? firstSearch?.exact?.sno : undefined;
+  const exactIndex = exactSno === undefined ? -1 : rows.findIndex((r) => r.target.sno === exactSno && r.category !== 'missing');
+  const truncated = results.some((r) => r.data && 'truncated' in r.data && r.data.truncated.length > 0);
+  const fieldData = results.map((r) => r.data).filter((d): d is FieldHits => Boolean(d && 'files' in d));
+  const elapsed = Math.max(0, ...results.map((r) => (r.data ? r.data.elapsedMs : 0)));
 
-  useEffect(() => setActive(0), [data, picked]);
+  useEffect(() => setActive(0), [all, cats, groupPick, sort]);
 
-  const submit = () => {
-    const next = draft.trim();
+  const run = (text: string) => {
+    const next = text.trim();
+    setDraft(next);
     void navigate({ to: '/search', search: next ? { q: next } : {} });
   };
-  const toggle = (cat: Category) =>
-    setPicked((prev) => {
+  const submit = () => run(draft);
+  const toggleCat = (c: Category) =>
+    setCats((prev) => {
       const next = new Set(prev);
-      if (next.has(cat)) next.delete(cat);
-      else next.add(cat);
+      if (next.has(c)) next.delete(c);
+      else next.add(c);
       return next;
     });
-  const clearFilters = () => setPicked(new Set());
+  const clearFilters = () => {
+    setCats(new Set());
+    setGroupPick(new Set());
+    setServerGroups(null);
+  };
 
   const virtualizer = useVirtualizer({
-    count: hits.length,
+    count: rows.length,
     getScrollElement: () => listRef.current,
     estimateSize: () => 64,
     overscan: 12,
@@ -235,16 +439,51 @@ export function SearchPage() {
     initialRect: { width: 800, height: 600 },
   });
 
-  const open = (hit: Hit) => {
-    if (!selected) return;
-    const target = hit.entity ?? hit.file;
-    void navigate({ to: '/entity/$build/$sno', params: { build: selected.id, sno: String(target.sno) } });
+  const openFile = (build: string, sno: number) =>
+    void navigate({ to: '/entity/$build/$sno', params: { build, sno: String(sno) } });
+  const open = (row: Row) => {
+    if (row.category === 'missing') {
+      if (row.hit?.entity) openFile(row.build, row.hit.entity.sno);
+      return;
+    }
+    openFile(row.build, row.target.sno);
+  };
+  const mapAction = (row: Row) => {
+    if (row.category === 'missing' || !MAP_GROUPS.has(row.target.group)) return null;
+    const sno = row.target.sno;
+    const s =
+      row.target.group === 'World'
+        ? worldOnMap(row.build, sno)
+        : row.target.group === 'Scene'
+          ? sceneOnMap(row.build, sno)
+          : placeLink(row.build, sno);
+    return () => void navigate({ to: '/map', search: s });
+  };
+
+  const exportTitle = `Search: ${query}${buildIds.length > 1 ? '' : ` (${labelOf(buildIds[0] ?? '')})`}`;
+  const copy = async (text: string, what: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setNote(`Copied ${formatCount(rows.length)} results as ${what}.`);
+    } catch {
+      setNote(`Couldn't copy to the clipboard.`);
+    }
+  };
+  const save = async (kind: 'csv' | 'md') => {
+    const text = kind === 'csv' ? toCsv(rows) : toMarkdown(rows, exportTitle);
+    const name = `search-${query.replace(/[^\w.-]+/g, '_').slice(0, 40) || 'results'}.${kind}`;
+    try {
+      const where = await saveFile(new TextEncoder().encode(text), name, kind);
+      if (where) setNote(`Saved ${formatCount(rows.length)} results to ${where}.`);
+    } catch (e) {
+      setNote(String(e));
+    }
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const move = (delta: number) => {
       event.preventDefault();
-      const next = Math.max(0, Math.min(hits.length - 1, active + delta));
+      const next = Math.max(0, Math.min(rows.length - 1, active + delta));
       setActive(next);
       virtualizer.scrollToIndex(next, { align: 'auto' });
     };
@@ -252,11 +491,115 @@ export function SearchPage() {
     else if (event.key === 'ArrowUp' || event.key === 'k') move(-1);
     else if (event.key === 'PageDown') move(10);
     else if (event.key === 'PageUp') move(-10);
-    else if (event.key === 'Enter' && hits[active]) {
+    else if (event.key === 'Enter' && rows[active]) {
       event.preventDefault();
-      open(hits[active]);
+      open(rows[active]);
     }
   };
+
+  const isSaved = saved.some((s) => s.q === query);
+  const groupEntries = [...counts.groups.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+
+  const options = (
+    <div className={styles.options}>
+      <Menu
+        checkedValues={{ scopes: [...scopes, ...(fieldsOn ? ['fields'] : [])] }}
+        onCheckedValueChange={(_, d) => {
+          const picked = new Set(d.checkedItems);
+          setFieldsOn(picked.has('fields'));
+          const next = new Set(SCOPES.filter((s) => picked.has(s)));
+          setScopes(next.size > 0 ? next : new Set(ALL_SCOPES));
+        }}
+      >
+        <MenuTrigger disableButtonEnhancement>
+          <MenuButton size="small">
+            Look in: {scopes.size === SCOPES.length && fieldsOn ? 'everything' : `${scopes.size + (fieldsOn ? 1 : 0)} kinds`}
+          </MenuButton>
+        </MenuTrigger>
+        <MenuPopover>
+          <MenuList>
+            {SCOPES.map((s) => (
+              <MenuItemCheckbox key={s} name="scopes" value={s}>
+                {CATEGORY_LABEL[s]}
+              </MenuItemCheckbox>
+            ))}
+            <MenuItemCheckbox name="scopes" value="fields">
+              Field queries (Group.field = value)
+            </MenuItemCheckbox>
+          </MenuList>
+        </MenuPopover>
+      </Menu>
+      {searchable.length > 1 && (
+        <Menu
+          checkedValues={{ builds: buildIds }}
+          onCheckedValueChange={(_, d) => setBuildPick(d.checkedItems.length > 0 ? d.checkedItems : null)}
+        >
+          <MenuTrigger disableButtonEnhancement>
+            <MenuButton size="small">
+              Builds: {buildIds.length === 1 ? labelOf(buildIds[0]) : buildIds.length === searchable.length ? 'all' : `${buildIds.length}`}
+            </MenuButton>
+          </MenuTrigger>
+          <MenuPopover>
+            <MenuList>
+              {searchable.map((b) => (
+                <MenuItemCheckbox key={b.id} name="builds" value={b.id}>
+                  {b.label}
+                  {b.version ? ` (${b.version})` : ''}
+                </MenuItemCheckbox>
+              ))}
+              <MenuItem onClick={() => setBuildPick(searchable.map((b) => b.id))}>Search all builds</MenuItem>
+            </MenuList>
+          </MenuPopover>
+        </Menu>
+      )}
+      {isField && searchable.length > 1 && (
+        <Dropdown
+          size="small"
+          aria-label="Changed since"
+          value={sinceOk ? `Changed since ${labelOf(sinceOk)}` : 'Any value (not only changes)'}
+          selectedOptions={[sinceOk ?? '']}
+          onOptionSelect={(_, d) => setSince(d.optionValue || null)}
+        >
+          <Option value="">Any value (not only changes)</Option>
+          {searchable
+            .filter((b) => b.id !== buildIds[0])
+            .map((b) => (
+              <Option key={b.id} value={b.id} text={`Changed since ${b.label}`}>
+                Changed since {b.label}
+              </Option>
+            ))}
+        </Dropdown>
+      )}
+      <Dropdown
+        size="small"
+        aria-label="Sort by"
+        value={`Sort: ${SORT_LABEL[sort]}`}
+        selectedOptions={[sort]}
+        onOptionSelect={(_, d) => setSort((d.optionValue as SortKey) ?? 'relevance')}
+      >
+        {(Object.keys(SORT_LABEL) as SortKey[]).map((k) => (
+          <Option key={k} value={k} text={`Sort: ${SORT_LABEL[k]}`}>
+            {SORT_LABEL[k]}
+          </Option>
+        ))}
+      </Dropdown>
+      <Menu>
+        <MenuTrigger disableButtonEnhancement>
+          <MenuButton size="small" icon={<ArrowDownloadRegular />} disabled={rows.length === 0}>
+            Export
+          </MenuButton>
+        </MenuTrigger>
+        <MenuPopover>
+          <MenuList>
+            <MenuItem onClick={() => void copy(toCsv(rows), 'CSV')}>Copy as CSV</MenuItem>
+            <MenuItem onClick={() => void copy(toMarkdown(rows, exportTitle), 'Markdown')}>Copy as Markdown</MenuItem>
+            <MenuItem onClick={() => void save('csv')}>Save as CSV…</MenuItem>
+            <MenuItem onClick={() => void save('md')}>Save as Markdown…</MenuItem>
+          </MenuList>
+        </MenuPopover>
+      </Menu>
+    </div>
+  );
 
   let body;
   if (!selected) {
@@ -269,50 +612,110 @@ export function SearchPage() {
     );
   } else if (!query) {
     body = (
-      <Body1 className={styles.empty}>
-        Try an internal name, a Group/Name such as Quest/QST_Example, a phrase from in-game text, an SNO id, a GBID or
-        label name, or a raw number. Press Enter to search.
-      </Body1>
+      <>
+        <Body1 className={styles.empty}>
+          Try an internal name, a Group/Name such as Quest/QST_Example, an in-game name or a phrase from its text, an SNO id
+          (also of files the build doesn't have), a GBID or GameBalance row name, a server message, or a raw number. A
+          field query such as <span className={styles.mono}>Recipe.bRecipeIsHidden = 1</span> reads a group's files; use
+          the builder to pick a field. Press Enter to search.
+        </Body1>
+        <div className={styles.lists}>
+          <SearchList title="Saved searches" items={saved} onPick={run} onRemove={(s) => setSaved(toggleSaved(s))} removeLabel="Remove from saved" />
+          <SearchList title="Recent searches" items={recent} onPick={run} onRemove={(s) => setRecent(forgetRecent(s))} removeLabel="Forget" />
+        </div>
+      </>
     );
-  } else if (error) {
+  } else if (error && all.length === 0) {
     body = (
       <MessageBar intent="error">
         <MessageBarBody>{String(error)}</MessageBarBody>
       </MessageBar>
     );
-  } else if (isFetching && !data) {
-    body = <Spinner size="small" label="Searching…" />;
+  } else if (isFetching && !loaded && all.length === 0) {
+    body = <Spinner size="small" label={isField ? 'Running the field query…' : 'Searching…'} />;
   } else {
     body = (
       <>
         <div className={styles.chips} role="group" aria-label="Show only">
-          {CATEGORIES.map((cat) => (
+          {CATEGORIES.filter((c) => counts.categories[c] > 0 || cats.has(c) || (c !== 'fields' && !isField)).map((c) => (
             <ToggleButton
-              key={cat}
+              key={c}
               size="small"
               shape="circular"
-              appearance={picked.has(cat) ? 'primary' : 'outline'}
-              checked={picked.has(cat)}
-              disabled={counts[cat] === 0 && !picked.has(cat)}
-              onClick={() => toggle(cat)}
+              appearance={cats.has(c) ? 'primary' : 'outline'}
+              checked={cats.has(c)}
+              disabled={counts.categories[c] === 0 && !cats.has(c)}
+              onClick={() => toggleCat(c)}
             >
-              {CATEGORY_LABEL[cat]} ({formatCount(counts[cat])})
+              {CATEGORY_LABEL[c]} ({formatCount(counts.categories[c])})
             </ToggleButton>
           ))}
-          {picked.size > 0 && (
+          <Menu
+            checkedValues={{ groups: [...groupPick] }}
+            onCheckedValueChange={(_, d) => setGroupPick(new Set(d.checkedItems))}
+          >
+            <MenuTrigger disableButtonEnhancement>
+              <MenuButton size="small" shape="circular" appearance={groupPick.size > 0 ? 'primary' : 'outline'}>
+                {groupPick.size === 0 ? 'Groups' : `Groups: ${[...groupPick].slice(0, 2).join(', ')}${groupPick.size > 2 ? '…' : ''}`}
+              </MenuButton>
+            </MenuTrigger>
+            <MenuPopover>
+              <MenuList>
+                {groupEntries.map(([g, n]) => (
+                  <MenuItemCheckbox key={g} name="groups" value={g}>
+                    {g} ({formatCount(n)})
+                  </MenuItemCheckbox>
+                ))}
+              </MenuList>
+            </MenuPopover>
+          </Menu>
+          {(filtered || serverGroups) && (
             <Button size="small" appearance="subtle" onClick={clearFilters}>
               Clear filters
             </Button>
           )}
         </div>
-        {data && (
-          <Caption1 className={styles.meta}>
-            {formatCount(all.length)} results in {data.elapsedMs.toFixed(0)} ms
-            {hidden > 0 && hits.length > 0 && ` · ${formatCount(hidden)} hidden by filters`}
-            {data.truncated.length > 0 && ' · some kinds have more results; refine the search to see them'}
-          </Caption1>
+        <Caption1 className={styles.meta}>
+          {formatCount(all.length)} results in {elapsed.toFixed(0)} ms
+          {buildIds.length > 1 && ` across ${buildIds.length} builds`}
+          {hidden > 0 && rows.length > 0 && ` · ${formatCount(hidden)} hidden by filters`}
+          {fieldData.map((d, i) => (
+            <span key={i}>
+              {' · '}
+              {d.changed
+                ? `${d.group}: changed fields from ${d.changed[0]} to ${d.changed[1]}`
+                : `${d.group}: read ${formatCount(d.scanned)} of ${formatCount(d.groupFiles)} files${d.narrowedBy ? ` (${d.narrowedBy})` : ''}`}
+              {d.total > d.files.length && `, showing ${formatCount(d.files.length)} of ${formatCount(d.total)}`}
+              {d.skipped > 0 && `, ${formatCount(d.skipped)} too large or unreadable`}
+            </span>
+          ))}
+          {truncated && (
+            <>
+              {' · some kinds have more results than shown'}
+              {groupPick.size > 0 && !serverGroups ? (
+                <>
+                  {' · '}
+                  <Link onClick={() => setServerGroups([...groupPick])}>Search only the picked groups</Link>
+                </>
+              ) : (
+                '; refine the search or pick groups'
+              )}
+            </>
+          )}
+          {serverGroups && ` · searching only ${serverGroups.join(', ')}`}
+          {isFetching && ' · updating…'}
+        </Caption1>
+        {error && (
+          <MessageBar intent="warning">
+            <MessageBarBody>{String(error)}</MessageBarBody>
+          </MessageBar>
         )}
-        {hits.length === 0 ? (
+        {note && (
+          <MessageBar intent="info">
+            <MessageBarBody>{note}</MessageBarBody>
+          </MessageBar>
+        )}
+        {rows.length === 0 ? (
           <Body1 className={styles.empty}>
             {all.length > 0 ? (
               <>
@@ -320,7 +723,7 @@ export function SearchPage() {
                 <Link onClick={clearFilters}>Clear filters</Link>
               </>
             ) : (
-              <>No matches in {selected.label}.</>
+              <>No matches in {buildIds.map(labelOf).join(', ')}.</>
             )}
           </Body1>
         ) : (
@@ -335,7 +738,8 @@ export function SearchPage() {
           >
             <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
               {virtualizer.getVirtualItems().map((item) => {
-                const hit = hits[item.index];
+                const row = rows[item.index];
+                const referrer = row.category === 'missing' && row.hit?.entity ? row.hit.entity : null;
                 return (
                   <div
                     key={item.key}
@@ -348,10 +752,16 @@ export function SearchPage() {
                     style={{ transform: `translateY(${item.start}px)` }}
                     onClick={() => {
                       setActive(item.index);
-                      open(hit);
+                      open(row);
                     }}
                   >
-                    <HitRow hit={hit} exact={item.index === exactIndex} />
+                    <ResultRow
+                      row={row}
+                      exact={item.index === exactIndex}
+                      showBuild={buildIds.length > 1}
+                      onMap={mapAction(row)}
+                      onOpenReferrer={referrer ? () => openFile(row.build, referrer.sno) : null}
+                    />
                   </div>
                 );
               })}
@@ -368,8 +778,8 @@ export function SearchPage() {
         title="Search"
         description={
           selected
-            ? `Searching ${selected.label}${selected.version ? ` (${selected.version})` : ''}: names, display names, string text, SNO ids, GBID and label hashes, and raw numbers.`
-            : 'One box for internal names, display names, string text, SNO ids, GBID and label hashes, and raw numbers.'
+            ? `Searching ${buildIds.map(labelOf).join(', ')}: names, in-game names and text (colour markup ignored), SNO ids, GBIDs and row names, server messages, missing SNOs, hashes, numbers and field queries.`
+            : 'One box for names, in-game names, text, SNO ids, GBIDs, server messages, numbers and field queries.'
         }
       />
       <div className={styles.queryRow}>
@@ -377,7 +787,7 @@ export function SearchPage() {
           ref={boxRef}
           className={styles.queryBox}
           aria-label="Search query"
-          placeholder="Names, Group/Name, text, SNO ids, GBIDs and numbers"
+          placeholder="Names, Group/Name, text, SNO ids, messages, numbers, or Group.field = value"
           value={draft}
           onChange={(_, d) => setDraft(d.value)}
           onKeyDown={(event) => {
@@ -387,7 +797,29 @@ export function SearchPage() {
         <Button appearance="primary" onClick={submit} disabled={!draft.trim()}>
           Search
         </Button>
+        <Tooltip content={isSaved ? 'Remove from saved searches' : 'Save this search'} relationship="label">
+          <ToggleButton
+            appearance="subtle"
+            checked={isSaved}
+            disabled={!query}
+            icon={isSaved ? <StarFilled /> : <StarRegular />}
+            onClick={() => setSaved(toggleSaved(query))}
+          />
+        </Tooltip>
+        <ToggleButton appearance="subtle" icon={<FilterRegular />} checked={builder} onClick={() => setBuilder((b) => !b)}>
+          Field query builder
+        </ToggleButton>
       </div>
+      {builder && buildIds[0] && (
+        <FieldBuilder
+          buildId={buildIds[0]}
+          onRun={(text) => {
+            setFieldsOn(true);
+            run(text);
+          }}
+        />
+      )}
+      {selected && options}
       {body}
     </div>
   );

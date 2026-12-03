@@ -777,6 +777,7 @@ fn export_kind(kind: &str) -> Option<(&'static str, &'static str, &'static str)>
         "png" => Some(("Save image", "PNG image", "png")),
         "svg" => Some(("Save image", "SVG image", "svg")),
         "md" => Some(("Save Markdown", "Markdown", "md")),
+        "csv" => Some(("Save CSV", "CSV", "csv")),
         _ => None,
     }
 }
@@ -789,7 +790,7 @@ fn export_bytes_ok(ext: &str, bytes: &[u8]) -> bool {
             let t = s.trim_start();
             t.starts_with("<svg") || t.starts_with("<?xml")
         }),
-        "md" => std::str::from_utf8(bytes).is_ok(),
+        "md" | "csv" => std::str::from_utf8(bytes).is_ok(),
         _ => false,
     }
 }

@@ -13,6 +13,7 @@ vi.mock('../api', async (importOriginal) => {
     ...actual,
     listBuilds: vi.fn(),
     search: vi.fn(),
+    fieldQuery: vi.fn(),
     entityHeader: vi.fn(),
     jsonChildren: vi.fn(),
     groupCounts: vi.fn(),
@@ -68,11 +69,13 @@ describe('search page', () => {
   test('shows hits grouped by type with highlighted text', async () => {
     renderAt('/search?q=lantern');
     const list = await screen.findByRole('listbox', { name: 'Search results' }, { timeout: 5000 });
-    expect(api.search).toHaveBeenCalledWith('test-build', 'lantern');
+    expect(api.search).toHaveBeenCalledWith('test-build', 'lantern', expect.anything());
     expect(within(list).getAllByText('Glow Lantern')).toHaveLength(2);
     expect(within(list).getByText('lantern', { selector: 'mark' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Text (1)' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Numbers (0)' })).toBeDisabled();
+    // which label the text matched
+    expect(within(list).getByText('Text · Flavor')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hashes & numbers (0)' })).toBeDisabled();
     expect(screen.getByRole('searchbox', { name: 'Search query' })).toHaveValue('lantern');
   });
 
@@ -110,6 +113,77 @@ describe('search page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show all results' }));
     expect(await screen.findByRole('listbox', { name: 'Search results' })).toBeInTheDocument();
     expect(router.state.location.search).toEqual({ q: 'Item/Test_Lantern_01' });
+  });
+
+  test('a referenced SNO without a file says so and opens the file referencing it', async () => {
+    vi.mocked(api.search).mockResolvedValue({
+      ...results,
+      query: '2684538',
+      hits: [
+        {
+          kind: 'missing',
+          file: { id: 0, sno: 2684538, group: 'Conversation', name: '', display: null },
+          detail: 'Missing · referenced by Item/Test_Lantern_01',
+          entity: results.hits[0].file,
+        },
+      ],
+    });
+    const router = renderAt('/search?q=2684538');
+    const list = await screen.findByRole('listbox', { name: 'Search results' });
+    expect(within(list).getByText('Missing SNO')).toBeInTheDocument();
+    expect(within(list).getByText('SNO 2684538')).toBeInTheDocument();
+    expect(within(list).getByText('Missing · referenced by Item/Test_Lantern_01')).toBeInTheDocument();
+    fireEvent.click(within(list).getByRole('button', { name: 'Open the referencing file' }));
+    expect(await screen.findByRole('heading', { name: 'Glow Lantern' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/entity/test-build/1001');
+  });
+
+  test('a field query reads the group and lists the matching fields', async () => {
+    vi.mocked(api.fieldQuery).mockResolvedValue({
+      query: 'Item.bHidden = 1',
+      group: 'Item',
+      groupFiles: 40,
+      scanned: 40,
+      total: 1,
+      files: [{ file: results.hits[0].file, matches: [{ path: '.bHidden', value: '1', old: null }], more: 0 }],
+      narrowedBy: null,
+      skipped: 0,
+      changed: null,
+      elapsedMs: 12,
+    });
+    renderAt('/search?q=Item.bHidden%20%3D%201');
+    const list = await screen.findByRole('listbox', { name: 'Search results' });
+    expect(api.fieldQuery).toHaveBeenCalledWith('test-build', 'Item.bHidden = 1', undefined);
+    expect(api.search).not.toHaveBeenCalled();
+    expect(within(list).getByText('Field match')).toBeInTheDocument();
+    expect(within(list).getByText('.bHidden = 1')).toBeInTheDocument();
+    expect(screen.getByText(/Item: read 40 of 40 files/)).toBeInTheDocument();
+  });
+
+  test('world, scene and place results have a map button', async () => {
+    vi.mocked(api.search).mockResolvedValue({
+      ...results,
+      query: 'arena',
+      hits: [{ kind: 'nameContains', file: { id: 5, sno: 5005, group: 'World', name: 'Test_Arena', display: null }, detail: null, entity: null }],
+    });
+    const router = renderAt('/search?q=arena');
+    const list = await screen.findByRole('listbox', { name: 'Search results' });
+    fireEvent.click(within(list).getByRole('button', { name: 'Show on the map' }));
+    expect(router.state.location.pathname).toBe('/map');
+    expect(router.state.location.search).toMatchObject({ build: 'test-build', world: 5005 });
+  });
+
+  test('remembers recent searches and saves one', async () => {
+    const router = renderAt('/search?q=lantern');
+    await screen.findByRole('listbox', { name: 'Search results' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save this search' }));
+    void router.navigate({ to: '/search' });
+    const recent = await screen.findByRole('group', { name: 'Recent searches' });
+    expect(within(recent).getByText('lantern')).toBeInTheDocument();
+    const saved = screen.getByRole('group', { name: 'Saved searches' });
+    fireEvent.click(within(saved).getByText('lantern'));
+    expect(await screen.findByRole('listbox', { name: 'Search results' })).toBeInTheDocument();
+    expect(router.state.location.search).toEqual({ q: 'lantern' });
   });
 
   test('asks for a build when none is indexed', async () => {
