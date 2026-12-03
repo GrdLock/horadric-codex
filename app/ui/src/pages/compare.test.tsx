@@ -7,6 +7,7 @@ import * as api from '../api';
 import { readyBuild, useFakeLayout } from '../test/fixtures';
 import { tokenize, wordDiff } from './compare/wordDiff';
 import { compareBuilds, compareVersions, defaultPair } from './ComparePage';
+import { gmMatches } from './compare/MarkerChanges';
 
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
@@ -225,6 +226,7 @@ describe('compare page', () => {
         {
           kind: 'added',
           entry: {
+            index: 7,
             markerSet: 'Test_Zone (Quest)',
             pathId: 1,
             actor: 'Test_Portal',
@@ -259,6 +261,7 @@ describe('compare page', () => {
     const router = renderAt('/compare?a=older-build&b=test-build&view=markers');
     expect(await screen.findByText('Test_Zone (Quest)')).toBeInTheDocument();
     expect(screen.getByText('2 → 3 entries · 1 changed')).toBeInTheDocument();
+    expect(screen.getByText('#7')).toBeInTheDocument();
     expect(screen.getByText(/leads to Test_Dungeon/)).toBeInTheDocument();
     expect(screen.getByText('1 of 4 modified sets')).toBeInTheDocument();
     expect(screen.getByText('1 added · 1 set setting')).toBeInTheDocument();
@@ -495,6 +498,36 @@ describe('compare page', () => {
     expect(quest).toHaveTextContent('+2');
     expect(quest).toHaveTextContent('~2');
     expect(api.compareSummary).toHaveBeenCalledWith('older-build', 'test-build');
+  });
+});
+
+describe('global marker filter', () => {
+  const change: api.GmChange = {
+    kind: 'changed',
+    entry: {
+      index: 3107,
+      markerSet: 'Test_Zone (Quest)',
+      pathId: 1,
+      actor: 'Test_Portal',
+      world: 'Test_World',
+      worldSno: 9001,
+      enable: 'Test_Enable_Cond',
+      dest: 'Test_Dungeon',
+      archetype: null,
+      visibility: null,
+      gizmo: null,
+      objective: null,
+      flags: null,
+      hiddenIcon: null,
+      pos: null,
+    },
+    fields: [{ field: 'gizmo', old: null, new: 'Test_Gizmo_Cond' }],
+  };
+  test('matches the number, names and condition names', () => {
+    for (const q of ['', '#3107', '3107', 'zone (quest)', 'portal', 'test_dungeon', 'enable_cond', 'gizmo_cond']) {
+      expect(gmMatches(change, q)).toBe(true);
+    }
+    for (const q of ['#310', '310', 'nothing']) expect(gmMatches(change, q)).toBe(false);
   });
 });
 

@@ -269,6 +269,19 @@ const GM_FIELD: Record<string, string> = {
   pos: 'position',
 };
 
+/** Whether a global marker change matches the filter text: its number (#N or N), marker set, actor, world,
+ * destination, dungeon type or condition names. */
+export function gmMatches(change: GmChange, text: string | undefined): boolean {
+  const q = (text ?? '').trim().toLowerCase();
+  if (!q) return true;
+  const e = change.entry;
+  const num = q.replace(/^#/, '');
+  if (/^\d+$/.test(num) && String(e.index) === num) return true;
+  const values = [e.markerSet, e.actor, e.world, e.dest, e.archetype, e.enable, e.visibility, e.gizmo, e.objective];
+  for (const f of change.fields) values.push(f.old, f.new);
+  return values.some((v) => v?.toLowerCase().includes(q));
+}
+
 function GlobalMarkerRow({ change, build }: { change: GmChange; build: string }) {
   const styles = useStyles();
   const navigate = useNavigate();
@@ -286,6 +299,7 @@ function GlobalMarkerRow({ change, build }: { change: GmChange; build: string })
         <Badge size="small" appearance="tint" color={kind.color}>
           {kind.label}
         </Badge>
+        <Caption1 className={styles.mono}>#{e.index}</Caption1>
         <span className={styles.name}>{e.markerSet ?? 'No marker set'}</span>
         {e.pos && <Caption1 className={styles.muted}>({formatPos(e.pos)})</Caption1>}
         {e.pos && e.worldSno !== null && change.kind !== 'removed' && (
@@ -314,13 +328,15 @@ function GlobalMarkerRow({ change, build }: { change: GmChange; build: string })
   );
 }
 
-function GlobalMarkers({ a, b }: { a: string; b: string }) {
+function GlobalMarkers({ a, b, text }: { a: string; b: string; text: string | undefined }) {
   const styles = useStyles();
   const [open, setOpen] = useState(true);
   const { data, isLoading, error } = useQuery({
     queryKey: ['compareGlobalMarkers', a, b],
     queryFn: () => compareGlobalMarkers(a, b),
   });
+  const shown = data?.changes.filter((c) => gmMatches(c, text)) ?? [];
+  const filtered = Boolean(text?.trim());
   return (
     <section className={styles.section} aria-label="Global markers">
       <div className={styles.sectionHead}>
@@ -328,7 +344,7 @@ function GlobalMarkers({ a, b }: { a: string; b: string }) {
         {data && (
           <Caption1 className={styles.muted}>
             {formatCount(data.entriesA)} → {formatCount(data.entriesB)} entries · {formatCount(data.changes.length)}{' '}
-            changed
+            changed{filtered ? ` · ${formatCount(shown.length)} match the filter` : ''}
           </Caption1>
         )}
         {data && data.changes.length > 0 && (
@@ -342,7 +358,10 @@ function GlobalMarkers({ a, b }: { a: string; b: string }) {
       {data && data.changes.length === 0 && (
         <Body1 className={styles.muted}>No entrance, waypoint or cache changed.</Body1>
       )}
-      {open && data?.changes.map((c, i) => <GlobalMarkerRow key={i} change={c} build={b} />)}
+      {data && data.changes.length > 0 && filtered && shown.length === 0 && (
+        <Body1 className={styles.muted}>No global marker change matches “{text?.trim()}”.</Body1>
+      )}
+      {open && shown.map((c) => <GlobalMarkerRow key={`${c.kind}-${c.entry.index}`} change={c} build={b} />)}
     </section>
   );
 }
@@ -375,7 +394,7 @@ export function MarkersView({
   });
   return (
     <div className={styles.scroll}>
-      <GlobalMarkers a={a} b={b} />
+      <GlobalMarkers a={a} b={b} text={text} />
       <section className={styles.section} aria-label="Marker sets">
         <div className={styles.sectionHead}>
           <Subtitle2>Marker sets</Subtitle2>

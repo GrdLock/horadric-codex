@@ -811,6 +811,8 @@ pub const GLOBAL_MARKERS: &str = "base/meta/Global/global_markers.glo.json";
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GmEntry {
+    /// Position in its build's `arGlobalMarkerActors` (shown as #N).
+    pub index: usize,
     pub marker_set: Option<String>,
     pub path_id: Option<i64>,
     pub actor: Option<String>,
@@ -890,7 +892,7 @@ fn scalar(v: &Value) -> Option<String> {
     }
 }
 
-fn gm_entry(e: &Value) -> GmEntry {
+fn gm_entry(index: usize, e: &Value) -> GmEntry {
     let pd = &e["ptData"][0];
     let wp = &e["tWorldTransform"]["wp"];
     let pos = wp.is_object().then(|| {
@@ -898,6 +900,7 @@ fn gm_entry(e: &Value) -> GmEntry {
         [c("x"), c("y"), c("z")]
     });
     GmEntry {
+        index,
         marker_set: name_of(&e["snoMarkerSet"]),
         path_id: e["dwMarkerPathID"].as_i64(),
         actor: name_of(&e["snoActor"]),
@@ -941,7 +944,7 @@ fn gm_fields(a: &GmEntry, b: &GmEntry) -> Vec<GmField> {
 fn gm_entries(doc: &Value) -> Vec<GmEntry> {
     doc["ptContent"][0]["arGlobalMarkerActors"]
         .as_array()
-        .map(|a| a.iter().map(gm_entry).collect())
+        .map(|a| a.iter().enumerate().map(|(i, e)| gm_entry(i, e)).collect())
         .unwrap_or_default()
 }
 

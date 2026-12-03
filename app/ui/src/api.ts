@@ -1033,6 +1033,8 @@ export interface MarkerFile {
 }
 
 export interface GmEntry {
+  /** Position in its build's arGlobalMarkerActors (shown as #N). */
+  index: number;
   markerSet: string | null;
   pathId: number | null;
   actor: string | null;
