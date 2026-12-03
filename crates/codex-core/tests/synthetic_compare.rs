@@ -294,7 +294,7 @@ fn compares_two_builds() {
     let conn_a = schema::open_read(&registry::db_path(&dir, "syn-a")).unwrap();
     let conn_b = schema::open_read(&registry::db_path(&dir, "syn-b")).unwrap();
     let sd = compare::string_diff(&conn_a, &conn_b, stl.sno_a, stl.sno_b).unwrap();
-    assert_eq!(sd.unchanged, 1);
+    assert_eq!(sd.unchanged, 2); // Name and Tooltip
     let labels: Vec<_> = sd
         .changes
         .iter()

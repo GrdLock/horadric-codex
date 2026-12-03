@@ -77,7 +77,7 @@ fn escape_like(s: &str) -> String {
 }
 
 /// A display name without its StringList markup (`{c_gold}`, `{/c}`, `{icon:…}`) and control characters.
-fn plain(s: &str) -> String {
+pub(crate) fn plain(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut depth = 0u32;
     for c in s.chars() {

@@ -487,12 +487,19 @@ async fn search(
     build_id: String,
     query: String,
     limit: Option<usize>,
+    scopes: Option<Vec<search::Scope>>,
+    groups: Option<Vec<String>>,
 ) -> CmdResult<search::Results> {
     tauri::async_runtime::spawn_blocking(move || {
         let dir = builds_dir()?;
         let conn = schema::open_read(&registry::db_path(&dir, checked_id(&build_id)?))
             .map_err(anyhow_err)?;
-        search::search(&conn, &query, limit.unwrap_or(100)).map_err(anyhow_err)
+        let opts = search::SearchOptions {
+            limit: limit.unwrap_or(100).clamp(1, 5000),
+            scopes: scopes.unwrap_or_default(),
+            groups: groups.unwrap_or_default(),
+        };
+        search::search_with(&conn, &query, &opts).map_err(anyhow_err)
     })
     .await
     .map_err(err)?

@@ -9,7 +9,7 @@
    "__type__": "StringTableEntry",
    "__typeHash__": 12,
    "szLabel": "Name",
-   "szText": "Humming Lantern",
+   "szText": "Humming {c_gold}L{/c}antern",
    "hLabel": 4062401
   },
   {
@@ -18,6 +18,13 @@
    "szLabel": "Flavor",
    "szText": "It glows when nobody is watching.",
    "hLabel": 2071292186
+  },
+  {
+   "__type__": "StringTableEntry",
+   "__typeHash__": 12,
+   "szLabel": "Tooltip",
+   "szText": "Glows {c_red}b{/c}{c_yellow}right{/c}ly at night.",
+   "hLabel": 1310227471
   }
  ]
 }

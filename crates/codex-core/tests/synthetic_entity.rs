@@ -175,7 +175,7 @@ fn references_both_ways() {
     assert_eq!(strings[0].list.sno, 9010);
     assert_eq!(strings[0].rows.len(), 2);
     let own = entity::strings(&conn, file_id(&conn, 9011)).unwrap();
-    assert_eq!(own[0].rows[0].text, "Humming Lantern");
+    assert_eq!(own[0].rows[0].text, "Humming {c_gold}L{/c}antern");
 }
 
 #[test]

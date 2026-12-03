@@ -125,13 +125,27 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "search",
-        description: "Search one build by SNO id, file name, display name, string text, GBID, label hash or \
-            raw number. Hits are grouped by how they matched.",
+        description: "Search one build by SNO id, file name, display name (colour markup ignored), string text, \
+            GBID or GameBalance row name, server message, label hash or raw number. An SNO id the build has no \
+            file for comes back as a `missing` hit with its status and a referencing file. Hits are grouped by how \
+            they matched.",
         command: &["search"],
         args: &[
             pos("query", "What to look for."),
             BUILD,
             opt_or("limit", Kind::Int, "--limit", "20", "Hits per kind."),
+            opt(
+                "scope",
+                Kind::Str,
+                "--scope",
+                "Only these kinds, comma-separated: names, display, text, ids, rows, messages, missing, values.",
+            ),
+            opt(
+                "group",
+                Kind::Str,
+                "--group",
+                "Only files of these groups, comma-separated.",
+            ),
         ],
     },
     Tool {

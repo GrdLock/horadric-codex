@@ -105,7 +105,7 @@ fn indexes_resolves_and_searches() {
             r.get(0)
         })
         .unwrap();
-    assert_eq!(display.as_deref(), Some("Humming Lantern"));
+    assert_eq!(display.as_deref(), Some("Humming {c_gold}L{/c}antern"));
 
     // Degrees: the quest references 6 distinct targets and is referenced by the world.
     let (out_deg, in_deg): (i64, i64) = conn
@@ -154,6 +154,89 @@ fn indexes_resolves_and_searches() {
     let r = search::search(&conn, "PhaseOneDescription", 50).unwrap();
     assert!(kinds(&r).contains(&(HitKind::LabelHash, "Quest_QST_Test_Alpha".into())));
     assert!(kinds(&r).contains(&(HitKind::Handle, "QST_Test_Alpha".into())));
+
+    // Names and text split by colour markup match once the markup is removed.
+    let r = search::search(&conn, "humming lantern", 50).unwrap();
+    let hit = r
+        .hits
+        .iter()
+        .find(|h| h.kind == HitKind::Display)
+        .expect("display hit");
+    assert_eq!(hit.file.sno, 9006);
+    assert_eq!(
+        hit.detail.as_deref(),
+        Some("Name: \u{2}Humming Lantern\u{3}")
+    );
+    let r = search::search(&conn, "brightly", 50).unwrap();
+    let hit = r
+        .hits
+        .iter()
+        .find(|h| h.kind == HitKind::Text)
+        .expect("text hit");
+    assert_eq!(hit.file.name, "Item_Test_Lantern");
+    assert_eq!(hit.entity.as_ref().map(|e| e.sno), Some(9006));
+    assert!(
+        hit.detail
+            .as_deref()
+            .unwrap()
+            .starts_with("Tooltip: Glows \u{2}brightly\u{3}")
+    );
+
+    // Server messages, partial GameBalance row names.
+    let r = search::search(&conn, "test_sig", 50).unwrap();
+    let hit = r
+        .hits
+        .iter()
+        .find(|h| h.kind == HitKind::Message)
+        .expect("message hit");
+    assert!(hit.detail.as_deref().unwrap().starts_with("Test_Signal · "));
+    let r = search::search(&conn, "eta_Ro", 50).unwrap();
+    let hit = r
+        .hits
+        .iter()
+        .find(|h| h.kind == HitKind::RowName)
+        .expect("row name hit");
+    assert_eq!(hit.file.name, "TestBalance");
+    assert!(
+        hit.detail
+            .as_deref()
+            .unwrap()
+            .starts_with("Beta_Row (type 7)")
+    );
+
+    // Referenced SNOs without a file, with their status and a referencing file.
+    let missing = |q: &str| {
+        let r = search::search(&conn, q, 50).unwrap();
+        let h = r
+            .hits
+            .into_iter()
+            .find(|h| h.kind == HitKind::Missing)
+            .expect("missing hit");
+        assert_eq!(h.file.id, 0);
+        assert!(r.exact.is_none());
+        h.detail.unwrap()
+    };
+    assert_eq!(
+        missing("9999"),
+        "Missing · referenced by Quest/QST_Test_Alpha"
+    );
+    assert!(missing("9100").starts_with("Encrypted · "));
+    assert!(missing("9300").starts_with("Replaced · "));
+    assert!(missing("9200").starts_with("Not exported · "));
+
+    // Scopes and groups narrow the search.
+    let opts = |scopes: Vec<search::Scope>, groups: Vec<&str>| search::SearchOptions {
+        limit: 50,
+        scopes,
+        groups: groups.into_iter().map(String::from).collect(),
+    };
+    let r = search::search_with(&conn, "9999", &opts(vec![search::Scope::Values], vec![])).unwrap();
+    assert!(r.hits.iter().all(|h| h.kind != HitKind::Missing));
+    let r = search::search_with(&conn, "test", &opts(vec![], vec!["Item"])).unwrap();
+    assert!(!r.hits.is_empty());
+    assert!(r.hits.iter().all(|h| h.file.group == "Item"));
+    let r = search::search_with(&conn, "brightly", &opts(vec![], vec!["Item"])).unwrap();
+    assert!(r.hits.is_empty());
 
     // Exact keys: Group/Name, an SNO id, a unique internal name and a GameBalance row name each name one file.
     let exact = |q: &str| search::search(&conn, q, 50).unwrap().exact.map(|f| f.sno);

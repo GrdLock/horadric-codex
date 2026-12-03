@@ -64,7 +64,8 @@ enum Command {
         #[arg(long)]
         no_floats: bool,
     },
-    /// Search names, display names, string text, SNO ids, GBIDs, hashes and numbers.
+    /// Search names, display names, string text, SNO ids, GBIDs and row names, server messages, missing SNOs,
+    /// hashes and numbers.
     Search {
         query: String,
         /// Build label or id (optional when only one build is indexed).
@@ -73,6 +74,12 @@ enum Command {
         /// Maximum hits per kind.
         #[arg(long, default_value_t = 50)]
         limit: usize,
+        /// Only these kinds: names, display, text, ids, rows, messages, missing, values (comma-separated).
+        #[arg(long, value_delimiter = ',')]
+        scope: Vec<String>,
+        /// Only files of these groups (comma-separated).
+        #[arg(long, value_delimiter = ',')]
+        group: Vec<String>,
     },
     /// SNO ids next to one (exported or not): the closest thing the export has to "created around the same
     /// time". KEY is an SNO id, Group/Name or a name. --vs marks ids the older build doesn't know.
@@ -634,11 +641,29 @@ fn run(cli: Cli) -> Result<String> {
             query,
             build,
             limit,
+            scope,
+            group,
         } => {
             let dir = builds_dir()?;
             let b = pick_build(&dir, build.as_deref())?;
             let conn = schema::open_read(&registry::db_path(&dir, &b.id))?;
-            serde_json::to_string_pretty(&search::search(&conn, &query, limit)?)?
+            let scopes = scope
+                .iter()
+                .map(|s| {
+                    serde_json::from_value::<search::Scope>(serde_json::Value::String(s.trim().to_string()))
+                        .map_err(|_| {
+                            anyhow::anyhow!(
+                                "unknown scope '{s}' (names, display, text, ids, rows, messages, missing, values)"
+                            )
+                        })
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let opts = search::SearchOptions {
+                limit: limit.max(1),
+                scopes,
+                groups: group,
+            };
+            serde_json::to_string_pretty(&search::search_with(&conn, &query, &opts)?)?
         }
         Command::Validate { build } => {
             let dir = builds_dir()?;
