@@ -25,6 +25,7 @@ const results: SearchResults = {
   query: 'lantern',
   elapsedMs: 4.2,
   truncated: [],
+  exact: null,
   hits: [
     {
       kind: 'nameContains',
@@ -70,19 +71,45 @@ describe('search page', () => {
     expect(api.search).toHaveBeenCalledWith('test-build', 'lantern');
     expect(within(list).getAllByText('Glow Lantern')).toHaveLength(2);
     expect(within(list).getByText('lantern', { selector: 'mark' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Text (1)' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Numbers (0)' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Text (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Numbers (0)' })).toBeDisabled();
+    expect(screen.getByRole('searchbox', { name: 'Search query' })).toHaveValue('lantern');
   });
 
   test('filters by type and opens the selected hit with Enter', async () => {
     const router = renderAt('/search?q=lantern');
     await screen.findByRole('listbox', { name: 'Search results' });
-    fireEvent.click(screen.getByRole('tab', { name: 'Text (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Text (1)' }));
     const list = screen.getByRole('listbox', { name: 'Search results' });
     expect(within(list).getAllByRole('option')).toHaveLength(1);
+    expect(screen.getByText(/1 hidden by filters/)).toBeInTheDocument();
     fireEvent.keyDown(list, { key: 'Enter' });
     expect(await screen.findByRole('heading', { name: 'Glow Lantern' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/entity/test-build/1001');
+  });
+
+  test('filters stay while the query changes and say when they hide everything', async () => {
+    renderAt('/search?q=lantern');
+    await screen.findByRole('listbox', { name: 'Search results' });
+    fireEvent.click(screen.getByRole('button', { name: 'Text (1)' }));
+    vi.mocked(api.search).mockResolvedValue({ ...results, query: 'glow', hits: [results.hits[0]] });
+    const box = screen.getByRole('searchbox', { name: 'Search query' });
+    fireEvent.change(box, { target: { value: 'glow' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(await screen.findByText(/1 result hidden by filters/)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByText('Clear filters')[0]);
+    expect(await screen.findByRole('listbox', { name: 'Search results' })).toBeInTheDocument();
+  });
+
+  test('a query from the top box that names one file opens it', async () => {
+    vi.mocked(api.search).mockResolvedValue({ ...results, query: 'Item/Test_Lantern_01', exact: results.hits[0].file });
+    const router = renderAt('/search?q=Item%2FTest_Lantern_01&open=true');
+    expect(await screen.findByRole('heading', { name: 'Glow Lantern' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/entity/test-build/1001');
+    expect(screen.getByText(/names exactly/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all results' }));
+    expect(await screen.findByRole('listbox', { name: 'Search results' })).toBeInTheDocument();
+    expect(router.state.location.search).toEqual({ q: 'Item/Test_Lantern_01' });
   });
 
   test('asks for a build when none is indexed', async () => {

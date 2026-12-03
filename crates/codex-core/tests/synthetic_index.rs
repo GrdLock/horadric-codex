@@ -155,6 +155,26 @@ fn indexes_resolves_and_searches() {
     assert!(kinds(&r).contains(&(HitKind::LabelHash, "Quest_QST_Test_Alpha".into())));
     assert!(kinds(&r).contains(&(HitKind::Handle, "QST_Test_Alpha".into())));
 
+    // Exact keys: Group/Name, an SNO id, a unique internal name and a GameBalance row name each name one file.
+    let exact = |q: &str| search::search(&conn, q, 50).unwrap().exact.map(|f| f.sno);
+    let r = search::search(&conn, "quest/qst_test_alpha", 50).unwrap();
+    assert_eq!(kinds(&r)[0], (HitKind::Name, "QST_Test_Alpha".into()));
+    assert_eq!(r.exact.map(|f| f.sno), Some(9001));
+    assert_eq!(exact("9001"), Some(9001));
+    assert_eq!(exact("QST_Test_Alpha"), Some(9001));
+    let balance_sno: i64 = conn
+        .query_row("SELECT sno FROM file WHERE name = 'TestBalance'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(exact("Beta_Row"), Some(balance_sno));
+    assert_eq!(exact("test_alp"), None);
+    assert_eq!(exact("Item/QST_Test_Alpha"), None);
+    assert_eq!(
+        codex_core::entity::resolve(&conn, "beta_row").unwrap(),
+        Some(balance_sno)
+    );
+
     // Edge reconciliation against the fixture's outgoingSnoReferences.json.
     let report = index::validate_edges(&conn, &Source::folder(fixture())).unwrap();
     assert_eq!((report.theirs, report.ours, report.both), (7, 7, 7));

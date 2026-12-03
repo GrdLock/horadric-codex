@@ -8,6 +8,7 @@ import {
   Caption1,
   makeStyles,
   MessageBar,
+  MessageBarActions,
   MessageBarBody,
   MessageBarTitle,
   Spinner,
@@ -28,6 +29,7 @@ import {
   PinFilled,
   PinRegular,
   DocumentSearchRegular,
+  DismissRegular,
 } from '@fluentui/react-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
@@ -55,6 +57,12 @@ const GraphView = lazy(() => import('../graph/GraphView'));
 
 export const ENTITY_TABS = ['fields', 'refs', 'in', 'strings', 'logic', 'places', 'raw', 'graph'] as const;
 export type EntityTab = (typeof ENTITY_TABS)[number];
+
+export interface EntitySearch {
+  tab?: EntityTab;
+  /** The search that opened this file directly (it named exactly this file). */
+  found?: string;
+}
 
 const TAB_LABEL: Record<EntityTab, string> = {
   fields: 'Fields',
@@ -140,7 +148,7 @@ export function EntityPage() {
   const styles = useStyles();
   const navigate = useNavigate();
   const params = useParams({ strict: false }) as { build?: string; sno?: string };
-  const search = useSearch({ strict: false }) as { tab?: EntityTab };
+  const search = useSearch({ strict: false }) as EntitySearch;
   const buildId = params.build ?? '';
   const sno = Number(params.sno);
   const [clean, setClean] = useState(true);
@@ -412,6 +420,25 @@ export function EntityPage() {
           </div>
         )}
       </div>
+      {search.found && (
+        <MessageBar intent="info">
+          <MessageBarBody>Opened the file that “{search.found}” names exactly.</MessageBarBody>
+          <MessageBarActions
+            containerAction={
+              <Button
+                appearance="transparent"
+                aria-label="Dismiss"
+                icon={<DismissRegular />}
+                onClick={() => setTab(tab)}
+              />
+            }
+          >
+            <Button size="small" onClick={() => void navigate({ to: '/search', search: { q: search.found } })}>
+              Show all results
+            </Button>
+          </MessageBarActions>
+        </MessageBar>
+      )}
       <StatusNotice header={header} />
       <TabList size="small" selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as EntityTab)} aria-label="Views">
         {tabs.map((t) => (

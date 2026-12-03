@@ -2,15 +2,17 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import {
   Badge,
   Body1,
+  Button,
   Caption1,
+  Link,
   makeStyles,
   mergeClasses,
   MessageBar,
   MessageBarBody,
+  SearchBox,
   Spinner,
-  Tab,
-  TabList,
   Text,
+  ToggleButton,
   tokens,
 } from '@fluentui/react-components';
 import { useQuery } from '@tanstack/react-query';
@@ -57,11 +59,20 @@ const useStyles = makeStyles({
     borderRadius: '2px',
   },
   empty: { color: tokens.colorNeutralForeground2, marginTop: '12px' },
+  queryRow: { display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px' },
+  queryBox: { flex: '1 1 auto', maxWidth: '720px' },
+  chips: { display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' },
 });
 
-type Category = 'all' | 'names' | 'display' | 'text' | 'hashes' | 'numbers';
+/** Search route parameters: the query, and whether to open the file it names exactly (set by the top box). */
+export interface SearchSearch {
+  q?: string;
+  open?: boolean;
+}
 
-const CATEGORY_KINDS: Record<Exclude<Category, 'all'>, HitKind[]> = {
+type Category = 'names' | 'display' | 'text' | 'hashes' | 'numbers';
+
+const CATEGORY_KINDS: Record<Category, HitKind[]> = {
   names: ['sno', 'name', 'nameContains'],
   display: ['display'],
   text: ['text'],
@@ -70,7 +81,6 @@ const CATEGORY_KINDS: Record<Exclude<Category, 'all'>, HitKind[]> = {
 };
 
 const CATEGORY_LABEL: Record<Category, string> = {
-  all: 'All',
   names: 'Files',
   display: 'Display names',
   text: 'Text',
@@ -91,9 +101,11 @@ const KIND_LABEL: Record<HitKind, string> = {
   float: 'Decimal',
 };
 
-function categoryOf(kind: HitKind): Exclude<Category, 'all'> {
+const CATEGORIES = Object.keys(CATEGORY_LABEL) as Category[];
+
+function categoryOf(kind: HitKind): Category {
   for (const [cat, kinds] of Object.entries(CATEGORY_KINDS)) {
-    if (kinds.includes(kind)) return cat as Exclude<Category, 'all'>;
+    if (kinds.includes(kind)) return cat as Category;
   }
   return 'names';
 }
@@ -115,7 +127,7 @@ function Highlighted({ text }: { text: string }) {
   );
 }
 
-function HitRow({ hit }: { hit: Hit }) {
+function HitRow({ hit, exact }: { hit: Hit; exact: boolean }) {
   const styles = useStyles();
   const target = hit.entity ?? hit.file;
   return (
@@ -124,6 +136,11 @@ function HitRow({ hit }: { hit: Hit }) {
         <Badge appearance="tint" color={hit.kind === 'text' ? 'informative' : 'brand'} size="small">
           {KIND_LABEL[hit.kind]}
         </Badge>
+        {exact && (
+          <Badge appearance="filled" color="success" size="small">
+            Exact
+          </Badge>
+        )}
       </div>
       <div className={styles.main}>
         <Text className={styles.title}>{(target.display && plainText(target.display)) || target.name}</Text>
@@ -149,34 +166,65 @@ function HitRow({ hit }: { hit: Hit }) {
 export function SearchPage() {
   const styles = useStyles();
   const navigate = useNavigate();
-  const { q } = useSearch({ strict: false }) as { q?: string };
+  const { q, open: openExact } = useSearch({ strict: false }) as SearchSearch;
   const { selected, builds } = useBuilds();
-  const [category, setCategory] = useState<Category>('all');
+  // Kinds of result to show; none picked shows them all. Kept while the query is refined.
+  const [picked, setPicked] = useState<Set<Category>>(() => new Set());
   const [active, setActive] = useState(0);
+  const [draft, setDraft] = useState(q ?? '');
   const listRef = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLInputElement>(null);
 
   const query = q?.trim() ?? '';
+  useEffect(() => setDraft(q ?? ''), [q]);
+  useEffect(() => boxRef.current?.focus(), []);
+
   const { data, isFetching, error } = useQuery({
     queryKey: ['search', selected?.id, selected?.indexedAt, query],
     queryFn: () => search(selected!.id, query),
     enabled: Boolean(selected && query),
   });
 
+  // From the top box, a query that names exactly one file opens it; this page stays out of the history.
+  useEffect(() => {
+    if (!openExact || !selected || !data?.exact || data.query !== query) return;
+    void navigate({
+      to: '/entity/$build/$sno',
+      params: { build: selected.id, sno: String(data.exact.sno) },
+      search: { found: query },
+      replace: true,
+    });
+  }, [openExact, selected, data, query, navigate]);
+
   const counts = useMemo(() => {
-    const c: Record<Category, number> = { all: 0, names: 0, display: 0, text: 0, hashes: 0, numbers: 0 };
-    for (const hit of data?.hits ?? []) {
-      c.all += 1;
-      c[categoryOf(hit.kind)] += 1;
-    }
+    const c: Record<Category, number> = { names: 0, display: 0, text: 0, hashes: 0, numbers: 0 };
+    for (const hit of data?.hits ?? []) c[categoryOf(hit.kind)] += 1;
     return c;
   }, [data]);
 
+  const all = useMemo(() => data?.hits ?? [], [data]);
   const hits = useMemo(
-    () => (data?.hits ?? []).filter((h) => category === 'all' || categoryOf(h.kind) === category),
-    [data, category],
+    () => (picked.size === 0 ? all : all.filter((h) => picked.has(categoryOf(h.kind)))),
+    [all, picked],
   );
+  const hidden = all.length - hits.length;
+  const exactSno = data?.exact?.sno;
+  const exactIndex = exactSno === undefined ? -1 : hits.findIndex((h) => (h.entity ?? h.file).sno === exactSno);
 
-  useEffect(() => setActive(0), [data, category]);
+  useEffect(() => setActive(0), [data, picked]);
+
+  const submit = () => {
+    const next = draft.trim();
+    void navigate({ to: '/search', search: next ? { q: next } : {} });
+  };
+  const toggle = (cat: Category) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(cat)) next.delete(cat);
+      else next.add(cat);
+      return next;
+    });
+  const clearFilters = () => setPicked(new Set());
 
   const virtualizer = useVirtualizer({
     count: hits.length,
@@ -222,8 +270,8 @@ export function SearchPage() {
   } else if (!query) {
     body = (
       <Body1 className={styles.empty}>
-        Type in the search box above (Ctrl+K) and press Enter. Try an internal name, a phrase from in-game text, an
-        SNO id, a GBID or label name, or a raw number.
+        Try an internal name, a Group/Name such as Quest/QST_Example, a phrase from in-game text, an SNO id, a GBID or
+        label name, or a raw number. Press Enter to search.
       </Body1>
     );
   } else if (error) {
@@ -237,26 +285,44 @@ export function SearchPage() {
   } else {
     body = (
       <>
-        <TabList
-          size="small"
-          selectedValue={category}
-          onTabSelect={(_, d) => setCategory(d.value as Category)}
-          aria-label="Result types"
-        >
-          {(Object.keys(CATEGORY_LABEL) as Category[]).map((cat) => (
-            <Tab key={cat} value={cat} disabled={cat !== 'all' && counts[cat] === 0}>
+        <div className={styles.chips} role="group" aria-label="Show only">
+          {CATEGORIES.map((cat) => (
+            <ToggleButton
+              key={cat}
+              size="small"
+              shape="circular"
+              appearance={picked.has(cat) ? 'primary' : 'outline'}
+              checked={picked.has(cat)}
+              disabled={counts[cat] === 0 && !picked.has(cat)}
+              onClick={() => toggle(cat)}
+            >
               {CATEGORY_LABEL[cat]} ({formatCount(counts[cat])})
-            </Tab>
+            </ToggleButton>
           ))}
-        </TabList>
+          {picked.size > 0 && (
+            <Button size="small" appearance="subtle" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          )}
+        </div>
         {data && (
           <Caption1 className={styles.meta}>
-            {formatCount(data.hits.length)} results in {data.elapsedMs.toFixed(0)} ms
+            {formatCount(all.length)} results in {data.elapsedMs.toFixed(0)} ms
+            {hidden > 0 && hits.length > 0 && ` · ${formatCount(hidden)} hidden by filters`}
             {data.truncated.length > 0 && ' · some kinds have more results; refine the search to see them'}
           </Caption1>
         )}
         {hits.length === 0 ? (
-          <Body1 className={styles.empty}>No matches in {selected.label}.</Body1>
+          <Body1 className={styles.empty}>
+            {all.length > 0 ? (
+              <>
+                {formatCount(hidden)} {hidden === 1 ? 'result' : 'results'} hidden by filters ·{' '}
+                <Link onClick={clearFilters}>Clear filters</Link>
+              </>
+            ) : (
+              <>No matches in {selected.label}.</>
+            )}
+          </Body1>
         ) : (
           <div
             ref={listRef}
@@ -285,7 +351,7 @@ export function SearchPage() {
                       open(hit);
                     }}
                   >
-                    <HitRow hit={hit} />
+                    <HitRow hit={hit} exact={item.index === exactIndex} />
                   </div>
                 );
               })}
@@ -306,6 +372,22 @@ export function SearchPage() {
             : 'One box for internal names, display names, string text, SNO ids, GBID and label hashes, and raw numbers.'
         }
       />
+      <div className={styles.queryRow}>
+        <SearchBox
+          ref={boxRef}
+          className={styles.queryBox}
+          aria-label="Search query"
+          placeholder="Names, Group/Name, text, SNO ids, GBIDs and numbers"
+          value={draft}
+          onChange={(_, d) => setDraft(d.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') submit();
+          }}
+        />
+        <Button appearance="primary" onClick={submit} disabled={!draft.trim()}>
+          Search
+        </Button>
+      </div>
       {body}
     </div>
   );

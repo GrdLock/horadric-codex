@@ -7,9 +7,9 @@ import {
 } from '@tanstack/react-router';
 import { Shell } from './shell/Shell';
 import { HomePage } from './pages/HomePage';
-import { SearchPage } from './pages/SearchPage';
+import { SearchPage, type SearchSearch } from './pages/SearchPage';
 import { SettingsPage } from './pages/SettingsPage';
-import { ENTITY_TABS, EntityPage, type EntityTab } from './pages/EntityPage';
+import { ENTITY_TABS, EntityPage, type EntitySearch, type EntityTab } from './pages/EntityPage';
 import { GraphPage, type GraphSearch } from './pages/GraphPage';
 import { ComparePage, validateCompareSearch } from './pages/ComparePage';
 import { MapPage, validateMapSearch } from './pages/MapPage';
@@ -24,8 +24,13 @@ const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', comp
 const searchRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/search',
-  validateSearch: (search: Record<string, unknown>): { q?: string } =>
-    typeof search.q === 'string' && search.q.length > 0 ? { q: search.q } : {},
+  validateSearch: (search: Record<string, unknown>): SearchSearch => {
+    const out: SearchSearch = {};
+    if (typeof search.q === 'string' && search.q.length > 0) out.q = search.q;
+    // set by the top search box: open the file when the query names exactly one
+    if (search.open === true || search.open === 'true' || search.open === 1 || search.open === '1') out.open = true;
+    return out;
+  },
   component: SearchPage,
 });
 
@@ -34,8 +39,13 @@ const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/set
 const entityRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/entity/$build/$sno',
-  validateSearch: (search: Record<string, unknown>): { tab?: EntityTab } =>
-    ENTITY_TABS.includes(search.tab as EntityTab) ? { tab: search.tab as EntityTab } : {},
+  validateSearch: (search: Record<string, unknown>): EntitySearch => {
+    const out: EntitySearch = {};
+    if (ENTITY_TABS.includes(search.tab as EntityTab)) out.tab = search.tab as EntityTab;
+    // the search that opened this file directly, so the page can offer the other results
+    if (typeof search.found === 'string' && search.found) out.found = search.found;
+    return out;
+  },
   component: EntityPage,
 });
 

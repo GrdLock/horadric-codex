@@ -264,7 +264,7 @@ export function Shell() {
 
   const submitSearch = () => {
     const q = query.trim();
-    void navigate({ to: '/search', search: q ? { q } : {} });
+    void navigate({ to: '/search', search: q ? { q, open: true } : {} });
   };
 
   return (

@@ -41,7 +41,7 @@ describe('app shell', () => {
     fireEvent.change(box, { target: { value: 'Test_Cellar' } });
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(await screen.findByRole('heading', { level: 1, name: 'Search' })).toBeInTheDocument();
-    expect(router.state.location.search).toEqual({ q: 'Test_Cellar' });
+    expect(router.state.location.search).toEqual({ q: 'Test_Cellar', open: true });
   });
 
   test('Ctrl+9 opens Settings, where the theme choice is remembered', async () => {

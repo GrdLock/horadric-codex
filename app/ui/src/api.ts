@@ -155,6 +155,8 @@ export interface SearchResults {
   hits: Hit[];
   truncated: HitKind[];
   elapsedMs: number;
+  /** The one file the query names exactly (Group/Name, an SNO id with a file, a unique name, a GameBalance row name). */
+  exact: FileBrief | null;
 }
 
 const NOT_IN_APP = 'This works in the Horadric Codex desktop app only.';

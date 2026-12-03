@@ -116,7 +116,8 @@ pub fn group_counts(conn: &Connection) -> Result<Vec<GroupCount>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Finds an SNO from user input: an SNO id, `Group/Name`, or an exact internal name.
+/// Finds an SNO from user input: an SNO id, `Group/Name`, an exact internal name, or a GameBalance row name (the
+/// table that holds it).
 pub fn resolve(conn: &Connection, key: &str) -> Result<Option<i64>> {
     let key = key.trim();
     if let Ok(sno) = key.parse::<i64>() {
@@ -135,9 +136,20 @@ pub fn resolve(conn: &Connection, key: &str) -> Result<Option<i64>> {
             return Ok(found);
         }
     }
-    Ok(conn
+    let by_name = conn
         .query_row(
             "SELECT sno FROM file WHERE name = ?1 COLLATE NOCASE ORDER BY grp LIMIT 1",
+            [key],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if by_name.is_some() {
+        return Ok(by_name);
+    }
+    Ok(conn
+        .query_row(
+            "SELECT f.sno FROM gb_row r JOIN file f ON f.id = r.file WHERE r.name = ?1 COLLATE NOCASE
+             ORDER BY f.id LIMIT 1",
             [key],
             |r| r.get(0),
         )

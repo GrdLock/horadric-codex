@@ -69,6 +69,9 @@ pub struct Results {
     /// Kinds that hit the per-kind limit (more results exist).
     pub truncated: Vec<HitKind>,
     pub elapsed_ms: f64,
+    /// The one file the query names exactly (`Group/Name`, an SNO id that has a file, an internal name only one
+    /// file has, or a GameBalance row name), so a caller can open it directly.
+    pub exact: Option<FileBrief>,
 }
 
 pub(crate) const BRIEF_COLS: &str = "f.id, f.sno, g.name, f.name, f.display";
@@ -197,9 +200,42 @@ pub fn search(conn: &Connection, query: &str, limit: usize) -> Result<Results> {
             hits: Vec::new(),
             truncated: Vec::new(),
             elapsed_ms: 0.0,
+            exact: None,
         });
     }
     let fetch = (c.limit + 1) as i64;
+
+    // `Group/Name`: the file itself, then names containing the name part within that group.
+    let mut group_exact = None;
+    if let Some((group, name)) = group_key(q) {
+        let before = c.hits.len();
+        c.run(
+            conn,
+            HitKind::Name,
+            &format!(
+                "SELECT {BRIEF_COLS} FROM grp g CROSS JOIN file f
+                 WHERE f.grp = g.id AND g.name = ?1 COLLATE NOCASE AND f.name = ?2 COLLATE NOCASE LIMIT ?3"
+            ),
+            params![group, name, fetch],
+            false,
+            false,
+        )?;
+        group_exact = c.hits.get(before).map(|h| h.file.clone());
+        if name.chars().count() >= 3 {
+            c.run(
+                conn,
+                HitKind::NameContains,
+                &format!(
+                    "SELECT {BRIEF_COLS} FROM fts_name m JOIN file f ON f.id = m.rowid JOIN grp g ON g.id = f.grp
+                     WHERE fts_name MATCH ?1 AND g.name = ?3 COLLATE NOCASE
+                     ORDER BY (f.name LIKE ?4 ESCAPE '\\') DESC, length(f.name), f.name LIMIT ?2"
+                ),
+                params![format!("name : {}", fts_phrase(name)), fetch, group, like_prefix(name)],
+                false,
+                false,
+            )?;
+        }
+    }
 
     if let Some(n) = parse_int(q) {
         numeric(conn, &mut c, n, fetch, None)?;
@@ -285,12 +321,45 @@ pub fn search(conn: &Connection, query: &str, limit: usize) -> Result<Results> {
         numeric(conn, &mut c, h, fetch, Some(q))?;
     }
 
+    let exact = group_exact.or_else(|| exact_hit(&c.hits, q));
     Ok(Results {
         query: q.to_owned(),
         hits: c.hits,
         truncated: c.truncated,
         elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+        exact,
     })
+}
+
+/// Splits `Group/Name` (a group name without spaces, then a non-empty name).
+fn group_key(q: &str) -> Option<(&str, &str)> {
+    let (group, name) = q.split_once('/')?;
+    let (group, name) = (group.trim(), name.trim());
+    (!group.is_empty()
+        && !name.is_empty()
+        && group.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+    .then_some((group, name))
+}
+
+/// The file a query names exactly: the file with that SNO id, else the only file with that internal name, else
+/// the table holding the only GameBalance row with that name.
+fn exact_hit(hits: &[Hit], q: &str) -> Option<FileBrief> {
+    let only = |kind: HitKind, keep: &dyn Fn(&Hit) -> bool| {
+        let mut found = hits.iter().filter(|h| h.kind == kind && keep(h));
+        match (found.next(), found.next()) {
+            (Some(h), None) => Some(h.file.clone()),
+            _ => None,
+        }
+    };
+    only(HitKind::Sno, &|_| true)
+        .or_else(|| only(HitKind::Name, &|h| h.file.name.eq_ignore_ascii_case(q)))
+        .or_else(|| {
+            // the detail reads `GBID of "q": RowName (type N)`
+            let wanted = format!(": {} (", q.to_lowercase());
+            only(HitKind::Gbid, &|h| {
+                h.detail.as_deref().is_some_and(|d| d.to_lowercase().contains(&wanted))
+            })
+        })
 }
 
 fn like_prefix(q: &str) -> String {
