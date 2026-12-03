@@ -67,7 +67,20 @@ import { formatCount } from '../format';
 import { GHOST_COLOR, groupColor, STATUS_TEXT } from '../groups';
 import { useThemeMode } from '../theme';
 import { useBusyTask } from '../busy/Busy';
-import { buildSvg, matchNodes, placeChain, readLayout, sameRequest, type LayoutRequest, type SavedLayout } from './graphTools';
+import {
+  buildSvg,
+  matchNodes,
+  pathText,
+  placeChain,
+  readLayout,
+  sameRequest,
+  type LayoutRequest,
+  type SavedLayout,
+} from './graphTools';
+import { AddToNotebook } from '../notebooks/AddToNotebook';
+import { plainText } from '../markup';
+import { imageBlock } from '../notebooks/blocks';
+import type { NewBlock } from '../notebooks/model';
 
 const useStyles = makeStyles({
   wrap: { display: 'flex', flexDirection: 'column', gap: '8px', flex: '1 1 auto', minHeight: 0 },
@@ -872,6 +885,26 @@ export function GraphView({
     }
   };
 
+  const notebookBlocks = async (): Promise<NewBlock[]> => {
+    const blob = await exportBlob();
+    if (!blob) throw new Error('The graph isn’t drawn yet.');
+    const title = `${rootName ?? `SNO ${rootSno}`} graph`;
+    const blocks: NewBlock[] = [await imageBlock(blob, title)];
+    if (path && path.result.outcome === 'found') {
+      const ends = (sno: number) => {
+        const n = path.result.slice.nodes.find((x) => x.sno === sno);
+        return n?.name ?? `SNO ${sno}`;
+      };
+      blocks.push({
+        type: 'code',
+        language: 'text',
+        caption: `Reference chain from ${ends(path.result.from)} to ${ends(path.result.to)}`,
+        code: pathText(path.result, plainText),
+      });
+    }
+    return blocks;
+  };
+
   const graph = graphRef.current;
   const selInfo = selected && graph?.hasNode(selected) ? graph.getNodeAttribute(selected, 'info') : null;
   const legend = useMemo(() => {
@@ -978,6 +1011,7 @@ export function GraphView({
         <Tooltip content="Copy image" relationship="label">
           <Button icon={<CopyRegular />} onClick={() => void copyPicture()} />
         </Tooltip>
+        <AddToNotebook compact appearance="secondary" newTitle={`Notes on ${rootName ?? `SNO ${rootSno}`}`} make={notebookBlocks} />
         <Tooltip content="Save this layout for this file" relationship="label">
           <Button icon={<BookmarkRegular />} aria-label="Save layout" onClick={() => void saveLayout()} />
         </Tooltip>

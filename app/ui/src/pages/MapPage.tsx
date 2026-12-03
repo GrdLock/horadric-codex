@@ -46,6 +46,8 @@ import { useMinimaps } from '../map/useMinimaps';
 import { pickedFromLabel, type Picked } from '../map/pick';
 import { startView, useMapPrefs, type MapView } from '../map/prefs';
 import { areaAround, labelSearchText, MARKER_COLOURS, MAX_TILES, tagColour, TILE } from '../map/view2d';
+import { AddToNotebook } from '../notebooks/AddToNotebook';
+import { canvasPng, imageBlock } from '../notebooks/blocks';
 
 // three.js is large and needs WebGL, so the 3D view loads only when it's first shown.
 const Map3D = lazy(() => import('../map/Map3D'));
@@ -565,6 +567,7 @@ export function MapPage() {
   const go = (change: Partial<MapSearch>, replace = false) =>
     void navigate({ to: '/map', search: { ...search, ...change }, replace });
   const followed = useRef(selectedBuild?.id);
+  const mapBody = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const id = selectedBuild?.id;
     const before = followed.current;
@@ -706,6 +709,14 @@ export function MapPage() {
     );
   }
 
+  /** The 2D canvas as shown, as a notebook picture. */
+  const mapPicture = (caption: string) => async () => {
+    const canvas = mapBody.current?.querySelector('canvas');
+    const png = canvas ? await canvasPng(canvas) : null;
+    if (!png) throw new Error('The map isn’t drawn yet.');
+    return [await imageBlock(png, caption)];
+  };
+
   const viewSwitch = (
     <TabList size="small" selectedValue={view} onTabSelect={(_, d) => setView(d.value as MapView)} aria-label="View">
       <Tab value="2d">2D</Tab>
@@ -768,6 +779,9 @@ export function MapPage() {
             />
           )}
           {spec.kind === 'world' && sizePicker}
+          {view === '2d' && area && (
+            <AddToNotebook compact newTitle={`Notes on ${area.title}`} make={mapPicture(`${area.title} (2D map)`)} />
+          )}
           {viewSwitch}
         </div>
         {banner}
@@ -780,7 +794,7 @@ export function MapPage() {
           </MessageBar>
         )}
         {area && (
-          <div className={styles.body}>
+          <div className={styles.body} ref={mapBody}>
             {view === '2d' ? (
               <AreaMap2D
                 area={area}
@@ -869,6 +883,13 @@ export function MapPage() {
           {pinnedBadge}
           <div className={styles.spacer} />
           {sizePicker}
+          {overviewQuery.data && (
+            <AddToNotebook
+              compact
+              newTitle={`Notes on ${overviewQuery.data.name}`}
+              make={mapPicture(`${overviewQuery.data.name} (world map)`)}
+            />
+          )}
           {viewSwitch}
         </div>
         {banner}
@@ -881,7 +902,7 @@ export function MapPage() {
           </MessageBar>
         )}
         {overview && (
-          <div className={styles.body}>
+          <div className={styles.body} ref={mapBody}>
             <WorldMap2D overview={overview} minimaps={worldMinimaps} areaSize={size} onPickArea={pickArea} />
             <aside className={styles.panel} aria-label="World">
               <Section title={overview.name}>

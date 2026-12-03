@@ -46,6 +46,9 @@ import { RefsIn } from './entity/RefsIn';
 import { RefsOut } from './entity/RefsOut';
 import { StringsView } from './entity/StringsView';
 import { EntityIcon } from '../textures/EntityIcon';
+import { useBuildLabel } from '../builds';
+import { AddToNotebook } from '../notebooks/AddToNotebook';
+import { fileBlock } from '../notebooks/blocks';
 
 // sigma needs WebGL; load it only when the graph tab opens (and never in jsdom tests).
 const GraphView = lazy(() => import('../graph/GraphView'));
@@ -183,6 +186,7 @@ export function EntityPage() {
     [navigate, buildId, tab],
   );
 
+  const buildLabel = useBuildLabel(buildId);
   const ref = header
     ? {
         build: buildId,
@@ -272,9 +276,9 @@ export function EntityPage() {
   } else if (tab === 'refs' && file) body = <RefsOut buildId={buildId} sno={sno} onOpen={open} />;
   else if (tab === 'in') body = <RefsIn buildId={buildId} sno={sno} onOpen={open} />;
   else if (tab === 'strings' && file) body = <StringsView buildId={buildId} sno={sno} selfId={file.id} onOpen={open} />;
-  else if (tab === 'logic' && logicKind) body = <LogicView buildId={buildId} sno={sno} onOpen={open} />;
+  else if (tab === 'logic' && logicKind) body = <LogicView buildId={buildId} sno={sno} name={titleOf(header)} onOpen={open} />;
   else if (tab === 'places') body = <PlacementsView buildId={buildId} sno={sno} onOpen={open} />;
-  else if (tab === 'raw' && file) body = <RawView buildId={buildId} sno={sno} />;
+  else if (tab === 'raw' && file) body = <RawView buildId={buildId} sno={sno} name={group && name ? `${group}/${name}` : `SNO ${sno}`} />;
   else if (tab === 'graph')
     body = (
       <Suspense fallback={<Spinner size="small" label="Loading the graph…" />}>
@@ -307,6 +311,13 @@ export function EntityPage() {
             <Tooltip content={pinned ? 'Unpin (P)' : 'Pin (P)'} relationship="label">
               <Button appearance="subtle" icon={pinned ? <PinFilled /> : <PinRegular />} onClick={() => ref && togglePin(ref)} />
             </Tooltip>
+            {ref && (
+              <AddToNotebook
+                compact
+                newTitle={`Notes on ${titleOf(header)}`}
+                make={() => [fileBlock({ ...ref, display: ref.display && plainText(ref.display), buildLabel })]}
+              />
+            )}
             {name && (
               <Tooltip content="Copy name" relationship="label">
                 <Button appearance="subtle" icon={<CopyRegular />} onClick={() => copy(group ? `${group}/${name}` : name)} />

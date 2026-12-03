@@ -53,6 +53,9 @@ the [Getting started](#getting-started) section walks you through it. If you hav
   places players can't reach and content that was never switched on. Click anything to open its files.
 - **View textures**: any texture at any mip, one channel at a time, with its atlas frames outlined; items and other
   files show their icon in their header.
+- **Write up what you find**: notebooks collect notes, file cards, JSON snippets, diffs, logic and pictures of graphs,
+  maps and textures, and turn them into Markdown you can paste anywhere, a .md file with its pictures, or a series of
+  posts that each fit a length limit.
 
 ## Why it reads JSON exports instead of the game files
 
@@ -293,6 +296,22 @@ Like the map, this needs a Diablo IV install matching the build. Textures encryp
 only their stored average colour; they're never decrypted. Two rare formats (a few dozen files) aren't identified yet
 and show their average colour too.
 
+### 12. Write it up in a notebook
+
+Most views have an **Add to notebook** button (the notebook icon with a plus): a file's header adds a file card, the
+Logic tab adds its conditions or quest flow as text, the Raw tab adds the lines you selected, a compared file adds
+its field or text changes (the first 200 rows), and the graph, the 2D map and the texture viewer add a picture (the
+graph also adds the path you found, one file per line). Pick a notebook from the menu, or **New notebook**.
+
+**Notebooks** lists them. In a notebook you can retitle it, write notes in Markdown, add snippets, edit captions and
+text, move blocks up and down, copy one block, or remove it; changes are saved as you type. To share it:
+
+- **Copy as Markdown** puts the whole notebook on the clipboard as plain CommonMark, which reads the same in chat
+  apps, on GitHub and on forums. Pictures can't travel on the clipboard, so each one is named where it was.
+- **Save as .md…** writes the Markdown file where you choose, with its pictures in a folder next to it.
+- **Posts** cuts it into pieces of at most the number of characters you set, for places that limit message length:
+  blocks stay whole where they fit, and a long one is cut at line ends with its code fence closed and reopened.
+
 ### Keyboard shortcuts
 
 Press **?** in the app for the full list. The most useful:
@@ -305,8 +324,6 @@ Press **?** in the app for the full list. The most useful:
 | J / K or ↑ / ↓, Enter | Move through results and open one |
 | F, O, I, S, C, L, R, G | On a file: Fields, References, Referenced by, Strings, Logic, Placements, Raw, Graph |
 | P | Pin the open file |
-
-The Notebooks section in the left rail isn't available yet.
 
 ## Tips for dataminers
 
@@ -335,9 +352,10 @@ The Notebooks section in the left rail isn't available yet.
 - The app only **reads** your JSON folders, and for the map your Diablo IV install. It never changes, moves or
   deletes anything in them. The install's archives are opened read-only and shared, so they can be read while the
   game or Battle.net is running, and nothing is decrypted.
-- Everything it writes (indexes, snapshots, comparison results, your enum names, the install chosen for each
-  build, logs) goes to
-  `%LOCALAPPDATA%\HoradricCodex`. The only exception is the window's own browser data (your theme and your pinned
+- Everything it writes (indexes, snapshots, comparison results, notebooks, saved graph layouts, your enum names, the
+  install chosen for each build, logs) goes to
+  `%LOCALAPPDATA%\HoradricCodex`, except files you save yourself (PNG, SVG and Markdown exports) where you pick. The
+  only other exception is the window's own browser data (your theme and your pinned
   and recent files), which WebView2 keeps in `%LOCALAPPDATA%\io.github.grdlock.horadriccodex`.
 - **Remove index…** on a build's card deletes that build's index and snapshot; **Remove snapshot…** deletes only
   the snapshot. To remove everything, uninstall the app and delete both folders.

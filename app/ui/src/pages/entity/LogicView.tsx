@@ -9,6 +9,9 @@ import { ConditionChip, ConditionTree } from './logic/ConditionTree';
 import { EntrancesView } from './logic/Entrances';
 import { QuestFlowView } from './logic/QuestFlow';
 import { LogicContext } from './logic/Sentence';
+import { useBuildLabel } from '../../builds';
+import { AddToNotebook } from '../../notebooks/AddToNotebook';
+import { entityLogicText } from '../../notebooks/api';
 
 const useStyles = makeStyles({
   wrap: { display: 'flex', flexDirection: 'column', gap: '14px', overflow: 'auto', flex: '1 1 auto', minHeight: 0, paddingRight: '4px' },
@@ -27,9 +30,21 @@ export const LOGIC_TAB_LABEL: Record<LogicKind, string> = {
   inline: 'Conditions',
 };
 
-export function LogicView({ buildId, sno, onOpen }: { buildId: string; sno: number; onOpen: (sno: number) => void }) {
+export function LogicView({
+  buildId,
+  sno,
+  name,
+  onOpen,
+}: {
+  buildId: string;
+  sno: number;
+  /** The file's title, for notebook blocks. */
+  name?: string;
+  onOpen: (sno: number) => void;
+}) {
   const styles = useStyles();
   const [showFields, setShowFields] = useState(false);
+  const buildLabel = useBuildLabel(buildId);
   const { data, isLoading, error } = useQuery({
     queryKey: ['logic', buildId, sno],
     queryFn: () => entityLogic(buildId, sno),
@@ -39,6 +54,12 @@ export function LogicView({ buildId, sno, onOpen }: { buildId: string; sno: numb
   if (!data) return <Body1 className={styles.muted}>This file has no logic view.</Body1>;
 
   const unknown = data.kind === 'world' ? [] : data.unknownTypes;
+  const blockTitle = `${LOGIC_TAB_LABEL[data.kind]}: ${name ?? `SNO ${sno}`}`;
+  const addLogic = async () => {
+    const text = await entityLogicText(buildId, sno);
+    if (!text) throw new Error('This file has no logic to add.');
+    return [{ type: 'logic' as const, title: blockTitle, text, source: { build: buildId, buildLabel, sno } }];
+  };
   const hasTrees = data.kind === 'condition' || data.kind === 'inline';
   let body;
   switch (data.kind) {
@@ -89,14 +110,15 @@ export function LogicView({ buildId, sno, onOpen }: { buildId: string; sno: numb
   return (
     <LogicContext.Provider value={{ buildId, onOpen, showFields }}>
       <div className={styles.wrap}>
-        {hasTrees && (
-          <div className={styles.toolbar}>
-            <Switch label="Show fields" checked={showFields} onChange={(_, d) => setShowFields(d.checked)} />
+        <div className={styles.toolbar}>
+          {hasTrees && <Switch label="Show fields" checked={showFields} onChange={(_, d) => setShowFields(d.checked)} />}
+          {hasTrees && (
             <Caption1 className={styles.muted}>
               Names with a ? are inferred from how the data uses them; hover a name for its value.
             </Caption1>
-          </div>
-        )}
+          )}
+          <AddToNotebook size="small" newTitle={blockTitle} make={addLogic} />
+        </div>
         {body}
         {unknown.length > 0 && (
           <Caption1 className={styles.muted}>No template yet for {unknown.join(', ')}; shown by name with their fields.</Caption1>

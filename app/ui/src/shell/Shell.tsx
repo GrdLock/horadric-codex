@@ -13,6 +13,7 @@ import {
   Option,
   SearchBox,
   Subtitle2,
+  Toaster,
   tokens,
   Tooltip,
 } from '@fluentui/react-components';
@@ -21,6 +22,7 @@ import { Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-
 import { ALL_NAV, MAIN_NAV, SETTINGS_NAV } from '../nav';
 import { useThemeMode } from '../theme';
 import { ShortcutsDialog } from './ShortcutsDialog';
+import { APP_TOASTER } from './toast';
 import { isSearchable, useBuilds } from '../builds';
 import { BusyHost, useBusyTask, type BusyTask } from '../busy/Busy';
 import { cancelIndex, type IndexProgress } from '../api';
@@ -303,6 +305,7 @@ export function Shell() {
 
       <FirstIndexGate pathname={pathname} />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <Toaster toasterId={APP_TOASTER} position="bottom-end" pauseOnHover />
     </div>
   );
 }

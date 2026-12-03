@@ -24,6 +24,9 @@ import { groupColor } from '../../groups';
 import { wordDiff } from './wordDiff';
 import { StatusBadge, VerdictBadge } from './badges';
 import { MarkerSection } from './MarkerChanges';
+import { plainText } from '../../markup';
+import { AddToNotebook } from '../../notebooks/AddToNotebook';
+import { fieldDiffBlock, textDiffBlock } from '../../notebooks/blocks';
 
 const useStyles = makeStyles({
   wrap: { display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 },
@@ -100,7 +103,7 @@ function Highlighted({ oldText, newText, side }: { oldText: string; newText: str
   );
 }
 
-function TextChanges({ changes, unchanged }: { changes: LabelChange[]; unchanged: number }) {
+function TextChanges({ changes, unchanged, title }: { changes: LabelChange[]; unchanged: number; title: string }) {
   const styles = useStyles();
   return (
     <section>
@@ -109,6 +112,11 @@ function TextChanges({ changes, unchanged }: { changes: LabelChange[]; unchanged
         <Caption1 className={styles.muted}>
           {formatCount(changes.length)} labels differ · {formatCount(unchanged)} unchanged
         </Caption1>
+        <AddToNotebook
+          size="small"
+          newTitle={title}
+          make={() => [textDiffBlock(`${title} (text)`, changes, plainText)]}
+        />
       </div>
       <table className={styles.table}>
         <thead>
@@ -148,7 +156,7 @@ function TextChanges({ changes, unchanged }: { changes: LabelChange[]; unchanged
   );
 }
 
-function FieldChanges({ change, rows }: { change: Change; rows: DiffRow[] }) {
+function FieldChanges({ change, rows, title }: { change: Change; rows: DiffRow[]; title: string }) {
   const styles = useStyles();
   const noiseCount = rows.filter((r) => r.noise).length;
   const [showNoise, setShowNoise] = useState(change.verdict !== 'real');
@@ -166,6 +174,15 @@ function FieldChanges({ change, rows }: { change: Change; rows: DiffRow[] }) {
             checked={showNoise}
             onChange={(_, d) => setShowNoise(d.checked)}
             label={`Show noise (${formatCount(noiseCount)})`}
+          />
+        )}
+        {shown.length > 0 && (
+          <AddToNotebook
+            size="small"
+            newTitle={title}
+            make={() => [
+              fieldDiffBlock(title, shown, change.truncated ? (change.nTotal ?? rows.length) - rows.length : 0),
+            ]}
           />
         )}
       </div>
@@ -242,6 +259,7 @@ export function ChangeDetail({
     );
   if (!data) return <Body1 className={styles.muted}>This change is no longer in the list. Refresh the compare.</Body1>;
   const c = data.change;
+  const title = `${c.group}/${c.name}: ${a.label} → ${b.label}`;
   return (
     <div className={styles.wrap}>
       <div className={styles.head}>
@@ -291,12 +309,12 @@ export function ChangeDetail({
         </MessageBar>
       )}
       {data.strings && data.strings.changes.length > 0 && (
-        <TextChanges changes={data.strings.changes} unchanged={data.strings.unchanged} />
+        <TextChanges changes={data.strings.changes} unchanged={data.strings.unchanged} title={title} />
       )}
       {c.group.toLowerCase() === 'markerset' && (c.status === 'modified' || c.status === 'renamed') && !c.contentSame && (
         <MarkerSection a={a.id} b={b.id} changeId={c.id} />
       )}
-      {c.diffState === 'done' && <FieldChanges key={c.id} change={c} rows={data.rows} />}
+      {c.diffState === 'done' && <FieldChanges key={c.id} change={c} rows={data.rows} title={title} />}
     </div>
   );
 }

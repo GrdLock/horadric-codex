@@ -25,10 +25,11 @@ describe('app shell', () => {
     }
   });
 
-  test('placeholder sections name the milestone that brings them', async () => {
+  test('notebooks explain that they need the desktop app outside it', async () => {
     renderAt('/notebooks');
     expect(await screen.findByRole('heading', { level: 1, name: 'Notebooks' })).toBeInTheDocument();
-    expect(screen.getByText('Coming in milestone M7')).toBeInTheDocument();
+    expect(screen.getByText(/only work in the Horadric Codex window/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New notebook' })).toBeDisabled();
   });
 
   test('Ctrl+K focuses the search box and Enter opens the search page with the query', async () => {

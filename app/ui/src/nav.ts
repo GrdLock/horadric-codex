@@ -25,8 +25,6 @@ export interface NavEntry {
   path: string;
   label: string;
   icon: FluentIcon;
-  /** Milestone that brings the feature; absent once it ships. */
-  milestone?: string;
   description: string;
 }
 
@@ -78,8 +76,7 @@ export const MAIN_NAV: NavEntry[] = [
     path: '/notebooks',
     label: 'Notebooks',
     icon: bundleIcon(NotebookFilled, NotebookRegular),
-    milestone: 'M7',
-    description: 'Pinned items, notes and saved investigations, exported as Markdown reports.',
+    description: 'Write up findings from any view and share them as Markdown, a .md file with pictures, or posts.',
   },
 ];
 

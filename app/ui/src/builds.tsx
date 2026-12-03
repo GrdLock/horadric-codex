@@ -146,6 +146,11 @@ export function useBuilds(): BuildsState {
   return ctx;
 }
 
+/** A build's label, or its id when it isn't in the list (any more). */
+export function useBuildLabel(id: string): string {
+  return useBuilds().builds.find((b) => b.id === id)?.label ?? id;
+}
+
 /** Live progress of a build's snapshot job, or null when none runs. */
 export function useSnapshotProgress(build: BuildRow): SnapshotProgress | null {
   const { snapProgress } = useBuilds();

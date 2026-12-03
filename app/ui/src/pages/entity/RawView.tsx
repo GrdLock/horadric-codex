@@ -5,6 +5,8 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { jsonLines } from '../../api';
 import { useBusyTask } from '../../busy/Busy';
 import { formatCount } from '../../format';
+import { AddToNotebook } from '../../notebooks/AddToNotebook';
+import type { NewBlock } from '../../notebooks/model';
 
 const PAGE = 500;
 const LINE_HEIGHT = 18;
@@ -73,7 +75,14 @@ function ReadingFile() {
   return <Spinner size="small" label="Reading the file…" />;
 }
 
-export function RawView({ buildId, sno }: { buildId: string; sno: number }) {
+/** The line number a node of the list belongs to, from its row's `data-line`. */
+function lineOf(node: Node | null): number | null {
+  const el = node instanceof Element ? node : (node?.parentElement ?? null);
+  const row = el?.closest('[data-line]');
+  return row ? Number(row.getAttribute('data-line')) : null;
+}
+
+export function RawView({ buildId, sno, name }: { buildId: string; sno: number; name?: string }) {
   const styles = useStyles();
   const pages = useRef(new Map<number, string[] | 'loading'>());
   const [, bump] = useReducer((x: number) => x + 1, 0);
@@ -126,6 +135,34 @@ export function RawView({ buildId, sno }: { buildId: string; sno: number }) {
     for (let p = first; p <= last; p++) fetchPage(p);
   });
 
+  // The lines last selected in the list (kept while the notebook menu takes the focus).
+  const selected = useRef<{ from: number; to: number } | null>(null);
+  useEffect(() => {
+    const onChange = () => {
+      const sel = document.getSelection();
+      const list = listRef.current;
+      if (!sel || !list || !sel.anchorNode || !list.contains(sel.anchorNode)) return;
+      const a = lineOf(sel.anchorNode);
+      const b = lineOf(sel.focusNode);
+      selected.current = sel.isCollapsed || a === null || b === null ? null : { from: Math.min(a, b), to: Math.max(a, b) };
+    };
+    document.addEventListener('selectionchange', onChange);
+    return () => document.removeEventListener('selectionchange', onChange);
+  }, []);
+
+  const snippet = (): NewBlock[] => {
+    const range = selected.current;
+    if (!range) throw new Error('Select some lines of the text first.');
+    const lines: string[] = [];
+    for (let n = range.from; n <= range.to; n++) {
+      const page = pages.current.get(Math.floor(n / PAGE));
+      if (!Array.isArray(page)) throw new Error('Some of the selected lines are still loading.');
+      lines.push(page[n % PAGE] ?? '');
+    }
+    const where = range.from === range.to ? `line ${range.from + 1}` : `lines ${range.from + 1}–${range.to + 1}`;
+    return [{ type: 'code', language: 'json', code: lines.join('\n'), caption: `${name ?? `SNO ${sno}`}, ${where}` }];
+  };
+
   const goTo = () => {
     const n = Number.parseInt(gotoText, 10);
     if (!Number.isFinite(n) || total === null) return;
@@ -152,6 +189,7 @@ export function RawView({ buildId, sno }: { buildId: string; sno: number }) {
         <Button size="small" onClick={goTo}>
           Go
         </Button>
+        <AddToNotebook size="small" label="Add selected lines to notebook" newTitle={name} make={snippet} />
         {total > WINDOW && (
           <Caption1 className={styles.muted}>
             Showing lines {formatCount(windowStart + 1)}–{formatCount(windowStart + count)}; use Go to line to move.
@@ -165,7 +203,12 @@ export function RawView({ buildId, sno }: { buildId: string; sno: number }) {
             const page = pages.current.get(Math.floor(n / PAGE));
             const text = Array.isArray(page) ? (page[n % PAGE] ?? '') : '';
             return (
-              <div key={item.key} className={styles.line} style={{ transform: `translateY(${item.start}px)` }}>
+              <div
+                key={item.key}
+                data-line={n}
+                className={styles.line}
+                style={{ transform: `translateY(${item.start}px)` }}
+              >
                 <span className={styles.num}>{n + 1}</span>
                 <span>{Array.isArray(page) ? <Highlight line={text} styles={styles} /> : '…'}</span>
               </div>

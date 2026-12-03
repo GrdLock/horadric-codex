@@ -19,7 +19,8 @@ use codex_core::placement::{self, PlacementCache};
 use codex_core::rusqlite::Connection;
 use codex_core::source::Source;
 use codex_core::{
-    index, layout, markerdiff, paths, patterns, registry, reports, schema, search, snapshot,
+    index, layout, markerdiff, notebook, paths, patterns, registry, reports, schema, search,
+    snapshot,
 };
 use serde::{Deserialize, Serialize};
 use tauri::window::{Effect, EffectsBuilder};
@@ -871,6 +872,123 @@ async fn entity_logic(
     .await
 }
 
+/// The Logic view of a file as plain text (what `hcodex logic --text` prints), for notebooks.
+#[tauri::command]
+async fn entity_logic_text(
+    cache: State<'_, Arc<PlacementCache>>,
+    build_id: String,
+    sno: i64,
+) -> CmdResult<Option<String>> {
+    let cache = cache.inner().clone();
+    blocking(move || {
+        let (conn, root) = open_build(&build_id)?;
+        let home = paths::app_data_dir();
+        let view =
+            logic::logic_for(&conn, &root, home.as_deref(), &cache, sno).map_err(anyhow_err)?;
+        Ok(view.map(|v| logic::plain_view(&v)))
+    })
+    .await
+}
+
+fn app_home() -> CmdResult<PathBuf> {
+    paths::app_data_dir().ok_or_else(|| "Can't find the app data folder.".to_owned())
+}
+
+#[tauri::command]
+async fn notebook_list() -> CmdResult<Vec<notebook::NotebookInfo>> {
+    blocking(move || notebook::list(&app_home()?).map_err(anyhow_err)).await
+}
+
+#[tauri::command]
+async fn notebook_load(id: String) -> CmdResult<Option<serde_json::Value>> {
+    blocking(move || notebook::load(&app_home()?, &id).map_err(anyhow_err)).await
+}
+
+#[tauri::command]
+async fn notebook_save(id: String, notebook: serde_json::Value) -> CmdResult<()> {
+    blocking(move || notebook::save(&app_home()?, &id, &notebook).map_err(anyhow_err)).await
+}
+
+#[tauri::command]
+async fn notebook_delete(id: String) -> CmdResult<()> {
+    blocking(move || notebook::delete(&app_home()?, &id).map_err(anyhow_err)).await
+}
+
+/// Stores a PNG (raw bytes; `x-notebook-id` names the notebook) and returns its image name.
+#[tauri::command]
+async fn notebook_image_add(request: tauri::ipc::Request<'_>) -> CmdResult<String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected the image as raw bytes.".into());
+    };
+    let id = request
+        .headers()
+        .get("x-notebook-id")
+        .and_then(|v| v.to_str().ok())
+        .ok_or("Which notebook?")?
+        .to_owned();
+    let bytes = bytes.clone();
+    blocking(move || notebook::add_image(&app_home()?, &id, &bytes).map_err(anyhow_err)).await
+}
+
+#[tauri::command]
+async fn notebook_image(id: String, name: String) -> CmdResult<tauri::ipc::Response> {
+    blocking(move || {
+        notebook::image(&app_home()?, &id, &name)
+            .map(tauri::ipc::Response::new)
+            .map_err(anyhow_err)
+    })
+    .await
+}
+
+/// Saves a notebook's Markdown where the user picks, with its images in a folder beside it.
+#[tauri::command]
+async fn notebook_export(
+    app: AppHandle,
+    id: String,
+    markdown: String,
+    file_name: String,
+) -> CmdResult<Option<notebook::Exported>> {
+    use tauri_plugin_dialog::DialogExt;
+    let name: String = file_name
+        .chars()
+        .filter(|c| c.is_alphanumeric() || " ._-()".contains(*c))
+        .collect();
+    let name = if name.trim().is_empty() {
+        "notebook.md".to_owned()
+    } else {
+        name
+    };
+    blocking(move || {
+        let Some(picked) = app
+            .dialog()
+            .file()
+            .set_title("Save notebook as Markdown")
+            .set_file_name(&name)
+            .add_filter("Markdown", &["md"])
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let mut path = picked.into_path().map_err(err)?;
+        if path
+            .extension()
+            .is_none_or(|e| !e.eq_ignore_ascii_case("md"))
+        {
+            path.set_extension("md");
+        }
+        if inside_build_folder(&path) {
+            return Err(
+                "Export folders are read-only for Horadric Codex. Choose a different folder."
+                    .into(),
+            );
+        }
+        notebook::export(&app_home()?, &id, &markdown, &path)
+            .map(Some)
+            .map_err(anyhow_err)
+    })
+    .await
+}
+
 /// Condition trees for Condition files shown next to what uses them (placements, global markers).
 #[tauri::command]
 async fn condition_trees(
@@ -1608,6 +1726,14 @@ pub fn run() {
             graph_layout_load,
             graph_layout_save,
             graph_layout_delete,
+            entity_logic_text,
+            notebook_list,
+            notebook_load,
+            notebook_save,
+            notebook_delete,
+            notebook_image_add,
+            notebook_image,
+            notebook_export,
             compare_summary,
             compare_changes,
             compare_file,

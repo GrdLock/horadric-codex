@@ -19,6 +19,7 @@ pub mod logic;
 pub mod map;
 pub mod markerdiff;
 pub mod mesh;
+pub mod notebook;
 pub mod paths;
 pub mod patterns;
 pub mod placement;

@@ -1,6 +1,6 @@
 // Pure helpers for the graph view: in-graph search, SVG export, saved layouts and placing a found chain.
 // Kept apart from GraphView (WebGL) so they can be tested.
-import type { GraphDirection, RefKind } from '../api';
+import type { GraphDirection, PathResult, RefKind } from '../api';
 
 export interface SearchItem {
   key: string;
@@ -207,4 +207,21 @@ export function placeChain(
     (i) => i + 1,
   );
   return out;
+}
+
+/** A found reference chain as plain text: one file per line, with the field that links each to the next. */
+export function pathText(result: PathResult, plain: (s: string) => string = (s) => s): string {
+  const lines: string[] = [];
+  result.path.forEach((sno, i) => {
+    const n = result.slice.nodes.find((x) => x.sno === sno);
+    const where = n ? `${n.group ?? '?'}/${n.name ?? '?'}` : `SNO ${sno}`;
+    lines.push(n?.display ? `${plain(n.display)} (${where})` : where);
+    const next = result.path[i + 1];
+    if (next === undefined) return;
+    const link =
+      result.slice.edges.find((e) => e.src === sno && e.dst === next) ??
+      result.slice.edges.find((e) => e.src === next && e.dst === sno);
+    if (link) lines.push(`  ${link.src === sno ? '↓' : '↑'} ${link.paths[0] ?? ''}${link.kind === 'gbid' ? ' (GBID)' : ''}`);
+  });
+  return lines.join('\n');
 }

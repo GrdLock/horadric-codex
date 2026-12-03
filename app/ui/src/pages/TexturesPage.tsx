@@ -40,6 +40,9 @@ import {
   type TextureInfo,
 } from '../textures/api';
 import { FrameCrop, TextureView, type Zoom } from '../textures/TextureView';
+import { AddToNotebook } from '../notebooks/AddToNotebook';
+import { canvasPng, imageBlock } from '../notebooks/blocks';
+import type { NewBlock } from '../notebooks/model';
 import { PageHeader } from './PageHeader';
 
 export interface TexturesSearch {
@@ -475,6 +478,23 @@ function InfoPanel({
   const mip = info.mips.find((m) => m.level === level);
   const [showAll, setShowAll] = useState(false);
   const frames = showAll ? info.frames : info.frames.slice(0, 200);
+  /** The decoded view as shown (or only the selected frame) as a notebook picture. */
+  const picture = async (): Promise<NewBlock[]> => {
+    if (!canvas || canvas.width === 0) throw new Error('Nothing is decoded to add.');
+    let source = canvas;
+    let caption = `${info.name}${mip ? `, mip ${mip.level} (${canvas.width} × ${canvas.height})` : ''}`;
+    if (selected) {
+      const [x, y, w, h] = frameRect(selected.uv, canvas.width, canvas.height);
+      source = document.createElement('canvas');
+      source.width = w;
+      source.height = h;
+      source.getContext('2d')?.drawImage(canvas, x, y, w, h, 0, 0, w, h);
+      caption = `${info.name}, frame ${selected.index} (handle ${selected.handle})`;
+    }
+    const png = await canvasPng(source);
+    if (!png) throw new Error('Couldn’t read the picture.');
+    return [await imageBlock(png, caption)];
+  };
   return (
     <div className={styles.panel}>
       <div className={styles.info}>
@@ -518,6 +538,13 @@ function InfoPanel({
         >
           Open the file
         </Button>
+        <AddToNotebook
+          size="small"
+          label={selected ? 'Add this frame to notebook' : 'Add picture to notebook'}
+          newTitle={`Notes on ${info.name}`}
+          disabled={!canvas}
+          make={picture}
+        />
 
         {selected && (
           <div className={styles.crop}>

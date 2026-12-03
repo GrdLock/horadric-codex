@@ -9,14 +9,13 @@ import { Shell } from './shell/Shell';
 import { HomePage } from './pages/HomePage';
 import { SearchPage } from './pages/SearchPage';
 import { SettingsPage } from './pages/SettingsPage';
-import { PlaceholderPage } from './pages/PlaceholderPage';
 import { ENTITY_TABS, EntityPage, type EntityTab } from './pages/EntityPage';
 import { GraphPage, type GraphSearch } from './pages/GraphPage';
 import { ComparePage, validateCompareSearch } from './pages/ComparePage';
 import { MapPage, validateMapSearch } from './pages/MapPage';
 import { DetectivePage, validateDetectiveSearch } from './pages/DetectivePage';
 import { TexturesPage, validateTexturesSearch } from './pages/TexturesPage';
-import { MAIN_NAV } from './nav';
+import { NotebooksPage, validateNotebooksSearch } from './pages/NotebooksPage';
 
 const rootRoute = createRootRoute({ component: Shell });
 
@@ -81,16 +80,12 @@ const texturesRoute = createRoute({
   component: TexturesPage,
 });
 
-const BUILT = new Set(['/', '/search', '/graph', '/compare', '/detective', '/map', '/textures']);
-
-// Sections that are still placeholders get a generic page describing what's coming.
-const placeholderRoutes = MAIN_NAV.filter((entry) => !BUILT.has(entry.path)).map((entry) =>
-  createRoute({
-    getParentRoute: () => rootRoute,
-    path: entry.path,
-    component: () => <PlaceholderPage entry={entry} />,
-  }),
-);
+const notebooksRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/notebooks',
+  validateSearch: validateNotebooksSearch,
+  component: NotebooksPage,
+});
 
 const routeTree = rootRoute.addChildren([
   homeRoute,
@@ -102,7 +97,7 @@ const routeTree = rootRoute.addChildren([
   detectiveRoute,
   mapRoute,
   texturesRoute,
-  ...placeholderRoutes,
+  notebooksRoute,
 ]);
 
 /** Hash history, because the app is served from Tauri's asset protocol. Tests pass a memory history. */
