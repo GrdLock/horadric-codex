@@ -23,6 +23,7 @@ import {
   ArrowExpandAllRegular,
   CopyRegular,
   FlowchartRegular,
+  MapRegular,
   PinFilled,
   PinRegular,
 } from '@fluentui/react-icons';
@@ -35,6 +36,7 @@ import { addRecent, togglePin, useIsPinned } from '../recent';
 import { EXPAND_ALL_MAX_BYTES, JsonTree, type JsonTreeHandle } from './entity/JsonTree';
 import { LOGIC_TAB_LABEL, LogicView } from './entity/LogicView';
 import { PlacementsView } from './entity/PlacementsView';
+import { sceneOnMap, worldOnMap } from '../map/links';
 import { RawView } from './entity/RawView';
 import { RefChip } from './entity/RefChip';
 import { RefsIn } from './entity/RefsIn';
@@ -300,6 +302,20 @@ export function EntityPage() {
                 onClick={() => void navigate({ to: '/graph', search: { build: buildId, sno } })}
               />
             </Tooltip>
+            {(group === 'World' || group === 'Scene') && (
+              <Tooltip content={group === 'World' ? 'Open map' : 'Open in map'} relationship="label">
+                <Button
+                  appearance="subtle"
+                  icon={<MapRegular />}
+                  onClick={() =>
+                    void navigate({
+                      to: '/map',
+                      search: group === 'World' ? worldOnMap(buildId, sno) : sceneOnMap(buildId, sno),
+                    })
+                  }
+                />
+              </Tooltip>
+            )}
           </div>
         </div>
         <div className={styles.facts}>

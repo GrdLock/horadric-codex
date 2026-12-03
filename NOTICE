@@ -1,0 +1,19 @@
+Horadric Codex
+Copyright (c) 2026 The Horadric Codex contributors. Licensed under the MIT License (see LICENSE).
+
+Not affiliated with, endorsed or sponsored by Blizzard Entertainment. Diablo and Diablo IV are trademarks of
+Blizzard Entertainment, Inc. This repository contains no game data.
+
+Third-party work this project builds on:
+
+- three.js (https://threejs.org), MIT License, Copyright (c) 2010-2024 three.js authors.
+  Bundled in the app's 3D map view.
+
+- CascLib (https://github.com/ladislav-zezula/CascLib), MIT License, Copyright (c) Ladislav Zezula.
+  Used as the reference for the CASC and TVFS storage formats that the read-only reader in
+  crates/codex-core/src/casc.rs follows. No CascLib code is included.
+
+- d4data (https://github.com/DiabloTools/d4data), the JSON export format the app reads. Its files are not
+  included; users supply their own exports.
+
+Other dependencies are listed in Cargo.lock and package-lock.json, each under its own license.

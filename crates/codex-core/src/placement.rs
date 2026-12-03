@@ -19,6 +19,8 @@ use crate::search::{BRIEF_COLS, FileBrief, brief};
 pub const MARKER_PATH: &str = ".tMarkerSet[].snoname";
 /// Subzones list the MarkerSets that are authored in world coordinates under this path.
 const WORLD_SET_PATH: &str = ".arWorldMarkerSets[].snoMarkerSet";
+/// ... next to the world each set belongs to.
+const WORLD_SET_WORLD_PATH: &str = ".arWorldMarkerSets[].snoWorld";
 /// Global markers listed per call; a world can have thousands.
 pub const MAX_GLOBAL: usize = 500;
 
@@ -48,6 +50,8 @@ pub struct SetPlacements {
     /// True when a Subzone lists this set as authored in world coordinates; otherwise positions are local
     /// to the set's tile or prefab.
     pub world_coords: bool,
+    /// The world those coordinates are in, when the Subzones listing the set name a single world.
+    pub world: Option<i64>,
     pub markers: Vec<MarkerPlacement>,
     pub error: Option<String>,
 }
@@ -455,6 +459,28 @@ pub fn is_world_set(conn: &Connection, marker_set: i64) -> Result<bool> {
         .exists(params![marker_set, p])?)
 }
 
+/// The world of a world-coordinate MarkerSet: the worlds named next to it by the Subzones that list it,
+/// when that is exactly one (a Subzone lists sets of one world, but its entries aren't paired in the index).
+pub fn world_of_set(conn: &Connection, marker_set: i64) -> Result<Option<i64>> {
+    let (Some(set_path), Some(world_path)) = (
+        path_id(conn, WORLD_SET_PATH)?,
+        path_id(conn, WORLD_SET_WORLD_PATH)?,
+    ) else {
+        return Ok(None);
+    };
+    let worlds: Vec<i64> = conn
+        .prepare_cached(
+            "SELECT DISTINCT w.dst FROM sno_ref s JOIN sno_ref w ON w.src = s.src AND w.path = ?3
+             WHERE s.dst = ?1 AND s.path = ?2 LIMIT 2",
+        )?
+        .query_map(params![marker_set, set_path, world_path], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(match worlds[..] {
+        [w] => Some(w),
+        _ => None,
+    })
+}
+
 fn path_id(conn: &Connection, path: &str) -> Result<Option<i64>> {
     Ok(conn
         .prepare_cached("SELECT id FROM path WHERE path = ?1")?
@@ -508,9 +534,15 @@ pub fn placements(
                 Ok(m) => (m, None),
                 Err(e) => (Vec::new(), Some(format!("{e:#}"))),
             };
+            let world = if world_coords {
+                world_of_set(conn, set.sno)?
+            } else {
+                None
+            };
             out.sets.push(SetPlacements {
                 marker_set: set,
                 world_coords,
+                world,
                 markers,
                 error,
             });

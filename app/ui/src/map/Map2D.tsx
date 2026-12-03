@@ -185,6 +185,31 @@ export interface AreaMap2DProps {
   selected: number | null;
   onSelect: (label: number | null) => void;
   worldName?: string;
+  /** A place to mark (x, y), e.g. the placement a "Show on map" link came from. */
+  pin?: [number, number] | null;
+}
+
+/** A map pin whose point is at (X, Y): a gold head on a short needle, drawn over the markers. */
+function drawPin(ctx: CanvasRenderingContext2D, X: number, Y: number, dpr: number) {
+  const r = 7 * dpr;
+  const top = Y - 22 * dpr;
+  ctx.beginPath();
+  ctx.moveTo(X, Y);
+  ctx.lineTo(X, top + r);
+  ctx.strokeStyle = '#111';
+  ctx.lineWidth = 2 * dpr;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(X, top, r, 0, Math.PI * 2);
+  ctx.fillStyle = GOLD;
+  ctx.fill();
+  ctx.strokeStyle = '#111';
+  ctx.lineWidth = 1.5 * dpr;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(X, Y, 2.5 * dpr, 0, Math.PI * 2);
+  ctx.fillStyle = '#111';
+  ctx.fill();
 }
 
 export function labelTagKeys(area: Area): string[] {
@@ -192,7 +217,7 @@ export function labelTagKeys(area: Area): string[] {
 }
 
 export function AreaMap2D(props: AreaMap2DProps) {
-  const { area, minimaps, on, showMinimap, showOutlines, staticXY, query, selected, onSelect, worldName } = props;
+  const { area, minimaps, on, showMinimap, showOutlines, staticXY, query, selected, onSelect, worldName, pin } = props;
   const styles = useStyles();
   const [tip, setTip] = useState<Tip | null>(null);
   const shownXY = useRef<{ xy: Float32Array; index: Int32Array }>({ xy: new Float32Array(0), index: new Int32Array(0) });
@@ -273,6 +298,7 @@ export function AreaMap2D(props: AreaMap2DProps) {
     });
     ctx.globalAlpha = 1;
     shownXY.current = { xy, index };
+    if (pin) drawPin(ctx, ...toScreen(v, pin[0], pin[1]), dpr);
   };
 
   const pick = (p: PointerInfo) => {
@@ -299,7 +325,7 @@ export function AreaMap2D(props: AreaMap2DProps) {
 
   const fitKey = `area:${JSON.stringify(area.spec)}`;
   const { canvasRef, redraw } = useCanvas2D({ bounds, draw, onHover, onClick, fitKey });
-  useEffect(redraw, [minimaps.version, on, showMinimap, showOutlines, staticXY, query, selected, worldName, redraw]);
+  useEffect(redraw, [minimaps.version, on, showMinimap, showOutlines, staticXY, query, selected, worldName, pin, redraw]);
 
   return (
     <div className={styles.box}>

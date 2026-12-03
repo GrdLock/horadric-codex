@@ -265,6 +265,16 @@ describe('map page', () => {
     expect(screen.queryByRole('button', { name: 'Open actor' })).not.toBeInTheDocument();
   });
 
+  test('a pinned place shows in the panel and can be removed', async () => {
+    expect(validateMapSearch({ px: '10.25', py: 'x', pz: -3 })).toEqual({ px: 10.3, pz: -3 });
+    const router = renderAt('/map?world=9001&x0=-288&y0=-96&n=3&px=-250.5&py=-60&pz=4');
+    await screen.findByTestId('area-map');
+    expect(screen.getByText(/Pinned at x -250\.5, y -60\.0, z 4\.0/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(router.state.location.search.px).toBeUndefined());
+    expect(router.state.location.search).toMatchObject({ world: 9001, x0: -288 });
+  });
+
   test('changing the area size keeps it centred', async () => {
     const router = renderAt('/map?world=9001&x0=-288&y0=-96&n=3');
     await screen.findByTestId('area-map');

@@ -58,6 +58,10 @@ export interface MapSearch {
   y0?: number;
   n?: number;
   view?: MapView;
+  /** A pinned place (from a "Show on map" link), in world coordinates. */
+  px?: number;
+  py?: number;
+  pz?: number;
 }
 
 const SIZES = [1, 3, 5, 7];
@@ -78,6 +82,11 @@ export function validateMapSearch(search: Record<string, unknown>): MapSearch {
   const n = int(search.n);
   if (n !== undefined) out.n = Math.min(Math.max(n, 1), MAX_TILES);
   if (search.view === '2d' || search.view === '3d') out.view = search.view;
+  for (const key of ['px', 'py', 'pz'] as const) {
+    const v = search[key];
+    const f = v === undefined || v === null || v === '' ? NaN : Number(v);
+    if (Number.isFinite(f)) out[key] = Math.round(f * 10) / 10;
+  }
   return out;
 }
 
@@ -358,6 +367,8 @@ function AreaPanel({
   canTexture,
   picked,
   onOpen,
+  pin,
+  onClearPin,
 }: {
   area: Area;
   view: MapView;
@@ -370,6 +381,8 @@ function AreaPanel({
   canTexture: boolean;
   picked: Picked | null;
   onOpen: (sno: number) => void;
+  pin: [number, number, number | undefined] | null;
+  onClearPin: () => void;
 }) {
   const styles = useStyles();
   const [zoneFilter, setZoneFilter] = useState('');
@@ -394,6 +407,18 @@ function AreaPanel({
   );
   return (
     <aside className={styles.panel} aria-label="Map layers">
+      {pin && (
+        <div className={styles.legend}>
+          <span className={styles.dot} style={{ backgroundColor: '#d9b26a' }} />
+          <Caption1 className={styles.grow}>
+            Pinned at x {pin[0].toFixed(1)}, y {pin[1].toFixed(1)}
+            {pin[2] !== undefined && `, z ${pin[2].toFixed(1)}`}
+          </Caption1>
+          <Button size="small" appearance="subtle" onClick={onClearPin}>
+            Remove
+          </Button>
+        </div>
+      )}
       {picked && (
         <section className={styles.identify} aria-label="Selected">
           <Subtitle2 as="h2" className={styles.mono}>
@@ -651,11 +676,18 @@ export function MapPage() {
   const searchText = useMemo(() => (area ? labelSearchText(area) : []), [area]);
   const matches = useMemo(() => (q ? searchText.filter((t) => t.includes(q)).length : 0), [searchText, q]);
 
+  // kept stable between renders: the 2D view redraws when its pin changes
+  const pin = useMemo<[number, number, number | undefined] | null>(
+    () => (search.px !== undefined && search.py !== undefined ? [search.px, search.py, search.pz] : null),
+    [search.px, search.py, search.pz],
+  );
+  const pin2 = useMemo<[number, number] | null>(() => pin && [pin[0], pin[1]], [pin]);
+  const noPin = { px: undefined, py: undefined, pz: undefined };
   const setView = (v: MapView) => {
     setPrefs({ lastView: v });
     go({ view: v }, true);
   };
-  const pickArea = (x0: number, y0: number, n: number) => go({ x0, y0, n, scene: undefined });
+  const pickArea = (x0: number, y0: number, n: number) => go({ x0, y0, n, scene: undefined, ...noPin });
   const changeSize = (n: number) => {
     if (spec?.kind === 'world') {
       const a = areaAround(spec.x0 + (spec.nx * TILE) / 2, spec.y0 + (spec.ny * TILE) / 2, n);
@@ -710,13 +742,13 @@ export function MapPage() {
       <div className={styles.page}>
         <div className={styles.toolbar}>
           {spec.kind === 'world' ? (
-            <Button icon={<ArrowLeftRegular />} onClick={() => go({ x0: undefined, y0: undefined })}>
+            <Button icon={<ArrowLeftRegular />} onClick={() => go({ x0: undefined, y0: undefined, ...noPin })}>
               {worldName ?? 'World'}
             </Button>
           ) : (
             <Button
               icon={<ArrowLeftRegular />}
-              onClick={() => go({ scene: undefined, world: undefined, x0: undefined, y0: undefined })}
+              onClick={() => go({ scene: undefined, world: undefined, x0: undefined, y0: undefined, ...noPin })}
             >
               Worlds
             </Button>
@@ -761,6 +793,7 @@ export function MapPage() {
                 selected={selected}
                 onSelect={(i) => setSelectedLabel(i === null ? null : { key: areaKey, index: i })}
                 worldName={worldName}
+                pin={pin2}
               />
             ) : canTexture ? (
               <Suspense
@@ -781,6 +814,7 @@ export function MapPage() {
                   quality={prefs.quality}
                   drawDistance={prefs.drawDistance}
                   onPick={(p) => setPicked3d({ key: areaKey, picked: p })}
+                  pin={pin && [pin[0], pin[1], pin[2] ?? 0]}
                 />
               </Suspense>
             ) : (
@@ -811,6 +845,8 @@ export function MapPage() {
               canTexture={canTexture}
               picked={picked}
               onOpen={openEntity}
+              pin={pin}
+              onClearPin={() => go(noPin, true)}
             />
           </div>
         )}

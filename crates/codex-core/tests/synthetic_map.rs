@@ -345,3 +345,19 @@ fn builds_scenes() {
     let err = map::build_area(&mut assets, &conn, &AreaSpec::Scene { scene: 9001 }).unwrap_err();
     assert!(err.to_string().contains("isn't a Scene"), "{err}");
 }
+
+#[test]
+fn finds_the_world_of_a_world_coordinate_set() {
+    let (_tmp, _root, conn) = export();
+    // the Subzone lists Test_Listed_Set next to Test_World
+    assert!(codex_core::placement::is_world_set(&conn, 9017).unwrap());
+    assert_eq!(
+        codex_core::placement::world_of_set(&conn, 9017).unwrap(),
+        Some(9001)
+    );
+    // a set no Subzone lists has no world
+    assert_eq!(
+        codex_core::placement::world_of_set(&conn, 9010).unwrap(),
+        None
+    );
+}

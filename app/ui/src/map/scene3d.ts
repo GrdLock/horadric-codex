@@ -82,6 +82,7 @@ export class AreaScene {
   private placeholderGeo: THREE.BoxGeometry | null = null;
   private labels: LabelItem[] = [];
   private labelPool: HTMLDivElement[] = [];
+  private pin: { mesh: THREE.Group; label: LabelItem } | null = null;
   private ringMeshes: THREE.InstancedMesh[] = [];
   private inst: Instances | null = null;
   private lastCam = new THREE.Vector3(1e9, 0, 0);
@@ -553,6 +554,45 @@ export class AreaScene {
     s.drawn = [a, b];
   }
 
+  // ---- the pin of a "Show on map" link ----
+
+  /** A gold pin standing on a place, labelled; null removes it. */
+  setPin(p: V3 | null) {
+    if (this.pin) {
+      this.scene.remove(this.pin.mesh);
+      this.pin.mesh.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) {
+          m.geometry.dispose();
+          (m.material as THREE.Material).dispose();
+        }
+      });
+      this.pin = null;
+    }
+    if (p) {
+      const g = new THREE.Group();
+      const mat = new THREE.MeshBasicMaterial({ color: 0xd9b26a, fog: false });
+      const needle = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 12, 8), mat);
+      needle.rotation.x = Math.PI / 2; // cylinders stand on y; this scene's up is z
+      needle.position.z = 6;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(1.6, 20, 14), mat.clone());
+      head.position.z = 13;
+      g.add(needle, head);
+      g.position.set(p[0], p[1], p[2]);
+      this.scene.add(g);
+      const label: LabelItem = {
+        p: new THREE.Vector3(p[0], p[1], p[2] + 15),
+        text: 'Pinned place',
+        search: '',
+        tag: '',
+        zone: false,
+        index: -1,
+      };
+      this.pin = { mesh: g, label };
+    }
+    this.dirty = true;
+  }
+
   // ---- labels ----
 
   private updateLabels() {
@@ -572,6 +612,7 @@ export class AreaScene {
       shown.sort((x, y) => x.d - y.d);
       shown.length = Math.min(shown.length, MAX_LABELS);
     }
+    if (this.pin) shown.unshift({ item: this.pin.label, d: 0 });
     const v = new THREE.Vector3();
     let used = 0;
     for (const { item } of shown) {
@@ -585,7 +626,7 @@ export class AreaScene {
         root.appendChild(el);
         this.labelPool.push(el);
       }
-      const hit = this.query !== '' && item.search.includes(this.query);
+      const hit = item === this.pin?.label || (this.query !== '' && item.search.includes(this.query));
       el.textContent = item.text;
       el.style.background = hit ? 'rgba(60, 46, 10, 0.9)' : item.zone ? 'rgba(14, 22, 40, 0.85)' : 'rgba(10, 30, 28, 0.85)';
       el.style.color = hit ? '#ffe7a8' : item.zone ? '#9cc8ff' : '#7ff5dc';

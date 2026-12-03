@@ -8,6 +8,7 @@ import { useBusyTask } from '../busy/Busy';
 import { AreaScene, type SceneStats } from './scene3d';
 import { loadArea3D, type LoadProgress } from './load3d';
 import { pickedFromInstance, pickedFromLabel, pickedGround, type Picked } from './pick';
+import type { V3 } from './lod';
 
 export interface Map3DProps {
   buildId: string;
@@ -22,6 +23,8 @@ export interface Map3DProps {
   quality: number;
   drawDistance: number;
   onPick: (picked: Picked | null) => void;
+  /** A place to mark with a pin (a "Show on map" link). */
+  pin?: V3 | null;
 }
 
 const useStyles = makeStyles({
@@ -74,7 +77,7 @@ export function loadFraction(p: LoadProgress): number | null {
 }
 
 export default function Map3D(props: Map3DProps) {
-  const { buildId, area, on, labels, helpers, greybox, query, quality, drawDistance, onPick } = props;
+  const { buildId, area, on, labels, helpers, greybox, query, quality, drawDistance, onPick, pin } = props;
   const styles = useStyles();
   const boxRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -160,6 +163,8 @@ export default function Map3D(props: Map3DProps) {
   useEffect(() => sceneRef.current?.setHidden(!helpers, !greybox), [helpers, greybox, area, quality]);
   useEffect(() => sceneRef.current?.setLabels(labels, query), [labels, query, area, quality]);
   useEffect(() => sceneRef.current?.setDrawDistance(drawDistance), [drawDistance]);
+  const pinKey = pin ? pin.join(',') : '';
+  useEffect(() => sceneRef.current?.setPin(pin ?? null), [pinKey, area, quality]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loading = progress !== null && progress.phase !== 'done';
   const fraction = progress ? loadFraction(progress) : null;

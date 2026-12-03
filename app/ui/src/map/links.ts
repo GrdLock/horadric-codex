@@ -1,0 +1,21 @@
+// Links into the Map page from elsewhere in the app ("Show on map", "Open map", "Open in map").
+import type { MapSearch } from '../pages/MapPage';
+import { areaAround } from './view2d';
+
+const round1 = (v: number) => Math.round(v * 10) / 10;
+
+/** The 3 × 3 tiles around a world position, with a pin on it. */
+export function placeOnMap(build: string, world: number, p: { x: number; y: number; z: number }): MapSearch {
+  const a = areaAround(p.x, p.y, 3);
+  return { build, world, x0: a.x0, y0: a.y0, n: a.n, px: round1(p.x), py: round1(p.y), pz: round1(p.z) };
+}
+
+/** A whole world, to pick an area from. */
+export function worldOnMap(build: string, world: number): MapSearch {
+  return { build, world };
+}
+
+/** One scene (a dungeon room, an arena) on its own. */
+export function sceneOnMap(build: string, scene: number): MapSearch {
+  return { build, scene };
+}

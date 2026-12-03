@@ -39,6 +39,8 @@ the [Getting started](#getting-started) section walks you through it. If you hav
   changed beyond formatting noise, down to the field and the word.
 - **See where things are placed**: the marker sets and global markers that put an actor in the world, with world
   coordinates and the conditions that switch them on.
+- **Look at the map in 2D or 3D**: every tile, marker and placed object of a world or a dungeon room, including
+  places players can't reach and content that was never switched on. Click anything to open its files.
 
 ## Why it reads JSON exports instead of the game files
 
@@ -57,7 +59,9 @@ Working from exports has other benefits too:
 
 - **Several builds side by side.** Your game install only holds the current patch. An export folder keeps a patch
   around, so you can compare 3.2.4 with 3.3.0 long after you've updated, or look at a PTR build next to live.
-- **No game needed.** The app works without Diablo IV installed and never touches the game or Battle.net.
+- **No game needed.** Everything except the map's backdrops, scenery and 3D view works without Diablo IV
+  installed. For those, the map reads your install's files on disk, read-only; the game and Battle.net don't need
+  to be running.
 - **The same names everyone else uses.** File and field names are d4data's, so what you find lines up with what
   other dataminers and tools refer to.
 
@@ -183,6 +187,33 @@ Filter by group, kind of change or file name, and open a file to see a side-by-s
 Results are saved, so reopening a comparison is instant. Home also shows what changed in the selected build since
 another one.
 
+### 9. Look at the map
+
+**Map** starts with a list of worlds. Pick one to see all of it in 2D: every tile, with its minimap, and every
+global marker. Click a spot to open the tiles around it (1 × 1 up to 7 × 7). Dungeon rooms and arenas that aren't
+part of an open world open on their own under **Scenes**. You can also get here from a file: World and Scene files
+have an **Open map** button in their header, and placements and global markers have a **Show on map** button that
+opens the area around them with a pin.
+
+An area shows everything placed in it, in two views. Switch between them at the top right; Settings → Map chooses
+which one opens first.
+
+- **2D** draws the markers over the minimap, coloured by the tile layer or zone marker set they come from.
+  Hover a marker to see its name and the prefab chain that placed it. Click one to open its actor or marker set.
+- **3D** draws the ground and the placed models with their textures. Drag to orbit, right-drag to pan, scroll to
+  zoom, and click any model to identify it. The first load of a large area can take half a minute; it's quicker
+  after that.
+
+The panel on the right turns each tile layer and zone marker set on or off. Zone sets start on only for the
+gameplay layers (Game and Public); quest, event and lighting sets start off. **Highlight markers** finds markers by name or by the prefab that
+placed them. In 3D, **Editor helpers** shows the trigger volumes, spawn points and blockers that designers placed
+but the game never draws, and **Greybox blockout** shows leftover level-design shapes.
+
+Minimaps, scenery and 3D need a Diablo IV install (live or PTR) of the same version as the build. The app finds the
+usual install folders by itself; Settings → Map lets you choose another one per build. Without an install, 2D still
+shows the tiles and every marker. Models that are encrypted in your install appear as grey boxes and are counted
+in the corner, since encrypted content can't be read.
+
 ### Keyboard shortcuts
 
 Press **?** in the app for the full list. The most useful:
@@ -196,7 +227,7 @@ Press **?** in the app for the full list. The most useful:
 | F, O, I, S, C, L, R, G | On a file: Fields, References, Referenced by, Strings, Logic, Placements, Raw, Graph |
 | P | Pin the open file |
 
-The Detective, Map, Textures and Notebooks sections in the left rail aren't available yet.
+The Detective, Textures and Notebooks sections in the left rail aren't available yet.
 
 ## Tips for dataminers
 
@@ -215,13 +246,18 @@ The Detective, Map, Textures and Notebooks sections in the left rail aren't avai
   transform and conditions.
 - **Noise rules** in Compare cover things like `__typeHash__`, renumbered marker `nID`s, rebaked bounds and the
   3.3.0 `eAttribute` shift. A file's diff has a switch to show the rows they filtered out.
+- **Map coordinates** are the game's world coordinates, the same ones placements and global markers show. A tile
+  is 96 units on a side.
 - **Inferred names are opinions.** Every inferred enum name carries a confidence. When the meaning matters, check
   **Show fields** or the Raw tab.
 
 ## Privacy and safety
 
-- The app only **reads** your JSON folders. It never changes, moves or deletes anything in them.
-- Everything it writes (indexes, comparison results, your enum names, logs) goes to
+- The app only **reads** your JSON folders, and for the map your Diablo IV install. It never changes, moves or
+  deletes anything in them. The install's archives are opened read-only and shared, so they can be read while the
+  game or Battle.net is running, and nothing is decrypted.
+- Everything it writes (indexes, comparison results, your enum names, the install chosen for each build, logs)
+  goes to
   `%LOCALAPPDATA%\HoradricCodex`. The only exception is the window's own browser data (your theme and your pinned
   and recent files), which WebView2 keeps in `%LOCALAPPDATA%\io.github.grdlock.horadriccodex`.
 - **Remove index…** on a build's card deletes that build's index. To remove everything, uninstall the app and
@@ -274,6 +310,9 @@ hcodex compare "3.2.4 live" "3.3.0 live" --fields         # pair the files, then
 hcodex compare "3.2.4 live" "3.3.0 live" --verdict real --group Quest
 hcodex diff QST_Example --build "3.3.0 live" --vs "3.2.4 live"
 hcodex validate --build "3.3.0 live"                      # check references against d4data's list
+hcodex casc installs                                      # Diablo IV installs found on this PC
+hcodex map worlds --build "3.3.0 live"                    # worlds made of tiles, largest first
+hcodex map area --world Some_World --center -400,-240 --tiles 3 --build "3.3.0 live"
 ```
 
 `hcodex --help` and `hcodex <command> --help` describe every option. Set `HORADRIC_CODEX_HOME` to use a different
@@ -281,8 +320,9 @@ data folder, for example to keep test indexes apart from your real ones.
 
 ### Project layout
 
-- `crates/codex-core`: all the real work (indexing, queries, references, compare, logic), shared by the app and
-  the CLI.
+- `crates/codex-core`: all the real work (indexing, queries, references, compare, logic, and for the map a
+  read-only reader for the game's storage and decoders for its models, textures and terrain), shared by the app
+  and the CLI.
 - `crates/codex-cli`: `hcodex`.
 - `app/src-tauri`: the Tauri 2 shell. `app/ui`: the React 19 and Fluent UI v9 front end.
 - `rules/`: the plain-English templates for conditions and quest events, and the inferred enum names.
@@ -299,4 +339,4 @@ made from real files belong in the git-ignored `fixtures/local/`.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Third-party credits are in [NOTICE](NOTICE).

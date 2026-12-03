@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { App } from '../App';
 import { createAppRouter } from '../router';
@@ -86,6 +86,7 @@ beforeEach(() => {
       {
         markerSet: { id: 7, sno: 1007, group: 'MarkerSet', name: 'Test_Zone (Public)', display: null },
         worldCoords: true,
+        world: 1008,
         markers: [{ nid: 4, hash: 123, kind: 'MarkerActorData', pos: { x: 10.25, y: -3, z: 0.5 } }],
         error: null,
       },
@@ -200,6 +201,16 @@ describe('placements and string links', () => {
     expect(screen.getByText(/#4 at 10\.3, -3\.0, 0\.5/)).toBeInTheDocument();
     expect(screen.getByText(/world coordinates · 1 marker/)).toBeInTheDocument();
     expect(api.entityPlacements).toHaveBeenCalledWith('test-build', 1003, 0, 50);
+  });
+
+  test('"Show on map" opens the tiles around a placement with a pin', async () => {
+    const router = renderAt('/entity/test-build/1003?tab=places');
+    await screen.findByText('Global markers');
+    const buttons = screen.getAllByRole('button', { name: 'Show on map' });
+    expect(buttons).toHaveLength(2); // the global marker and the world-coordinate marker
+    fireEvent.click(buttons[1]);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/map'));
+    expect(router.state.location.search).toMatchObject({ build: 'test-build', world: 1008, n: 3, px: 10.3, py: -3, pz: 0.5 });
   });
 
   test('an {ITEM:…} token in a string opens that file', async () => {

@@ -431,6 +431,8 @@ export interface SetPlacements {
   markerSet: FileBrief;
   /** True when a Subzone lists the set as authored in world coordinates. */
   worldCoords: boolean;
+  /** The world of those coordinates, when known. */
+  world: number | null;
   markers: MarkerPlacement[];
   error: string | null;
 }

@@ -1,8 +1,11 @@
 // "Placements": where a file is put into the world. Global markers carry world positions; MarkerSets are
 // read on demand, a page at a time, and list the markers that name the file.
 import { Fragment } from 'react';
-import { Badge, Body1, Button, Caption1, makeStyles, Spinner, Subtitle2, tokens } from '@fluentui/react-components';
+import { Badge, Body1, Button, Caption1, makeStyles, Spinner, Subtitle2, tokens, Tooltip } from '@fluentui/react-components';
+import { MapRegular } from '@fluentui/react-icons';
 import { useInfiniteQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import { placeOnMap } from '../../map/links';
 import { entityPlacements, type RefTarget, type Vec3 } from '../../api';
 import { formatCount } from '../../format';
 import { ConditionChip } from './logic/ConditionTree';
@@ -23,11 +26,25 @@ const useStyles = makeStyles({
   },
   th: { color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200 },
   cell: { display: 'flex', flexWrap: 'wrap', gap: '4px', minWidth: 0 },
-  pos: { fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200, whiteSpace: 'nowrap' },
+  pos: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '2px',
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    whiteSpace: 'nowrap',
+  },
   set: { display: 'flex', flexDirection: 'column', gap: '2px', padding: '6px 0' },
   setHead: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
   markers: { display: 'flex', flexDirection: 'column', paddingLeft: '20px' },
-  marker: { fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground2 },
+  marker: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '2px',
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    color: tokens.colorNeutralForeground2,
+  },
   error: { color: tokens.colorPaletteRedForeground1 },
 });
 
@@ -48,6 +65,21 @@ function Chip({ target, onOpen }: { target: RefTarget | null; onOpen: (sno: numb
       status={target.status}
       onOpen={onOpen}
     />
+  );
+}
+
+/** A small map button that opens the 3 × 3 tiles around a world position, with a pin on it. */
+function ShowOnMap({ buildId, world, pos }: { buildId: string; world: number; pos: Vec3 }) {
+  const navigate = useNavigate();
+  return (
+    <Tooltip content="Show on map" relationship="label">
+      <Button
+        size="small"
+        appearance="transparent"
+        icon={<MapRegular />}
+        onClick={() => void navigate({ to: '/map', search: placeOnMap(buildId, world, pos) })}
+      />
+    </Tooltip>
   );
 }
 
@@ -124,7 +156,12 @@ export function PlacementsView({ buildId, sno, onOpen }: { buildId: string; sno:
                     </>
                   )}
                 </span>
-                <span className={styles.pos}>{formatPos(g.pos)}</span>
+                <span className={styles.pos}>
+                  {formatPos(g.pos)}
+                  {g.pos && g.world && g.world.sno !== null && (
+                    <ShowOnMap buildId={buildId} world={g.world.sno} pos={g.pos} />
+                  )}
+                </span>
                 <span className={styles.cell}>
                   {g.condition && <ConditionChip target={g.condition} role="enabled by" />}
                   {g.conditions.map(([role, t]) => (
@@ -170,6 +207,7 @@ export function PlacementsView({ buildId, sno, onOpen }: { buildId: string; sno:
                   <span key={m.nid} className={styles.marker}>
                     #{m.nid} at {formatPos(m.pos)}
                     {m.kind ? ` · ${m.kind}` : ''}
+                    {s.worldCoords && s.world !== null && <ShowOnMap buildId={buildId} world={s.world} pos={m.pos} />}
                   </span>
                 ))}
                 {s.markers.length > 20 && <Caption1 className={styles.muted}>+{formatCount(s.markers.length - 20)} more</Caption1>}
