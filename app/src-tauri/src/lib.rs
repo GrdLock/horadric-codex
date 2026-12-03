@@ -27,6 +27,7 @@ use tauri::window::{Effect, EffectsBuilder};
 use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewWindow};
 
 mod activity;
+mod getdata;
 mod map;
 
 type CmdResult<T> = Result<T, String>;
@@ -1684,6 +1685,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Jobs::default())
         .manage(SnapJobs::default())
+        .manage(getdata::GitJob::default())
         .manage(CompareJobs::default())
         // Recently opened export files (their text only), so paging through a big file stays fast.
         .manage(Arc::new(DocCache::new(512 * 1024 * 1024)))
@@ -1756,6 +1758,14 @@ pub fn run() {
             activity_log,
             show_window,
             set_window_theme,
+            getdata::d4data_git,
+            getdata::d4data_status,
+            getdata::d4data_clones,
+            getdata::d4data_target,
+            getdata::d4data_job,
+            getdata::d4data_cancel,
+            getdata::d4data_clone,
+            getdata::d4data_update,
             map::map_installs,
             map::map_set_install,
             map::map_worlds,

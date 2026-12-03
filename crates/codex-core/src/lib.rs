@@ -3,6 +3,7 @@
 pub mod assets;
 pub mod casc;
 pub mod compare;
+pub mod d4data;
 pub mod detective;
 pub mod doc;
 pub mod entity;

@@ -24,6 +24,7 @@ import {
 } from '@fluentui/react-components';
 import {
   ArchiveRegular,
+  ArrowDownloadRegular,
   ArrowSyncRegular,
   DatabaseRegular,
   DeleteRegular,
@@ -193,7 +194,16 @@ function snapshotText(build: BuildRow): string | null {
   return text;
 }
 
-export function BuildCard({ build }: { build: BuildRow }) {
+export function BuildCard({
+  build,
+  d4dataClone = null,
+  onUpdateD4data,
+}: {
+  build: BuildRow;
+  /** The app-made d4data clone this build's folder sits in, if any. */
+  d4dataClone?: string | null;
+  onUpdateD4data?: (cloneFolder: string) => void;
+}) {
   const styles = useStyles();
   const { refresh, lastEvent, lastSnapEvent } = useBuilds();
   const progress = useBuildProgress(build);
@@ -312,6 +322,15 @@ export function BuildCard({ build }: { build: BuildRow }) {
               <MenuItem icon={<DocumentTextRegular />} onClick={() => setLogOpen(true)}>
                 Show log
               </MenuItem>
+              {d4dataClone && onUpdateD4data && (
+                <MenuItem
+                  icon={<ArrowDownloadRegular />}
+                  disabled={running}
+                  onClick={() => onUpdateD4data(d4dataClone)}
+                >
+                  Update d4data…
+                </MenuItem>
+              )}
               {!snap && (
                 <MenuItem
                   icon={<ArchiveRegular />}

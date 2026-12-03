@@ -23,6 +23,7 @@ import { ALL_NAV, MAIN_NAV, SETTINGS_NAV } from '../nav';
 import { useThemeMode } from '../theme';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { APP_TOASTER } from './toast';
+import { D4dataWatcher } from '../d4data/watch';
 import { isSearchable, useBuilds } from '../builds';
 import { BusyHost, useBusyTask, type BusyTask } from '../busy/Busy';
 import { cancelIndex, type IndexProgress } from '../api';
@@ -304,6 +305,7 @@ export function Shell() {
       </div>
 
       <FirstIndexGate pathname={pathname} />
+      <D4dataWatcher />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <Toaster toasterId={APP_TOASTER} position="bottom-end" pauseOnHover />
     </div>

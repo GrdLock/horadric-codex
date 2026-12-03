@@ -91,16 +91,26 @@ Working from exports has other benefits too:
 
 ### 1. Get the data
 
-The d4data project publishes exports of the current patch in its GitHub repository. The easiest way to get one is
-with [Git for Windows](https://git-scm.com/download/win):
+The d4data project publishes exports of the current patch in its GitHub repository. Both ways of getting one need
+[Git for Windows](https://git-scm.com/download/win).
+
+**In the app:** on Home, choose **Get d4data…**, pick a new or empty folder and confirm. The app downloads only the
+latest version (about 0.7 GB, no history; about 21 GB on disk), shows the progress, and offers to add its `json`
+folder as a build when it's done. Later, **Update d4data…** in that build's **⋯** menu fetches only the newest
+version. It offers to keep a compressed copy of the build first (see **Keep a compressed copy…** below), so the old
+version stays readable and comparable, and it stops if any file in the clone was edited.
+
+**Yourself:**
 
 ```powershell
 git clone --depth 1 https://github.com/DiabloTools/d4data.git
 ```
 
-This downloads only the latest version (no history) into a `d4data` folder. Inside, the `json` folder (with
-`base`, `enUS_Text` and `enUS_Speech` in it) is what Horadric Codex reads. To update later, run `git pull` in that
-folder.
+This downloads only the latest version into a `d4data` folder. To update later, run `git pull` in that folder (the
+app's **Update d4data…** only changes clones the app made itself).
+
+Either way, the `json` folder inside (with `base`, `enUS_Text` and `enUS_Speech` in it) is what Horadric Codex
+reads.
 
 Want to compare patches? Keep a copy of the `json` folder before you update, for example `json_3.2.4`. Each copy
 can be indexed as its own build.
@@ -364,7 +374,11 @@ Press **?** in the app for the full list. The most useful:
   and recent files), which WebView2 keeps in `%LOCALAPPDATA%\io.github.grdlock.horadriccodex`.
 - **Remove index…** on a build's card deletes that build's index and snapshot; **Remove snapshot…** deletes only
   the snapshot. To remove everything, uninstall the app and delete both folders.
-- It makes **no network connections**: no telemetry, no update checks, no accounts.
+- It makes **no network connections** of its own: no telemetry, no update checks, no accounts. The one exception is
+  **Get d4data…** and **Update d4data…**, which run Git for Windows against `github.com/DiabloTools/d4data` only
+  after you confirm. A clone goes only into a new or empty folder you pick (or a new `d4data` folder inside it), never
+  into your install or an existing export folder, and the app updates only clones it made itself (it lists them in
+  `%LOCALAPPDATA%\HoradricCodex\d4data-clones.json`).
 
 ## Build it yourself
 

@@ -6,11 +6,19 @@ import {
   Card,
   CardHeader,
   makeStyles,
+  MessageBar,
+  MessageBarActions,
+  MessageBarBody,
   Subtitle2,
   tokens,
   Tooltip,
 } from '@fluentui/react-components';
-import { DatabaseRegular, FolderAddRegular, ShieldCheckmarkRegular } from '@fluentui/react-icons';
+import {
+  ArrowDownloadRegular,
+  DatabaseRegular,
+  FolderAddRegular,
+  ShieldCheckmarkRegular,
+} from '@fluentui/react-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { groupCounts } from '../api';
@@ -24,9 +32,14 @@ import { useBuilds } from '../builds';
 import { BuildCard } from './home/BuildCard';
 import { AddBuildDialog } from './home/AddBuildDialog';
 import { ChangesSince } from './home/ChangesSince';
+import { d4dataClones, insideClone, progressText } from '../d4data/api';
+import { D4dataDialog, type D4dataMode } from '../d4data/D4dataDialog';
+import { useD4dataJob } from '../d4data/watch';
 
 const useStyles = makeStyles({
-  toolbar: { display: 'flex', gap: '8px', marginBottom: '16px' },
+  toolbar: { display: 'flex', gap: '8px', marginBottom: '16px', alignItems: 'center', flexWrap: 'wrap' },
+  notices: { display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '16px', maxWidth: '1200px' },
+  cardActions: { display: 'flex', gap: '8px', flexWrap: 'wrap' },
   // a one-line note under the builds, not a card of its own the size of a build
   readOnly: {
     display: 'flex',
@@ -109,6 +122,15 @@ function AddButton({ onClick, appearance }: { onClick: () => void; appearance: '
   );
 }
 
+function GetD4dataButton({ onClick, appearance }: { onClick: () => void; appearance: 'primary' | 'secondary' }) {
+  if (!inTauri()) return null;
+  return (
+    <Button appearance={appearance} icon={<ArrowDownloadRegular />} onClick={onClick}>
+      Get d4data…
+    </Button>
+  );
+}
+
 export function HomePage() {
   const styles = useStyles();
   const { builds, selected } = useBuilds();
@@ -122,6 +144,19 @@ export function HomePage() {
     void navigate({ to: '/entity/$build/$sno', params: { build: e.build, sno: String(e.sno) } });
   const [appDataDir, setAppDataDir] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [addFolder, setAddFolder] = useState<string | null>(null);
+  const [d4data, setD4data] = useState<D4dataMode | null>(null);
+  const job = useD4dataJob();
+  const { data: clones = [] } = useQuery({ queryKey: ['d4dataClones'], queryFn: d4dataClones, enabled: inTauri() });
+  const cloneOf = (root: string) => clones.find((c) => insideClone(root, c.folder))?.folder ?? null;
+  // clones the app made that no build reads from yet (e.g. the download finished while Home wasn't open)
+  const unindexed = clones.filter(
+    (c) => c.jsonFolder && !builds.some((b) => insideClone(b.root, c.folder)) && job?.folder !== c.folder,
+  );
+  const addBuild = (folder: string | null) => {
+    setAddFolder(folder);
+    setAdding(true);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -143,12 +178,50 @@ export function HomePage() {
       />
       {builds.length > 0 && (
         <div className={styles.toolbar}>
-          <AddButton appearance="secondary" onClick={() => setAdding(true)} />
+          <AddButton appearance="secondary" onClick={() => addBuild(null)} />
+          <GetD4dataButton appearance="secondary" onClick={() => setD4data({ kind: 'get' })} />
+        </div>
+      )}
+      {(job || unindexed.length > 0) && (
+        <div className={styles.notices}>
+          {job && (
+            <MessageBar intent="info">
+              <MessageBarBody>
+                {job.kind === 'clone' ? 'Getting d4data' : 'Updating d4data'}:{' '}
+                {job.progress ? progressText(job.progress) : 'starting git…'}
+              </MessageBarBody>
+              <MessageBarActions>
+                <Button
+                  size="small"
+                  onClick={() => setD4data(job.kind === 'clone' ? { kind: 'get' } : { kind: 'update', folder: job.folder })}
+                >
+                  Show
+                </Button>
+              </MessageBarActions>
+            </MessageBar>
+          )}
+          {unindexed.map((c) => (
+            <MessageBar key={c.folder} intent="success">
+              <MessageBarBody>
+                d4data {c.version ?? ''} in <span className={styles.path}>{c.folder}</span> isn’t indexed yet.
+              </MessageBarBody>
+              <MessageBarActions>
+                <Button size="small" onClick={() => addBuild(c.jsonFolder)}>
+                  Add as a build…
+                </Button>
+              </MessageBarActions>
+            </MessageBar>
+          ))}
         </div>
       )}
       <div className={styles.grid}>
         {builds.map((build) => (
-          <BuildCard key={build.id} build={build} />
+          <BuildCard
+            key={build.id}
+            build={build}
+            d4dataClone={cloneOf(build.root)}
+            onUpdateD4data={(folder) => setD4data({ kind: 'update', folder })}
+          />
         ))}
         {builds.length === 0 && (
           <Card className={styles.card}>
@@ -159,9 +232,11 @@ export function HomePage() {
             <Body1 className={styles.body}>
               Pick a d4data JSON folder (the one that contains base, enUS_Text and enUS_Speech) and give it a name.
               The first index of a full export reads about 900,000 files and takes several minutes.
+              {inTauri() && ' No export yet? Get d4data downloads the community export for you (about 21 GB).'}
             </Body1>
-            <div>
-              <AddButton appearance="primary" onClick={() => setAdding(true)} />
+            <div className={styles.cardActions}>
+              <AddButton appearance="primary" onClick={() => addBuild(null)} />
+              <GetD4dataButton appearance="secondary" onClick={() => setD4data({ kind: 'get' })} />
             </div>
           </Card>
         )}
@@ -169,8 +244,8 @@ export function HomePage() {
       <div className={styles.readOnly}>
         <ShieldCheckmarkRegular className={styles.readOnlyIcon} aria-hidden />
         <Caption1>
-          Read-only: your JSON folders and game install are never changed, and the app makes no network calls. Indexes
-          and caches are stored in <span className={styles.path}>{appDataDir ?? '%LOCALAPPDATA%\\HoradricCodex'}</span>.
+          Read-only: your JSON folders and game install are never changed, and the app makes no network calls unless you
+          ask it to get or update d4data. Indexes and caches are stored in <span className={styles.path}>{appDataDir ?? '%LOCALAPPDATA%\\HoradricCodex'}</span>.
         </Caption1>
       </div>
       {selected && <ChangesSince build={selected} />}
@@ -208,7 +283,22 @@ export function HomePage() {
         </section>
       )}
       {selected && <GroupCounts buildId={selected.id} label={selected.label} />}
-      <AddBuildDialog open={adding} onOpenChange={setAdding} />
+      <AddBuildDialog
+        open={adding}
+        initialFolder={addFolder}
+        onOpenChange={(open) => {
+          setAdding(open);
+          if (!open) setAddFolder(null);
+        }}
+      />
+      <D4dataDialog
+        open={d4data !== null}
+        mode={d4data ?? { kind: 'get' }}
+        onOpenChange={(open) => {
+          if (!open) setD4data(null);
+        }}
+        onAddBuild={(folder) => addBuild(folder)}
+      />
     </>
   );
 }

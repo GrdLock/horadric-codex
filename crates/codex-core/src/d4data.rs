@@ -1,0 +1,737 @@
+//! Getting and updating a copy of the community d4data repository (DiabloTools/d4data) with Git for Windows.
+//!
+//! This is the app's only network action, and it runs only when the user asks for it. The app writes a clone only
+//! into a folder the user picks for that purpose (new or empty) and records it in `<home>/d4data-clones.json`;
+//! updates are refused for any clone it didn't make, for clones with local edits, and a clone never goes inside a
+//! build's export folder or a game install. Updating mirrors the usual manual steps: fetch the latest commit only,
+//! check it out, then drop the old commit's objects to free the disk space.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+
+pub const REMOTE: &str = "https://github.com/DiabloTools/d4data.git";
+pub const BRANCH: &str = "master";
+/// About what a clone takes on disk: ~0.7 GB of packed history (one commit) plus ~20 GB of files.
+pub const CLONE_BYTES: u64 = 21 * GIB;
+/// Free space asked for before a clone starts (the clone plus some room).
+pub const NEEDED_BYTES: u64 = 24 * GIB;
+const GIB: u64 = 1 << 30;
+const REGISTRY_FILE: &str = "d4data-clones.json";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitInfo {
+    pub path: String,
+    pub version: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Commit {
+    pub hash: String,
+    /// ISO date of the commit.
+    pub date: String,
+    pub subject: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloneStatus {
+    pub folder: String,
+    pub exists: bool,
+    pub is_repo: bool,
+    /// Its `origin` is DiabloTools/d4data.
+    pub is_d4data: bool,
+    /// Made by this app, so the app may update it.
+    pub made_by_app: bool,
+    pub remote: Option<String>,
+    pub head: Option<Commit>,
+    /// `buildVersion.txt` at the top of the clone.
+    pub version: Option<String>,
+    /// Tracked files changed in the folder (an update refuses to run while there are any).
+    pub local_edits: Option<usize>,
+    /// The export folder inside the clone, to add as a build.
+    pub json_folder: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloneTarget {
+    /// Where the clone would go: the picked folder when it's new or empty, else `<picked>\d4data`.
+    pub folder: String,
+    /// Free space on that drive, when it can be read.
+    pub free_bytes: Option<u64>,
+    pub needed_bytes: u64,
+}
+
+/// One progress line from git (`Receiving objects:  45% (123/456), 1.20 GiB | 10.00 MiB/s`).
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Progress {
+    /// What git is doing (`Receiving objects`, `Updating files`, …) or a step name of ours.
+    pub phase: String,
+    pub percent: Option<f32>,
+    pub done: Option<u64>,
+    pub total: Option<u64>,
+    /// Bytes received so far, as git writes it (`1.20 GiB`).
+    pub received: Option<String>,
+    pub rate: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Outcome {
+    pub status: CloneStatus,
+    /// An update found nothing new.
+    pub up_to_date: bool,
+    pub before: Option<String>,
+}
+
+// ---------- git ----------
+
+fn command(git: &Path) -> Command {
+    let mut c = Command::new(git);
+    // English messages (progress is parsed) and never a credential prompt.
+    c.env("LC_ALL", "C")
+        .env("LANGUAGE", "C")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    c
+}
+
+/// Git for Windows, from PATH or its usual install folder.
+pub fn find_git() -> Option<GitInfo> {
+    let mut candidates = vec![PathBuf::from("git")];
+    for var in ["ProgramFiles", "ProgramW6432", "LOCALAPPDATA"] {
+        if let Some(base) = std::env::var_os(var) {
+            let base = PathBuf::from(base);
+            candidates.push(base.join(r"Git\cmd\git.exe"));
+            candidates.push(base.join(r"Programs\Git\cmd\git.exe"));
+        }
+    }
+    candidates.into_iter().find_map(|path| {
+        let out = command(&path).arg("--version").output().ok()?;
+        out.status.success().then(|| GitInfo {
+            path: path.display().to_string(),
+            version: String::from_utf8_lossy(&out.stdout).trim().to_owned(),
+        })
+    })
+}
+
+/// Runs a short git command in `dir` and returns its trimmed stdout, or None when it fails.
+fn git_text(git: &Path, dir: &Path, args: &[&str]) -> Option<String> {
+    let out = command(git).arg("-C").arg(dir).args(args).output().ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+/// Parses one git progress line.
+pub fn parse_progress(line: &str) -> Option<Progress> {
+    let line = line.trim().trim_start_matches("remote:").trim();
+    let (phase, rest) = line.split_once(':')?;
+    let rest = rest.trim();
+    let pct_end = rest.find('%')?;
+    let percent: f32 = rest[..pct_end].trim().parse().ok()?;
+    let mut p = Progress {
+        phase: phase.trim().to_owned(),
+        percent: Some(percent),
+        ..Progress::default()
+    };
+    let after = &rest[pct_end + 1..];
+    if let (Some(open), Some(close)) = (after.find('('), after.find(')')) {
+        if let Some((done, total)) = after[open + 1..close].split_once('/') {
+            p.done = done.trim().parse().ok();
+            p.total = total.trim().parse().ok();
+        }
+        // `, 1.20 GiB | 10.00 MiB/s` or `, done.` or both
+        let tail = after[close + 1..].trim().trim_start_matches(',').trim();
+        let tail = tail
+            .strip_suffix("done.")
+            .unwrap_or(tail)
+            .trim()
+            .trim_end_matches(',')
+            .trim();
+        if !tail.is_empty() {
+            let mut parts = tail.split('|').map(str::trim);
+            p.received = parts.next().filter(|s| !s.is_empty()).map(str::to_owned);
+            p.rate = parts.next().filter(|s| !s.is_empty()).map(str::to_owned);
+        }
+    }
+    Some(p)
+}
+
+/// Runs git with progress on stderr, reporting each progress line; kills it when `cancel` is set.
+fn run_with_progress(
+    git: &Path,
+    dir: Option<&Path>,
+    args: &[&str],
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(&Progress),
+) -> Result<()> {
+    let mut cmd = command(git);
+    if let Some(dir) = dir {
+        cmd.arg("-C").arg(dir);
+    }
+    let mut child = cmd
+        .args(args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("couldn't start git")?;
+    let mut stderr = child.stderr.take().context("no stderr from git")?;
+    let (tx, rx) = mpsc::channel::<String>();
+    let reader = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        let mut line = Vec::new();
+        while let Ok(n) = stderr.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            for &b in &buf[..n] {
+                if b == b'\r' || b == b'\n' {
+                    if !line.is_empty() {
+                        let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
+                        line.clear();
+                    }
+                } else {
+                    line.push(b);
+                }
+            }
+        }
+        if !line.is_empty() {
+            let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
+        }
+    });
+    let mut tail: Vec<String> = Vec::new();
+    let status = loop {
+        while let Ok(line) = rx.try_recv() {
+            match parse_progress(&line) {
+                Some(p) => on_progress(&p),
+                None => {
+                    tail.push(line);
+                    if tail.len() > 8 {
+                        tail.remove(0);
+                    }
+                }
+            }
+        }
+        if cancel.load(Ordering::Relaxed) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = reader.join();
+            bail!("cancelled");
+        }
+        if let Some(status) = child.try_wait()? {
+            let _ = reader.join();
+            for line in rx.try_iter() {
+                if parse_progress(&line).is_none() {
+                    tail.push(line);
+                }
+            }
+            break status;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    if !status.success() {
+        let detail = tail
+            .iter()
+            .filter(|l| !l.trim().is_empty())
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" ");
+        bail!(
+            "git {} failed{}",
+            args.first().copied().unwrap_or(""),
+            if detail.is_empty() {
+                String::new()
+            } else {
+                format!(": {detail}")
+            }
+        );
+    }
+    Ok(())
+}
+
+// ---------- the list of clones the app made ----------
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Registry {
+    #[serde(default)]
+    clones: Vec<String>,
+}
+
+fn key(path: &Path) -> String {
+    path.components()
+        .collect::<PathBuf>()
+        .display()
+        .to_string()
+        .trim_end_matches(['\\', '/'])
+        .to_lowercase()
+}
+
+fn read_registry(home: &Path) -> Registry {
+    std::fs::read(home.join(REGISTRY_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+fn write_registry(home: &Path, reg: &Registry) -> Result<()> {
+    std::fs::create_dir_all(home)?;
+    let path = home.join(REGISTRY_FILE);
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(reg)?)?;
+    std::fs::rename(&tmp, &path)?;
+    Ok(())
+}
+
+/// Clones this app made, in the order they were made.
+pub fn clones(home: &Path) -> Vec<String> {
+    read_registry(home).clones
+}
+
+pub fn made_by_app(home: &Path, folder: &Path) -> bool {
+    let k = key(folder);
+    read_registry(home)
+        .clones
+        .iter()
+        .any(|c| key(Path::new(c)) == k)
+}
+
+fn remember(home: &Path, folder: &Path) -> Result<()> {
+    let mut reg = read_registry(home);
+    if !reg.clones.iter().any(|c| key(Path::new(c)) == key(folder)) {
+        reg.clones.push(folder.display().to_string());
+        write_registry(home, &reg)?;
+    }
+    Ok(())
+}
+
+fn forget(home: &Path, folder: &Path) -> Result<()> {
+    let mut reg = read_registry(home);
+    let k = key(folder);
+    reg.clones.retain(|c| key(Path::new(c)) != k);
+    write_registry(home, &reg)
+}
+
+// ---------- checks ----------
+
+/// Is the remote URL DiabloTools/d4data (https or ssh, with or without `.git`)?
+pub fn is_d4data_remote(url: &str) -> bool {
+    let u = url.trim().trim_end_matches('/').to_lowercase();
+    let u = u.strip_suffix(".git").unwrap_or(&u);
+    u.ends_with("github.com/diablotools/d4data") || u.ends_with("github.com:diablotools/d4data")
+}
+
+/// What a folder holds, as far as d4data goes.
+pub fn status(git: Option<&Path>, home: &Path, folder: &Path) -> CloneStatus {
+    let exists = folder.is_dir();
+    let mut s = CloneStatus {
+        folder: folder.display().to_string(),
+        exists,
+        is_repo: exists && folder.join(".git").exists(),
+        is_d4data: false,
+        made_by_app: made_by_app(home, folder),
+        remote: None,
+        head: None,
+        version: std::fs::read_to_string(folder.join("buildVersion.txt"))
+            .ok()
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty()),
+        local_edits: None,
+        json_folder: folder
+            .join("json")
+            .is_dir()
+            .then(|| folder.join("json").display().to_string()),
+    };
+    if let (true, Some(git)) = (s.is_repo, git) {
+        s.remote = git_text(git, folder, &["remote", "get-url", "origin"]);
+        s.is_d4data = s.remote.as_deref().is_some_and(is_d4data_remote);
+        s.head = git_text(git, folder, &["log", "-1", "--format=%h%x09%cI%x09%s"]).and_then(|t| {
+            let mut it = t.splitn(3, '\t');
+            Some(Commit {
+                hash: it.next()?.to_owned(),
+                date: it.next()?.to_owned(),
+                subject: it.next().unwrap_or("").to_owned(),
+            })
+        });
+        s.local_edits = git_text(
+            git,
+            folder,
+            &["status", "--porcelain", "--untracked-files=no"],
+        )
+        .map(|t| t.lines().filter(|l| !l.trim().is_empty()).count());
+    }
+    s
+}
+
+fn is_empty_dir(path: &Path) -> bool {
+    std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_none())
+}
+
+fn inside(path: &Path, root: &Path) -> bool {
+    let (p, r) = (key(path), key(root));
+    !r.is_empty() && (p == r || p.starts_with(&format!("{r}\\")) || p.starts_with(&format!("{r}/")))
+}
+
+/// What a folder is when it must never get a clone written into it, even one the app doesn't know about: an existing
+/// git working tree (another d4data clone, say), a JSON export, or a game install.
+fn data_folder_kind(dir: &Path) -> Option<&'static str> {
+    if dir.join(".git").exists() {
+        Some("a git repository")
+    } else if dir.join("json").join("base").is_dir() || dir.join("base").join("meta").is_dir() {
+        Some("a JSON export")
+    } else if dir.join(".build.info").is_file() {
+        Some("a game install")
+    } else {
+        None
+    }
+}
+
+/// Where a clone into `picked` would go, refusing folders that hold other things or that must stay untouched.
+/// `protected` lists export folders (and their parents) and game installs.
+pub fn clone_target(picked: &Path, protected: &[PathBuf]) -> Result<CloneTarget> {
+    if !picked.is_absolute() {
+        bail!("pick a full folder path");
+    }
+    let target = if !picked.exists() || is_empty_dir(picked) {
+        picked.to_path_buf()
+    } else if picked.is_dir() {
+        let sub = picked.join("d4data");
+        if sub.exists() && !is_empty_dir(&sub) {
+            bail!(
+                "{} isn't empty and already has a d4data folder. Pick a new or empty folder.",
+                picked.display()
+            );
+        }
+        sub
+    } else {
+        bail!("{} is a file, not a folder", picked.display());
+    };
+    if let Some(p) = protected.iter().find(|p| inside(&target, p)) {
+        bail!(
+            "{} is inside {}, which the app only reads (a build's export folder or a game install). Pick a folder elsewhere.",
+            target.display(),
+            p.display()
+        );
+    }
+    if let Some((dir, kind)) = target
+        .ancestors()
+        .find_map(|a| data_folder_kind(a).map(|k| (a, k)))
+    {
+        bail!(
+            "{} is inside {}, which is {kind}. The app doesn't write into those; pick a folder elsewhere.",
+            target.display(),
+            dir.display()
+        );
+    }
+    let probe = target
+        .ancestors()
+        .find(|a| a.exists())
+        .unwrap_or(&target)
+        .to_path_buf();
+    Ok(CloneTarget {
+        folder: target.display().to_string(),
+        free_bytes: free_bytes(&probe),
+        needed_bytes: NEEDED_BYTES,
+    })
+}
+
+/// Free space on the drive holding `path`.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn free_bytes(path: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetDiskFreeSpaceExW(
+            dir: *const u16,
+            avail: *mut u64,
+            total: *mut u64,
+            free: *mut u64,
+        ) -> i32;
+    }
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut avail = 0u64;
+    // SAFETY: `wide` is a NUL-terminated UTF-16 path that outlives the call; the two optional outputs are null,
+    // which the API allows, and `avail` is a valid u64 to write.
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut avail,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    (ok != 0).then_some(avail)
+}
+
+#[cfg(not(windows))]
+pub fn free_bytes(_path: &Path) -> Option<u64> {
+    None
+}
+
+// ---------- clone and update ----------
+
+/// Clones `remote` (the d4data repository; tests pass a local one) into `target`, which `clone_target` chose.
+/// The folder is recorded as the app's before git starts, and removed again when the clone fails or is cancelled.
+pub fn clone(
+    git: &Path,
+    home: &Path,
+    remote: &str,
+    target: &Path,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(&Progress),
+) -> Result<Outcome> {
+    if target.exists() && !is_empty_dir(target) {
+        bail!("{} isn't empty", target.display());
+    }
+    let existed = target.exists();
+    remember(home, target)?;
+    log::info!(target: "d4data", "cloning d4data into {}", target.display());
+    let target_text = target.display().to_string();
+    let result = run_with_progress(
+        git,
+        None,
+        &[
+            "clone",
+            "--depth",
+            "1",
+            "--single-branch",
+            "--branch",
+            BRANCH,
+            "--progress",
+            "--config",
+            "core.autocrlf=false",
+            "--config",
+            "core.longpaths=true",
+            remote,
+            &target_text,
+        ],
+        cancel,
+        on_progress,
+    );
+    if let Err(e) = result {
+        // The folder is the app's own (new or empty a moment ago), so a partial clone is cleared away.
+        let _ = std::fs::remove_dir_all(target);
+        if existed {
+            let _ = std::fs::create_dir_all(target);
+        }
+        let _ = forget(home, target);
+        log::warn!(target: "d4data", "clone stopped: {e}");
+        return Err(e);
+    }
+    let status = status(Some(git), home, target);
+    log::info!(
+        target: "d4data",
+        "cloned d4data {} into {}",
+        status.version.as_deref().unwrap_or("?"),
+        target.display()
+    );
+    Ok(Outcome {
+        status,
+        up_to_date: false,
+        before: None,
+    })
+}
+
+/// Brings a clone the app made up to the latest commit: fetch it alone, check it out, drop the old objects.
+pub fn update(
+    git: &Path,
+    home: &Path,
+    folder: &Path,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(&Progress),
+) -> Result<Outcome> {
+    let before = status(Some(git), home, folder);
+    if !before.made_by_app {
+        bail!(
+            "{} wasn't made by Horadric Codex, so the app won't change it. Update it with git yourself.",
+            folder.display()
+        );
+    }
+    if !before.is_repo {
+        bail!("{} isn't a git clone any more", folder.display());
+    }
+    match before.local_edits {
+        None => bail!("couldn't read the clone's state with git"),
+        Some(n) if n > 0 => bail!(
+            "{n} file{} in {} {} local edits; stopping so nothing is overwritten. Run \"git status\" there to see them.",
+            if n == 1 { "" } else { "s" },
+            folder.display(),
+            if n == 1 { "has" } else { "have" }
+        ),
+        Some(_) => {}
+    }
+    let old = git_text(git, folder, &["rev-parse", "HEAD"]);
+    on_progress(&Progress {
+        phase: "Checking for a new commit".into(),
+        ..Progress::default()
+    });
+    run_with_progress(
+        git,
+        Some(folder),
+        &["fetch", "--depth", "1", "--progress", "origin", BRANCH],
+        cancel,
+        on_progress,
+    )?;
+    let new = git_text(git, folder, &["rev-parse", "FETCH_HEAD"]);
+    if new.is_some() && new == old {
+        log::info!(target: "d4data", "d4data in {} is up to date", folder.display());
+        return Ok(Outcome {
+            status: status(Some(git), home, folder),
+            up_to_date: true,
+            before: before.head.map(|h| h.hash),
+        });
+    }
+    run_with_progress(
+        git,
+        Some(folder),
+        &[
+            "-c",
+            "core.longpaths=true",
+            "checkout",
+            "--progress",
+            "--force",
+            "-B",
+            BRANCH,
+            "FETCH_HEAD",
+        ],
+        cancel,
+        on_progress,
+    )?;
+    on_progress(&Progress {
+        phase: "Freeing the old commit's space".into(),
+        ..Progress::default()
+    });
+    // Not cancellable: both are quick next to the download and leave the clone consistent either way.
+    let never = AtomicBool::new(false);
+    run_with_progress(
+        git,
+        Some(folder),
+        &["reflog", "expire", "--expire=now", "--all"],
+        &never,
+        on_progress,
+    )?;
+    run_with_progress(
+        git,
+        Some(folder),
+        &["gc", "--prune=now", "--quiet"],
+        &never,
+        on_progress,
+    )?;
+    let after = status(Some(git), home, folder);
+    log::info!(
+        target: "d4data",
+        "updated d4data in {} to {}",
+        folder.display(),
+        after.version.as_deref().unwrap_or("?")
+    );
+    Ok(Outcome {
+        status: after,
+        up_to_date: false,
+        before: before.head.map(|h| h.hash),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn progress_lines() {
+        assert_eq!(
+            parse_progress("Receiving objects:  45% (123/456), 1.20 GiB | 10.00 MiB/s"),
+            Some(Progress {
+                phase: "Receiving objects".into(),
+                percent: Some(45.0),
+                done: Some(123),
+                total: Some(456),
+                received: Some("1.20 GiB".into()),
+                rate: Some("10.00 MiB/s".into()),
+            })
+        );
+        let p = parse_progress("remote: Counting objects: 100% (12/12), done.").unwrap();
+        assert_eq!(
+            (p.phase.as_str(), p.percent, p.total, p.received),
+            ("Counting objects", Some(100.0), Some(12), None)
+        );
+        let p = parse_progress("Updating files:  30% (263000/877000)").unwrap();
+        assert_eq!((p.phase.as_str(), p.done), ("Updating files", Some(263000)));
+        assert_eq!(parse_progress("Cloning into 'd4data'..."), None);
+    }
+
+    #[test]
+    fn remotes_and_targets() {
+        assert!(is_d4data_remote(
+            "https://github.com/DiabloTools/d4data.git"
+        ));
+        assert!(is_d4data_remote("git@github.com:DiabloTools/d4data"));
+        assert!(!is_d4data_remote(
+            "https://github.com/someone/d4data-fork.git"
+        ));
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        // a new folder is used as it is
+        let t = clone_target(&root.join("new"), &[]).unwrap();
+        assert_eq!(PathBuf::from(&t.folder), root.join("new"));
+        // a folder with things in it gets a d4data folder inside
+        std::fs::create_dir_all(root.join("busy")).unwrap();
+        std::fs::write(root.join("busy/x.txt"), "x").unwrap();
+        let t = clone_target(&root.join("busy"), &[]).unwrap();
+        assert_eq!(PathBuf::from(&t.folder), root.join("busy").join("d4data"));
+        std::fs::create_dir_all(root.join("busy/d4data")).unwrap();
+        std::fs::write(root.join("busy/d4data/y.txt"), "y").unwrap();
+        assert!(clone_target(&root.join("busy"), &[]).is_err());
+        // never inside an export folder or an install
+        let err = clone_target(&root.join("exports/new"), &[root.join("Exports")]).unwrap_err();
+        assert!(err.to_string().contains("only reads"), "{err}");
+        assert!(clone_target(&root.join("exports-2"), &[root.join("exports")]).is_ok());
+        assert!(clone_target(Path::new("relative"), &[]).is_err());
+        // nor inside a git repository, an export or an install the app doesn't know about
+        for (folder, marker, kind) in [
+            ("repo", ".git", "a git repository"),
+            ("export", "json/base", "a JSON export"),
+            ("bare-export", "base/meta", "a JSON export"),
+        ] {
+            std::fs::create_dir_all(root.join(folder).join(marker)).unwrap();
+            let err = clone_target(&root.join(folder), &[]).unwrap_err();
+            assert!(err.to_string().contains(kind), "{err}");
+            let err = clone_target(&root.join(folder).join("deeper/new"), &[]).unwrap_err();
+            assert!(err.to_string().contains(kind), "{err}");
+        }
+        std::fs::create_dir_all(root.join("install")).unwrap();
+        std::fs::write(root.join("install/.build.info"), "x").unwrap();
+        let err = clone_target(&root.join("install"), &[]).unwrap_err();
+        assert!(err.to_string().contains("a game install"), "{err}");
+    }
+
+    #[test]
+    fn registry_round_trip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let a = home.join("Clone A");
+        assert!(!made_by_app(home, &a));
+        remember(home, &a).unwrap();
+        remember(home, &a).unwrap();
+        assert!(made_by_app(home, &home.join("clone a")));
+        assert_eq!(clones(home).len(), 1);
+        forget(home, &a).unwrap();
+        assert!(!made_by_app(home, &a));
+    }
+}

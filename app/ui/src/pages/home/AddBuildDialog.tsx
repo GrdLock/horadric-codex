@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Body1,
   Button,
@@ -35,7 +35,16 @@ const useStyles = makeStyles({
   row: { display: 'flex', gap: '8px', alignItems: 'center' },
 });
 
-export function AddBuildDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function AddBuildDialog({
+  open,
+  onOpenChange,
+  initialFolder = null,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** A folder to look at straight away (e.g. a d4data clone the app just made). */
+  initialFolder?: string | null;
+}) {
   const styles = useStyles();
   const { refresh } = useBuilds();
   const [folder, setFolder] = useState<string | null>(null);
@@ -53,11 +62,9 @@ export function AddBuildDialog({ open, onOpenChange }: { open: boolean; onOpenCh
     setBusy(false);
   };
 
-  const choose = async () => {
+  const inspect = async (picked: string) => {
     setError(null);
     try {
-      const picked = await pickFolder();
-      if (!picked) return;
       setBusy(true);
       setFolder(picked);
       const result = await inspectFolder(picked);
@@ -70,6 +77,22 @@ export function AddBuildDialog({ open, onOpenChange }: { open: boolean; onOpenCh
       setBusy(false);
     }
   };
+
+  const choose = async () => {
+    setError(null);
+    try {
+      const picked = await pickFolder();
+      if (picked) await inspect(picked);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  useEffect(() => {
+    if (open && initialFolder) void inspect(initialFolder);
+    // only when the dialog opens with a folder
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialFolder]);
 
   const start = async () => {
     if (!folder) return;
