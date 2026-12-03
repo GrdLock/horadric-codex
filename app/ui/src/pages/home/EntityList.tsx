@@ -1,6 +1,7 @@
 import { Caption1, makeStyles, tokens } from '@fluentui/react-components';
 import { groupColor } from '../../groups';
 import type { EntityRef } from '../../recent';
+import { hasRealName, nameOf } from '../../names';
 
 const useStyles = makeStyles({
   list: { display: 'flex', flexDirection: 'column', gap: '2px' },
@@ -48,10 +49,10 @@ export function EntityList({
           onClick={() => onPick(item)}
         >
           <span className={styles.dot} style={{ backgroundColor: groupColor(item.group) }} />
-          <span className={styles.name}>{item.display ?? item.name ?? `SNO ${item.sno}`}</span>
+          <span className={styles.name}>{nameOf(item.display, item.name, item.sno)}</span>
           <Caption1 className={styles.sub}>
             {item.group ?? '?'}
-            {item.display && item.name ? ` · ${item.name}` : ''}
+            {hasRealName(item.display) && item.name ? ` · ${item.name}` : ''}
             {buildLabel?.(item.build) ? ` · ${buildLabel(item.build)}` : ''}
           </Caption1>
         </button>

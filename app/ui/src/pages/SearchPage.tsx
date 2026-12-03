@@ -21,8 +21,8 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { search, type Hit, type HitKind } from '../api';
 import { useBuilds } from '../builds';
 import { formatCount, splitHighlights } from '../format';
-import { plainText } from '../markup';
 import { PageHeader } from './PageHeader';
+import { nameOf } from '../names';
 
 const useStyles = makeStyles({
   page: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 },
@@ -143,7 +143,7 @@ function HitRow({ hit, exact }: { hit: Hit; exact: boolean }) {
         )}
       </div>
       <div className={styles.main}>
-        <Text className={styles.title}>{(target.display && plainText(target.display)) || target.name}</Text>
+        <Text className={styles.title}>{nameOf(target.display, target.name, target.sno)}</Text>
         <Caption1 className={styles.sub}>
           {target.group} · <span className={styles.mono}>{target.name}</span> · SNO {target.sno}
           {hit.entity && (

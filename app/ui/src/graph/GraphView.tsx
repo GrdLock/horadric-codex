@@ -87,6 +87,7 @@ import { AddToNotebook } from '../notebooks/AddToNotebook';
 import { plainText } from '../markup';
 import { imageBlock } from '../notebooks/blocks';
 import type { NewBlock } from '../notebooks/model';
+import { nameOf } from '../names';
 
 const useStyles = makeStyles({
   wrap: { display: 'flex', flexDirection: 'column', gap: '8px', flex: '1 1 auto', minHeight: 0 },
@@ -198,7 +199,7 @@ const FONT = "'Segoe UI Variable Text', 'Segoe UI', sans-serif";
 const BACKDROP = { dark: '#14161c', light: '#f7f8fb' };
 
 function nodeLabel(n: Pick<GraphNode, 'display' | 'name' | 'sno'>): string {
-  const text = n.display ?? n.name ?? `SNO ${n.sno}`;
+  const text = nameOf(n.display, n.name, n.sno);
   return text.length > LABEL_MAX ? `${text.slice(0, LABEL_MAX - 1)}…` : text;
 }
 
@@ -1335,7 +1336,7 @@ export function GraphView({
           )}
           {selInfo && selected ? (
             <>
-              <Subtitle2>{selInfo.display ?? selInfo.name ?? `SNO ${selInfo.sno}`}</Subtitle2>
+              <Subtitle2>{nameOf(selInfo.display, selInfo.name, selInfo.sno)}</Subtitle2>
               <Caption1 className={styles.mono}>
                 {selInfo.group ?? '?'}/{selInfo.name ?? '?'} · SNO {selInfo.sno}
               </Caption1>

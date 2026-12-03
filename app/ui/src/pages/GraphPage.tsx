@@ -22,6 +22,7 @@ import { groupColor } from '../groups';
 import { usePinned, useRecent } from '../recent';
 import { PageHeader } from './PageHeader';
 import { EntityList } from './home/EntityList';
+import { nameOf } from '../names';
 
 const GraphView = lazy(() => import('../graph/GraphView'));
 
@@ -148,7 +149,7 @@ export function GraphPage() {
       <div className={styles.titleRow}>
         <span className={styles.dot} style={{ backgroundColor: groupColor(group) }} />
         <Title2 as="h1" className={styles.title}>
-          {header?.file?.display ?? name ?? `SNO ${sno}`}
+          {nameOf(header?.file?.display, name, sno)}
         </Title2>
         <Caption1 className={styles.mono}>
           {group ?? '?'}/{name ?? '?'}

@@ -1,6 +1,8 @@
 // Notebooks: an ordered list of blocks (notes, file cards, snippets, diffs, logic, images) written up as plain
 // CommonMark, which reads well on Discord, GitHub and forums alike. Stored by the app in its data folder.
 
+import { nameOf } from '../names';
+
 export interface BlockSource {
   build: string;
   buildLabel?: string;
@@ -165,7 +167,7 @@ export function blockMarkdown(block: Block, images: ImageMode = 'note'): string 
     case 'text':
       return block.text.trim();
     case 'file': {
-      const title = block.display ?? block.name ?? `SNO ${block.sno}`;
+      const title = nameOf(block.display, block.name, block.sno);
       const path = `${block.group ?? '?'}/${block.name ?? '?'}`;
       const head = `**${inline(title)}** · \`${path}\` · SNO ${block.sno} · ${inline(block.buildLabel)}`;
       return block.note.trim() ? `${head}\n${block.note.trim()}` : head;

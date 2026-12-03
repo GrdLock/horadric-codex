@@ -29,7 +29,6 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { resolveEntity } from '../api';
 import { useBuilds } from '../builds';
 import { useBusyTask } from '../busy/Busy';
-import { plainText } from '../markup';
 import { PageHeader } from './PageHeader';
 import {
   mapArea,
@@ -54,6 +53,7 @@ import { startView, useMapPrefs, type MapView } from '../map/prefs';
 import { areaAround, labelSearchText, MARKER_COLOURS, MAX_TILES, tagColour, TILE } from '../map/view2d';
 import { AddToNotebook } from '../notebooks/AddToNotebook';
 import { canvasPng, imageBlock } from '../notebooks/blocks';
+import { nameOf } from '../names';
 
 // three.js is large and needs WebGL, so the 3D view loads only when it's first shown.
 const Map3D = lazy(() => import('../map/Map3D'));
@@ -117,7 +117,7 @@ export const PLACE_KIND: Record<string, string> = { World: 'World', Subzone: 'Zo
 
 /** The in-game name when there is one, else the internal name. */
 export function placeTitle(p: PlaceHit): string {
-  return (p.display && plainText(p.display)) || p.name;
+  return nameOf(p.display, p.name);
 }
 
 /**

@@ -51,6 +51,7 @@ import { EntityIcon } from '../textures/EntityIcon';
 import { useBuildLabel } from '../builds';
 import { AddToNotebook } from '../notebooks/AddToNotebook';
 import { fileBlock } from '../notebooks/blocks';
+import { nameOf } from '../names';
 
 // sigma needs WebGL; load it only when the graph tab opens (and never in jsdom tests).
 const GraphView = lazy(() => import('../graph/GraphView'));
@@ -111,7 +112,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 function titleOf(h: EntityHeader): string {
-  return (h.file?.display && plainText(h.file.display)) || h.file?.name || h.toc?.name || `SNO ${h.sno}`;
+  return nameOf(h.file?.display, h.file?.name ?? h.toc?.name, h.sno);
 }
 
 /** Explains files whose contents can't be shown. */

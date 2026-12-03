@@ -40,6 +40,7 @@ import { plainText } from '../markup';
 import { GroupChips } from './GroupChips';
 import { PageHeader } from './PageHeader';
 import { readCompareBase } from './ComparePage';
+import { hasRealName, nameOf } from '../names';
 
 export const DETECTIVE_TOOLS = ['near', 'values', 'dangling', 'orphans'] as const;
 export type DetectiveTool = (typeof DETECTIVE_TOOLS)[number];
@@ -163,8 +164,8 @@ function FileLine({ file, onOpen, extra }: { file: FileBrief; onOpen: Open; extr
       }}
     >
       <span className={styles.dot} style={{ backgroundColor: groupColor(file.group) }} />
-      <span className={styles.ellipsis}>{(file.display && plainText(file.display)) || file.name}</span>
-      {file.display && <Caption1 className={mergeClasses(styles.muted, styles.mono, styles.ellipsis)}>{file.name}</Caption1>}
+      <span className={styles.ellipsis}>{nameOf(file.display, file.name)}</span>
+      {hasRealName(file.display) && <Caption1 className={mergeClasses(styles.muted, styles.mono, styles.ellipsis)}>{file.name}</Caption1>}
       <Caption1 className={styles.muted}>
         {file.group} · {file.sno}
       </Caption1>
@@ -201,7 +202,7 @@ function NeighbourLine({ row, center, onOpen }: { row: NeighbourRow; center: boo
         <span className={styles.ellipsis}>{row.group ?? 'unknown group'}</span>
       </span>
       <span className={mergeClasses(styles.ellipsis, !row.name && styles.muted)}>
-        {row.file?.display ? `${plainText(row.file.display)} · ` : ''}
+        {hasRealName(row.file?.display) ? `${plainText(row.file!.display!)} · ` : ''}
         {row.name ?? (row.encrypted ? `encrypted${row.keyId ? ` (key ${row.keyId})` : ''}` : 'no name')}
       </span>
       <span className={styles.badges}>

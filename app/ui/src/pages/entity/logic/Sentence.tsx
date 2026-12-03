@@ -4,6 +4,7 @@ import { createContext, Fragment, useContext } from 'react';
 import { makeStyles, mergeClasses, tokens, Tooltip } from '@fluentui/react-components';
 import type { JsonLink, LogicPart, RefTarget } from '../../../api';
 import { RefChip } from '../RefChip';
+import { nameOf } from '../../../names';
 
 export interface LogicContextValue {
   buildId: string;
@@ -196,7 +197,7 @@ export function sentenceText(parts: LogicPart[]): string {
         case 'value':
           return p.text;
         case 'link':
-          return p.link.display ?? p.link.name ?? `SNO ${p.link.sno ?? '?'}`;
+          return nameOf(p.link.display, p.link.name, p.link.sno);
         case 'enum':
           return p.name ? `${p.name}${p.uncertain ? '?' : ''}` : `${p.field} ${p.value}`;
         case 'step':

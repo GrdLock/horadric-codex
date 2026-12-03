@@ -67,6 +67,7 @@ import {
   type Notebook,
 } from '../notebooks/model';
 import { NOTEBOOKS_KEY, notebookKey, rememberNotebook, useNotebookList } from '../notebooks/store';
+import { nameOf } from '../names';
 
 export interface NotebooksSearch {
   id?: string;
@@ -641,7 +642,7 @@ function BlockEditor({
       return (
         <>
           <Body1>
-            <strong>{block.display ?? block.name ?? `SNO ${block.sno}`}</strong>
+            <strong>{nameOf(block.display, block.name, block.sno)}</strong>
           </Body1>
           <Textarea
             aria-label="Note on this file"

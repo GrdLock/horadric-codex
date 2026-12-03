@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react';
 import { makeStyles, mergeClasses, shorthands, tokens } from '@fluentui/react-components';
 import type { RefKind, RefStatus } from '../../api';
 import { GHOST_COLOR, groupColor, STATUS_TEXT } from '../../groups';
+import { hasRealName, nameOf } from '../../names';
 
 const useStyles = makeStyles({
   chip: {
@@ -65,7 +66,7 @@ const KIND_TEXT: Record<RefKind, string> = {
 export function chipLabel(p: Pick<RefChipProps, 'kind' | 'sno' | 'name' | 'display' | 'detail'>): string {
   if (p.kind === 'gbid') return p.name ?? p.detail ?? 'GBID';
   if (p.kind === 'label') return p.detail ?? p.name ?? 'label';
-  return p.display ?? p.name ?? (p.sno !== null ? `SNO ${p.sno}` : '?');
+  return nameOf(p.display, p.name, p.sno);
 }
 
 /** A clickable reference to another file, coloured by its group, with its status when it isn't exported. */
@@ -79,7 +80,7 @@ export function RefChip(props: RefChipProps) {
   else if (kind === 'image') sub = `${name ?? 'texture'} · ${detail ?? ''}`;
   else if (kind === 'label') sub = name ?? '';
   else if (kind === 'marker') sub = `${name ?? 'MarkerSet'} · ${detail ?? ''}`;
-  else if (display && name) sub = `${group ?? ''} · ${name}`;
+  else if (hasRealName(display) && name) sub = `${group ?? ''} · ${name}`;
   const title = [
     KIND_TEXT[kind],
     group && name ? `${group}/${name}` : (name ?? ''),

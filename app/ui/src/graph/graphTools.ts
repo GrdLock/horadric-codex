@@ -1,6 +1,7 @@
 // Pure helpers for the graph view: in-graph search, SVG export, saved layouts and placing a found chain.
 // Kept apart from GraphView (WebGL) so they can be tested.
 import type { GraphDirection, PathResult, RefKind } from '../api';
+import { nameOf } from '../names';
 
 export interface SearchItem {
   key: string;
@@ -320,7 +321,7 @@ export function pathText(result: PathResult, plain: (s: string) => string = (s) 
   result.path.forEach((sno, i) => {
     const n = result.slice.nodes.find((x) => x.sno === sno);
     const where = n ? `${n.group ?? '?'}/${n.name ?? '?'}` : `SNO ${sno}`;
-    lines.push(n?.display ? `${plain(n.display)} (${where})` : where);
+    lines.push(n?.display ? `${nameOf(plain(n.display), n.name)} (${where})` : where);
     const next = result.path[i + 1];
     if (next === undefined) return;
     const link =
