@@ -187,7 +187,14 @@ everywhere. A number with no known name stays a number, so nothing is hidden.
 **Graph** (or the Graph tab of any file) draws a file and its neighbours. Set the depth, the direction
 (References, Referenced by or Both ways), which groups to include and how many nodes to allow. **Hide art** drops
 textures, materials and similar files that mostly add clutter. Double-click a node to expand or collapse it, and
-click one to see its details. You can save the picture as a PNG or copy it.
+click one to see its details. Drag a node to pin it where you want it; **Lay out again** leaves pinned nodes alone.
+
+- **Find in this graph** (side panel) jumps to a node by name or SNO id.
+- **Find a path** looks for the shortest chain of references from the selected file (or the starting one) to any
+  other file, even one that isn't on the graph yet, and draws it with the field that holds each link. **Another path**
+  looks for a different chain.
+- Save the view as a PNG or SVG, or copy it. **Save layout** keeps the positions, pins and expanded nodes for that
+  file; they come back the next time you open its graph with the same settings.
 
 ### 8. Compare two builds
 

@@ -696,38 +696,64 @@ fn inside_build_folder(path: &Path) -> bool {
     })
 }
 
-/// Saves an exported PNG (sent as raw bytes) where the user chooses in a save dialog.
-#[tauri::command]
-async fn save_png(app: AppHandle, request: tauri::ipc::Request<'_>) -> CmdResult<Option<String>> {
-    use tauri_plugin_dialog::DialogExt;
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("Expected the image as raw bytes.".into());
-    };
-    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return Err("That isn't a PNG image.".into());
+/// Kinds of file the save dialog writes: (dialog title, filter name, extension).
+fn export_kind(kind: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    match kind {
+        "png" => Some(("Save image", "PNG image", "png")),
+        "svg" => Some(("Save image", "SVG image", "svg")),
+        "md" => Some(("Save Markdown", "Markdown", "md")),
+        _ => None,
     }
-    let bytes = bytes.clone();
-    let name = request
+}
+
+/// True when `bytes` look like a file of that kind (the UI only ever sends these).
+fn export_bytes_ok(ext: &str, bytes: &[u8]) -> bool {
+    match ext {
+        "png" => bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]),
+        "svg" => std::str::from_utf8(bytes).is_ok_and(|s| {
+            let t = s.trim_start();
+            t.starts_with("<svg") || t.starts_with("<?xml")
+        }),
+        "md" => std::str::from_utf8(bytes).is_ok(),
+        _ => false,
+    }
+}
+
+/// The file name the UI suggests (percent-encoded), cut down to safe characters.
+fn suggested_name(request: &tauri::ipc::Request<'_>, fallback: &str) -> String {
+    request
         .headers()
         .get("x-file-name")
         .and_then(|v| v.to_str().ok())
         .map(|v| {
-            // The UI percent-encodes the name; keep only safe file-name characters.
-            let decoded = v.replace("%20", " ");
-            decoded
+            v.replace("%20", " ")
                 .chars()
                 .filter(|c| c.is_alphanumeric() || " ._-()".contains(*c))
                 .collect::<String>()
         })
         .filter(|n| !n.trim().is_empty())
-        .unwrap_or_else(|| "graph.png".to_owned());
+        .unwrap_or_else(|| fallback.to_owned())
+}
+
+/// Asks where to save, then writes the bytes there (never into an export folder). None when cancelled.
+async fn save_export(
+    app: AppHandle,
+    bytes: Vec<u8>,
+    name: String,
+    kind: &'static str,
+) -> CmdResult<Option<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    let (title, filter, ext) = export_kind(kind).ok_or("Unknown file kind.")?;
+    if !export_bytes_ok(ext, &bytes) {
+        return Err(format!("That isn't a {filter} file."));
+    }
     blocking(move || {
         let Some(picked) = app
             .dialog()
             .file()
-            .set_title("Save graph image")
+            .set_title(title)
             .set_file_name(&name)
-            .add_filter("PNG image", &["png"])
+            .add_filter(filter, &[ext])
             .blocking_save_file()
         else {
             return Ok(None);
@@ -735,9 +761,9 @@ async fn save_png(app: AppHandle, request: tauri::ipc::Request<'_>) -> CmdResult
         let mut path = picked.into_path().map_err(err)?;
         if path
             .extension()
-            .is_none_or(|e| !e.eq_ignore_ascii_case("png"))
+            .is_none_or(|e| !e.eq_ignore_ascii_case(ext))
         {
-            path.set_extension("png");
+            path.set_extension(ext);
         }
         if inside_build_folder(&path) {
             return Err(
@@ -747,6 +773,84 @@ async fn save_png(app: AppHandle, request: tauri::ipc::Request<'_>) -> CmdResult
         }
         std::fs::write(&path, &bytes).map_err(err)?;
         Ok(Some(path.display().to_string()))
+    })
+    .await
+}
+
+/// Saves an exported PNG (sent as raw bytes) where the user chooses in a save dialog.
+#[tauri::command]
+async fn save_png(app: AppHandle, request: tauri::ipc::Request<'_>) -> CmdResult<Option<String>> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected the image as raw bytes.".into());
+    };
+    let name = suggested_name(&request, "graph.png");
+    save_export(app, bytes.clone(), name, "png").await
+}
+
+/// Saves an exported file (raw bytes; `x-file-kind`: png, svg or md) where the user chooses.
+#[tauri::command]
+async fn save_file(app: AppHandle, request: tauri::ipc::Request<'_>) -> CmdResult<Option<String>> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected the file as raw bytes.".into());
+    };
+    let kind = request
+        .headers()
+        .get("x-file-kind")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|k| export_kind(k).map(|(_, _, ext)| ext))
+        .ok_or("Unknown file kind.")?;
+    let name = suggested_name(&request, &format!("export.{kind}"));
+    save_export(app, bytes.clone(), name, kind).await
+}
+
+/// Where a saved graph layout lives: `<home>/layouts/<build id>/<sno>.json`.
+fn layout_path(build_id: &str, sno: i64) -> CmdResult<PathBuf> {
+    checked_id(build_id)?;
+    let home = paths::app_data_dir().ok_or("Can't find the app data folder.")?;
+    Ok(home
+        .join("layouts")
+        .join(build_id)
+        .join(format!("{sno}.json")))
+}
+
+/// The layout saved for a graph's starting file, if any.
+#[tauri::command]
+async fn graph_layout_load(build_id: String, sno: i64) -> CmdResult<Option<serde_json::Value>> {
+    blocking(move || {
+        let path = layout_path(&build_id, sno)?;
+        match std::fs::read(&path) {
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes).ok()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(err(e)),
+        }
+    })
+    .await
+}
+
+/// Saves a graph layout (node positions, pins, expansions, camera) for its starting file.
+#[tauri::command]
+async fn graph_layout_save(build_id: String, sno: i64, layout: serde_json::Value) -> CmdResult<()> {
+    blocking(move || {
+        let path = layout_path(&build_id, sno)?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(err)?;
+        }
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec(&layout).map_err(err)?).map_err(err)?;
+        std::fs::rename(&tmp, &path).map_err(err)?;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn graph_layout_delete(build_id: String, sno: i64) -> CmdResult<()> {
+    blocking(move || {
+        let path = layout_path(&build_id, sno)?;
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(err(e)),
+            _ => Ok(()),
+        }
     })
     .await
 }
@@ -1500,6 +1604,10 @@ pub fn run() {
             enum_table,
             set_enum_name,
             save_png,
+            save_file,
+            graph_layout_load,
+            graph_layout_save,
+            graph_layout_delete,
             compare_summary,
             compare_changes,
             compare_file,

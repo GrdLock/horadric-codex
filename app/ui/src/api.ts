@@ -521,6 +521,30 @@ export async function graphPath(buildId: string, request: PathRequest): Promise<
   return invoke<PathResult>('graph_path', { buildId, request });
 }
 
+/** Asks where to save a PNG, SVG or Markdown file and writes it there. Returns the path, or null when cancelled. */
+export async function saveFile(bytes: Uint8Array, fileName: string, kind: 'png' | 'svg' | 'md'): Promise<string | null> {
+  requireTauri();
+  return invoke<string | null>('save_file', bytes, {
+    headers: { 'x-file-name': encodeURIComponent(fileName), 'x-file-kind': kind },
+  });
+}
+
+/** The graph layout saved for a starting file (see `graph/graphTools.ts` for its shape), or null. */
+export async function graphLayoutLoad(buildId: string, sno: number): Promise<unknown> {
+  if (!inTauri()) return null;
+  return invoke<unknown>('graph_layout_load', { buildId, sno });
+}
+
+export async function graphLayoutSave(buildId: string, sno: number, layout: unknown): Promise<void> {
+  requireTauri();
+  await invoke('graph_layout_save', { buildId, sno, layout });
+}
+
+export async function graphLayoutDelete(buildId: string, sno: number): Promise<void> {
+  requireTauri();
+  await invoke('graph_layout_delete', { buildId, sno });
+}
+
 /** Asks where to save a PNG and writes it there. Returns the path, or null when cancelled. */
 export async function savePng(bytes: Uint8Array, fileName: string): Promise<string | null> {
   requireTauri();
