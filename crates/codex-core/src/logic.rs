@@ -239,6 +239,10 @@ pub enum Part {
         note: Option<String>,
         source: Option<enums::Source>,
     },
+    /// A server message (`ScriptEventParamString.szString`): the UI lists the files sending or listening for it.
+    Message {
+        text: String,
+    },
     /// A quest phase or callback by UID, with its journal or objective text when the quest has one.
     Step {
         kind: &'static str,
@@ -952,6 +956,9 @@ impl<'a> Ctx<'a> {
                         text: fmt_number(n),
                     }),
                 }
+            }
+            Some(Value::String(s)) if ty == "ScriptEventParamString" && field == "szString" => {
+                out.push(Part::Message { text: s.clone() })
             }
             Some(Value::String(s)) => out.push(Part::Value { text: s.clone() }),
             Some(other) => out.push(Part::Value {
@@ -1724,7 +1731,7 @@ pub fn plain(parts: &[Part]) -> String {
     let mut s = String::new();
     for p in parts {
         match p {
-            Part::Text { text } | Part::Value { text } => s.push_str(text),
+            Part::Text { text } | Part::Value { text } | Part::Message { text } => s.push_str(text),
             Part::Link { link } => {
                 let name = link
                     .display
@@ -2244,6 +2251,12 @@ mod tests {
         );
         let filters: Vec<String> = cb.filters.iter().map(|f| plain(f)).collect();
         assert_eq!(filters, vec!["by a player", "message “SYNTH_MESSAGE”"]);
+        // the message is its own part, so the UI can list the files sending or listening for it
+        assert!(
+            cb.filters[1]
+                .iter()
+                .any(|p| matches!(p, Part::Message { text } if text == "SYNTH_MESSAGE"))
+        );
         assert_eq!(start.sets[0].callbacks[0].needed, 2);
     }
 

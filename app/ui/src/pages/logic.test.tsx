@@ -19,6 +19,22 @@ vi.mock('../api', async (importOriginal) => {
     entityLogic: vi.fn(),
     conditionTrees: vi.fn(),
     entityPlacements: vi.fn(),
+    filesWithString: vi.fn(async () => [
+      {
+        kind: 'string' as const,
+        source: { id: 2002, sno: 2002, group: 'Quest', name: 'QST_Test_Lantern', display: null },
+        paths: ['.arQuestPhases[].arCallbackSets[].arCallbacks[].tScriptMessageMap.arEventFilters[].pMessageFilter[].szString'],
+        count: 1,
+        detail: null,
+      },
+      {
+        kind: 'string' as const,
+        source: { id: 2099, sno: 2099, group: 'Quest', name: 'QST_Test_Listener', display: null },
+        paths: ['.szString'],
+        count: 1,
+        detail: null,
+      },
+    ]),
   };
 });
 
@@ -155,7 +171,7 @@ const QUEST: LogicView = {
               uid: 5,
               event: named('eEventType', 11, 'Conversation finished'),
               needed: 1,
-              filters: [[text('by a player')]],
+              filters: [[text('by a player')], [text('message “'), { t: 'message', text: 'TEST_SIGNAL' }, text('”')]],
               condition: null,
               world: null,
               objective: 'Speak with the keeper',
@@ -318,6 +334,12 @@ describe('logic tab', () => {
     expect(within(step).getByText(/no link/)).toBeInTheDocument();
     expect(screen.getByText(/Not linked to other phases/)).toBeInTheDocument();
     expect(screen.getByText('Starts when')).toBeInTheDocument();
+
+    // a server message lists every file sending or listening for it
+    fireEvent.click(within(step).getByRole('button', { name: 'Server message TEST_SIGNAL: files using it' }));
+    const files = await screen.findByLabelText('Files using TEST_SIGNAL');
+    expect(await within(files).findByText('QST_Test_Listener')).toBeInTheDocument();
+    expect(api.filesWithString).toHaveBeenCalledWith('test-build', 'TEST_SIGNAL');
   });
 
   test('a world answers "how do I get in?"', async () => {

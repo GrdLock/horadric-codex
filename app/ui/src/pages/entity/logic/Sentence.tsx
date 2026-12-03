@@ -1,8 +1,21 @@
 // Pieces of a readable-logic sentence: plain text, values, reference chips, enum names (with a "?" when the
 // name is a guess) and quest phase/objective references.
-import { createContext, Fragment, useContext } from 'react';
-import { makeStyles, mergeClasses, tokens, Tooltip } from '@fluentui/react-components';
-import type { JsonLink, LogicPart, RefTarget } from '../../../api';
+import { createContext, Fragment, useContext, useState } from 'react';
+import {
+  Caption1,
+  Link,
+  makeStyles,
+  mergeClasses,
+  Popover,
+  PopoverSurface,
+  PopoverTrigger,
+  Spinner,
+  tokens,
+  Tooltip,
+} from '@fluentui/react-components';
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import { filesWithString, type JsonLink, type LogicPart, type RefTarget } from '../../../api';
 import { RefChip } from '../RefChip';
 import { nameOf } from '../../../names';
 
@@ -61,6 +74,15 @@ const useStyles = makeStyles({
     lineHeight: 'inherit',
     cursor: 'pointer',
   },
+  message: {
+    fontWeight: tokens.fontWeightSemibold,
+    color: tokens.colorBrandForeground1,
+    textDecorationLine: 'underline',
+    textUnderlineOffset: '3px',
+  },
+  messageList: { display: 'flex', flexDirection: 'column', gap: '6px', maxWidth: '520px', maxHeight: '360px', overflow: 'auto' },
+  messageRow: { display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' },
+  path: { fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase100, color: tokens.colorNeutralForeground3 },
   tip: { display: 'flex', flexDirection: 'column', gap: '2px', maxWidth: '360px' },
   tipMuted: { color: tokens.colorNeutralForeground3 },
 });
@@ -170,6 +192,68 @@ function StepPart({ part }: { part: Extract<LogicPart, { t: 'step' }> }) {
   );
 }
 
+/** A server message: click to list every file that sends or listens for it. */
+function MessagePart({ text }: { text: string }) {
+  const styles = useStyles();
+  const { buildId, onOpen } = useLogic();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const { data, isLoading } = useQuery({
+    queryKey: ['sharedString', buildId, text],
+    queryFn: () => filesWithString(buildId, text),
+    enabled: open && Boolean(buildId),
+  });
+  return (
+    <Popover open={open} onOpenChange={(_, d) => setOpen(d.open)} withArrow positioning="below-start">
+      <PopoverTrigger disableButtonEnhancement>
+        <button
+          type="button"
+          className={mergeClasses(styles.message, styles.stepButton)}
+          aria-label={`Server message ${text}: files using it`}
+        >
+          {text}
+        </button>
+      </PopoverTrigger>
+      <PopoverSurface aria-label={`Files using ${text}`}>
+        <div className={styles.messageList}>
+          <Caption1>Files sending or listening for “{text}”</Caption1>
+          {isLoading ? (
+            <Spinner size="tiny" />
+          ) : (data ?? []).length === 0 ? (
+            <Caption1>No other file uses it.</Caption1>
+          ) : (
+            (data ?? []).map((r) => (
+              <div key={r.source.id} className={styles.messageRow}>
+                <RefChip
+                  kind="sno"
+                  sno={r.source.sno}
+                  group={r.source.group}
+                  name={r.source.name}
+                  display={r.source.display}
+                  status="ok"
+                  onOpen={(s) => {
+                    setOpen(false);
+                    onOpen(s);
+                  }}
+                />
+                {r.paths[0] && <span className={styles.path}>{r.paths[0]}</span>}
+              </div>
+            ))
+          )}
+          <Link
+            onClick={() => {
+              setOpen(false);
+              void navigate({ to: '/search', search: { q: text } });
+            }}
+          >
+            Search for it
+          </Link>
+        </div>
+      </PopoverSurface>
+    </Popover>
+  );
+}
+
 /** Renders a sentence. */
 export function Sentence({ parts }: { parts: LogicPart[] }) {
   const styles = useStyles();
@@ -180,6 +264,7 @@ export function Sentence({ parts }: { parts: LogicPart[] }) {
           {p.t === 'text' && p.text}
           {p.t === 'value' && <span className={styles.value}>{p.text}</span>}
           {p.t === 'link' && <LinkChip link={p.link} />}
+          {p.t === 'message' && <MessagePart text={p.text} />}
           {p.t === 'enum' && <EnumPart part={p} />}
           {p.t === 'step' && <StepPart part={p} />}
         </Fragment>
@@ -195,6 +280,7 @@ export function sentenceText(parts: LogicPart[]): string {
       switch (p.t) {
         case 'text':
         case 'value':
+        case 'message':
           return p.text;
         case 'link':
           return nameOf(p.link.display, p.link.name, p.link.sno);
