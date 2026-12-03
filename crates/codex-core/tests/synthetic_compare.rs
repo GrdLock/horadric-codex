@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicBool;
 
 use codex_core::compare::{self, FieldPhase, Filter};
 use codex_core::index::{self, IndexRequest, Progress};
+use codex_core::patterns::{self, PatternFilter};
 use codex_core::{registry, schema};
 use serde_json::{Value, json};
 
@@ -215,6 +216,32 @@ fn compares_two_builds() {
     assert_eq!(real.total, 1);
     let stl = &real.rows[0];
     assert_eq!(stl.name, "Item_Test_Lantern");
+
+    // Patterns group the files with real changes: here one StringList with its text edit and new label.
+    let report = patterns::patterns(&conn, &PatternFilter::default()).unwrap();
+    assert_eq!((report.files, report.patterns), (1, 1));
+    let g = &report.groups[0];
+    assert_eq!(g.group, "StringList");
+    let p = &g.patterns[0];
+    assert_eq!(p.files[0].name, "Item_Test_Lantern");
+    assert!(!p.parts.is_empty() && p.parts.len() <= patterns::SIGNATURE_ROWS);
+    // the noise-only MarkerSet and the same-content item aren't grouped
+    let all = patterns::patterns(
+        &conn,
+        &PatternFilter {
+            art: true,
+            fields_only: true,
+            ..PatternFilter::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(all.files, 1);
+    assert!(
+        all.groups[0].patterns[0]
+            .parts
+            .iter()
+            .all(|p| p.old.is_empty())
+    );
 
     let dir = builds.clone();
     let conn_a = schema::open_read(&registry::db_path(&dir, "syn-a")).unwrap();

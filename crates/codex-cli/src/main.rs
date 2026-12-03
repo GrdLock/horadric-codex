@@ -187,6 +187,13 @@ enum Command {
         /// Include art and audio groups in lists.
         #[arg(long)]
         art: bool,
+        /// Group the files with real changes by what changed in them (needs --fields first). Takes --group,
+        /// --text and --art.
+        #[arg(long)]
+        patterns: bool,
+        /// With --patterns: group by the changed fields only, leaving the values out.
+        #[arg(long)]
+        fields_only: bool,
         #[arg(long, default_value_t = 200)]
         limit: i64,
         #[arg(long, default_value_t = 0)]
@@ -635,6 +642,8 @@ fn run(cli: Cli) -> Result<String> {
             group,
             text,
             art,
+            patterns,
+            fields_only,
             limit,
             offset,
         } => {
@@ -646,6 +655,17 @@ fn run(cli: Cli) -> Result<String> {
                 run_fields(&db, Path::new(&ba.root), Path::new(&bb.root))?;
             }
             let conn = compare::open_read(&db)?;
+            if patterns {
+                let filter = codex_core::patterns::PatternFilter {
+                    group,
+                    text,
+                    art,
+                    fields_only,
+                };
+                return Ok(serde_json::to_string_pretty(
+                    &codex_core::patterns::patterns(&conn, &filter)?,
+                )?);
+            }
             let status = match status.as_deref() {
                 Some(s) => Some(compare::status::parse(s).with_context(|| {
                     format!("--status must be added, removed, modified or renamed (got '{s}')")

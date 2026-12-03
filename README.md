@@ -36,7 +36,8 @@ the [Getting started](#getting-started) section walks you through it. If you hav
   - quests as a flow chart of phases with what each one waits for;
   - worlds with a "How do I get in?" view that lists the portals leading there and the conditions that gate them.
 - **Compare two builds**: added, removed, renamed and modified files, and for each modified file whether anything
-  changed beyond formatting noise, down to the field and the word.
+  changed beyond formatting noise, down to the field and the word. Files changed the same way are grouped into
+  patterns, so one edit made to 40 files reads as one entry.
 - **See where things are placed**: the marker sets and global markers that put an actor in the world, with world
   coordinates and the conditions that switch them on.
 - **Look at the map in 2D or 3D**: every tile, marker and placed object of a world or a dungeon room, including
@@ -184,6 +185,10 @@ a verdict:
 
 Filter by group, kind of change or file name, and open a file to see a side-by-side diff of its fields and its text
 (word by word). Art and audio groups are hidden by default. Turn on **Include art and audio groups** to see them.
+
+**Patterns** groups the files with real changes by their first five changes, so files edited the same way sit
+together ("40 files: changed `eRefundCostCurrencyType` 0 → 98, …"). Turn on **Group by changed fields only** to
+ignore the values and group files that changed the same fields in different ways.
 Results are saved, so reopening a comparison is instant. Home also shows what changed in the selected build since
 another one.
 
@@ -308,6 +313,7 @@ hcodex enums                                              # enum names in use; e
 hcodex hash Alpha_Row                                     # the ×33 hash used for GBIDs and labels
 hcodex compare "3.2.4 live" "3.3.0 live" --fields         # pair the files, then diff the modified ones
 hcodex compare "3.2.4 live" "3.3.0 live" --verdict real --group Quest
+hcodex compare "3.2.4 live" "3.3.0 live" --patterns --group Quest   # files grouped by what changed
 hcodex diff QST_Example --build "3.3.0 live" --vs "3.2.4 live"
 hcodex validate --build "3.3.0 live"                      # check references against d4data's list
 hcodex casc installs                                      # Diablo IV installs found on this PC

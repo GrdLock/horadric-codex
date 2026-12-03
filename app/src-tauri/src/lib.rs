@@ -16,7 +16,7 @@ use codex_core::graph;
 use codex_core::logic;
 use codex_core::placement::{self, PlacementCache};
 use codex_core::rusqlite::Connection;
-use codex_core::{index, layout, paths, registry, schema, search};
+use codex_core::{index, layout, paths, patterns, registry, schema, search};
 use serde::{Deserialize, Serialize};
 use tauri::window::{Effect, EffectsBuilder};
 use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewWindow};
@@ -802,6 +802,36 @@ struct FileCompare {
 }
 
 /// One change with its field diff (computed now if the background pass hasn't reached it yet).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PatternQuery {
+    group: Option<String>,
+    text: Option<String>,
+    art: Option<bool>,
+    fields_only: Option<bool>,
+}
+
+/// The files with real changes grouped by what changed in them.
+#[tauri::command]
+async fn compare_patterns(
+    a: String,
+    b: String,
+    query: PatternQuery,
+) -> CmdResult<patterns::PatternReport> {
+    blocking(move || {
+        let db = compare_db(&a, &b)?;
+        let filter = patterns::PatternFilter {
+            group: query.group,
+            text: query.text,
+            art: query.art.unwrap_or(false),
+            fields_only: query.fields_only.unwrap_or(false),
+        };
+        patterns::patterns(&compare::open_read(&db).map_err(anyhow_err)?, &filter)
+            .map_err(anyhow_err)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn compare_file(a: String, b: String, id: i64) -> CmdResult<Option<FileCompare>> {
     blocking(move || {
@@ -1075,6 +1105,7 @@ pub fn run() {
             compare_summary,
             compare_changes,
             compare_file,
+            compare_patterns,
             compare_change_for,
             compare_jobs,
             start_compare_fields,

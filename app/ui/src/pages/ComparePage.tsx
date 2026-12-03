@@ -41,10 +41,11 @@ import { formatCount, formatDuration } from '../format';
 import { groupColor } from '../groups';
 import { PageHeader } from './PageHeader';
 import { ChangeDetail } from './compare/ChangeDetail';
+import { PatternList } from './compare/PatternList';
 import { StatusBadge, VerdictBadge } from './compare/badges';
 import { useCompareJob } from './compare/useCompareJob';
 
-export const COMPARE_VIEWS = ['real', 'added', 'removed', 'renamed', 'noise', 'pending', 'all'] as const;
+export const COMPARE_VIEWS = ['real', 'patterns', 'added', 'removed', 'renamed', 'noise', 'pending', 'all'] as const;
 export type CompareView = (typeof COMPARE_VIEWS)[number];
 
 export interface CompareSearch {
@@ -55,6 +56,8 @@ export interface CompareSearch {
   q?: string;
   art?: boolean;
   change?: number;
+  /** Patterns grouped by the changed fields only, without the values. */
+  fields?: boolean;
 }
 
 export function validateCompareSearch(search: Record<string, unknown>): CompareSearch {
@@ -65,6 +68,7 @@ export function validateCompareSearch(search: Record<string, unknown>): CompareS
   if (typeof search.group === 'string' && search.group) out.group = search.group;
   if (typeof search.q === 'string' && search.q) out.q = search.q;
   if (search.art === true || search.art === 'true') out.art = true;
+  if (search.fields === true || search.fields === 'true') out.fields = true;
   const change = Number(search.change);
   if (search.change !== undefined && search.change !== '' && Number.isInteger(change)) out.change = change;
   return out;
@@ -138,6 +142,7 @@ function saveCompareBase(id: string) {
 
 const VIEW_LABEL: Record<CompareView, string> = {
   real: 'Real changes',
+  patterns: 'Patterns',
   added: 'Added',
   removed: 'Removed',
   renamed: 'Renamed',
@@ -148,6 +153,7 @@ const VIEW_LABEL: Record<CompareView, string> = {
 
 const VIEW_QUERY: Record<CompareView, ChangeQuery> = {
   real: { verdict: 'real' },
+  patterns: { verdict: 'real' },
   added: { status: 'added' },
   removed: { status: 'removed' },
   renamed: { status: 'renamed' },
@@ -159,6 +165,7 @@ const VIEW_QUERY: Record<CompareView, ChangeQuery> = {
 export function viewCount(c: CompareCounts, view: CompareView): number {
   switch (view) {
     case 'real':
+    case 'patterns':
       return c.real;
     case 'added':
       return c.added;
@@ -209,6 +216,8 @@ const useStyles = makeStyles({
     flex: '1 1 auto',
     minHeight: 0,
   },
+  // pattern cards need room for their field rows
+  bodyWide: { gridTemplateColumns: '220px minmax(360px, 1fr) minmax(0, 1fr)' },
   column: {
     display: 'flex',
     flexDirection: 'column',
@@ -316,7 +325,10 @@ function Stats({
         <Tooltip key={item.view} content={item.hint} relationship="description">
           <button
             type="button"
-            className={mergeClasses(styles.stat, view === item.view && styles.statActive)}
+            className={mergeClasses(
+              styles.stat,
+              (view === item.view || (view === 'patterns' && item.view === 'real')) && styles.statActive,
+            )}
             onClick={() => onView(item.view)}
           >
             <span className={styles.statValue}>{formatCount(item.value)}</span>
@@ -627,7 +639,7 @@ export function ComparePage() {
       <>
         <Stats summary={summary} counts={counts} view={view} onView={(v) => go({ view: v, change: undefined })} />
         <FieldPass summary={summary} a={a!} b={b!} />
-        <div className={styles.body}>
+        <div className={mergeClasses(styles.body, view === 'patterns' && styles.bodyWide)}>
           <div className={styles.column}>
             <GroupList
               groups={summary.groups}
@@ -645,7 +657,7 @@ export function ComparePage() {
                 onTabSelect={(_, d) => go({ view: d.value as CompareView, change: undefined })}
                 aria-label="Kind of change"
               >
-                {(['real', 'added', 'removed', 'noise', 'all'] as CompareView[]).map((v) => (
+                {(['real', 'patterns', 'added', 'removed', 'noise', 'all'] as CompareView[]).map((v) => (
                   <Tab key={v} value={v}>
                     {VIEW_LABEL[v]}
                   </Tab>
@@ -664,17 +676,35 @@ export function ComparePage() {
                 onChange={(_, d) => go({ art: d.checked || undefined, change: undefined })}
                 label="Include art and audio groups"
               />
+              {view === 'patterns' && (
+                <Switch
+                  checked={search.fields ?? false}
+                  onChange={(_, d) => go({ fields: d.checked || undefined })}
+                  label="Group by changed fields only (ignore values)"
+                />
+              )}
             </div>
-            <ChangeList
-              a={a!}
-              b={b!}
-              view={view}
-              group={search.group}
-              text={search.q}
-              art={art}
-              selected={search.change}
-              onSelect={(id) => go({ change: id })}
-            />
+            {view === 'patterns' ? (
+              <PatternList
+                key={`${search.group ?? ''}|${search.q ?? ''}|${art}|${search.fields ?? false}`}
+                a={a!}
+                b={b!}
+                query={{ group: search.group, text: search.q, art, fieldsOnly: search.fields }}
+                selected={search.change}
+                onSelect={(id) => go({ change: id })}
+              />
+            ) : (
+              <ChangeList
+                a={a!}
+                b={b!}
+                view={view}
+                group={search.group}
+                text={search.q}
+                art={art}
+                selected={search.change}
+                onSelect={(id) => go({ change: id })}
+              />
+            )}
           </div>
           <div className={styles.column}>
             <div className={styles.detail}>

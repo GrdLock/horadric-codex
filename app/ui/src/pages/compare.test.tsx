@@ -18,6 +18,7 @@ vi.mock('../api', async (importOriginal) => {
     compareChanges: vi.fn(),
     compareFile: vi.fn(),
     compareJobs: vi.fn(),
+    comparePatterns: vi.fn(),
     startCompareFields: vi.fn(),
   };
 });
@@ -143,6 +144,51 @@ describe('compare page', () => {
     expect(screen.getByText('humming')).toBeInTheDocument();
     expect(screen.getByText('new label')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open in Older build' })).toBeInTheDocument();
+  });
+
+  test('groups real changes into patterns and opens a file from one', async () => {
+    const pattern = (signature: string, files: { id: number; name: string }[]): api.Pattern => ({
+      signature,
+      parts: [{ kind: 'chg', path: 'arPhases[].dwUID', old: '10', new: '12' }],
+      more: 3,
+      files,
+    });
+    vi.mocked(api.comparePatterns).mockResolvedValue({
+      files: 3,
+      patterns: 2,
+      groups: [
+        {
+          group: 'Quest',
+          files: 3,
+          patterns: [
+            pattern('chg arPhases[].dwUID: 10>12 ; +3', [
+              { id: 7, name: 'QST_Test_Alpha' },
+              { id: 8, name: 'QST_Test_Beta' },
+            ]),
+            pattern('add x', [{ id: 9, name: 'QST_Test_Gamma' }]),
+          ],
+        },
+      ],
+    });
+    const router = renderAt('/compare?a=older-build&b=test-build&view=patterns');
+    expect(await screen.findByText('3 files in 2 patterns')).toBeInTheDocument();
+    expect(screen.getByText('2 files')).toBeInTheDocument();
+    expect(screen.getAllByText('and 3 more changes each')).toHaveLength(2);
+    expect(screen.getAllByText('10 → 12')).toHaveLength(2);
+    expect(api.comparePatterns).toHaveBeenCalledWith('older-build', 'test-build', {
+      group: undefined,
+      text: undefined,
+      art: false,
+      fieldsOnly: undefined,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'QST_Test_Beta' }));
+    expect(router.state.location.search).toMatchObject({ change: 8, view: 'patterns' });
+
+    fireEvent.click(screen.getByLabelText('Group by changed fields only (ignore values)'));
+    expect(router.state.location.search).toMatchObject({ fields: true });
+    await vi.waitFor(() =>
+      expect(api.comparePatterns).toHaveBeenLastCalledWith('older-build', 'test-build', expect.objectContaining({ fieldsOnly: true })),
+    );
   });
 
   test('offers the field diff when modified files are pending', async () => {

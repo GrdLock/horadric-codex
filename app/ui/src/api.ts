@@ -793,6 +793,49 @@ export async function compareChanges(
   return invoke<ChangePage>('compare_changes', { a, b, query, offset, limit });
 }
 
+export interface PatternPart {
+  kind: DiffKind;
+  /** The last two segments of the field path. */
+  path: string;
+  /** Cut to 45 characters; empty when grouping by fields only. */
+  old: string;
+  /** Cut to 70 characters; empty when grouping by fields only. */
+  new: string;
+}
+
+export interface Pattern {
+  signature: string;
+  parts: PatternPart[];
+  /** Real rows after the first five. */
+  more: number;
+  files: { id: number; name: string }[];
+}
+
+export interface GroupPatterns {
+  group: string;
+  files: number;
+  patterns: Pattern[];
+}
+
+export interface PatternReport {
+  files: number;
+  patterns: number;
+  groups: GroupPatterns[];
+}
+
+export interface PatternQuery {
+  group?: string;
+  text?: string;
+  art?: boolean;
+  fieldsOnly?: boolean;
+}
+
+/** The files with real changes grouped by what changed in them (their first five real rows). */
+export async function comparePatterns(a: string, b: string, query: PatternQuery): Promise<PatternReport> {
+  requireTauri();
+  return invoke<PatternReport>('compare_patterns', { a, b, query });
+}
+
 export async function compareFile(a: string, b: string, id: number): Promise<FileCompare | null> {
   requireTauri();
   return invoke<FileCompare | null>('compare_file', { a, b, id });

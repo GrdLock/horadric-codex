@@ -18,6 +18,7 @@ pub mod logic;
 pub mod map;
 pub mod mesh;
 pub mod paths;
+pub mod patterns;
 pub mod placement;
 pub mod registry;
 pub mod schema;
