@@ -24,6 +24,9 @@ export interface MarkerCardProps {
   zone?: { on: boolean; set: (on: boolean) => void } | null;
   /** World mode: open the tiles around it. */
   onShowArea?: () => void;
+  /** Every global marker on the same spot (it included), to switch between them. */
+  stack?: OverviewMarker[];
+  onPick?: (m: OverviewMarker) => void;
 }
 
 function Row({ label, name, sno, onOpen }: { label: string; name: string | null | undefined; sno: number | null; onOpen: (sno: number) => void }) {
@@ -38,7 +41,7 @@ function Row({ label, name, sno, onOpen }: { label: string; name: string | null 
   );
 }
 
-export function MarkerCard({ marker: m, onOpen, onClose, zone, onShowArea }: MarkerCardProps) {
+export function MarkerCard({ marker: m, onOpen, onClose, zone, onShowArea, stack, onPick }: MarkerCardProps) {
   const styles = useStyles();
   const conditions = m.conditions ?? [];
   return (
@@ -52,6 +55,22 @@ export function MarkerCard({ marker: m, onOpen, onClose, zone, onShowArea }: Mar
         </Badge>
         <Button size="small" appearance="transparent" icon={<DismissRegular />} aria-label="Close" onClick={onClose} />
       </div>
+      {stack && stack.length > 1 && (
+        <div className={styles.buttons} role="group" aria-label="Markers on this spot">
+          <Caption1 className={styles.muted}>{stack.length} markers on this spot:</Caption1>
+          {stack.map((o) => (
+            <Button
+              key={o.index}
+              size="small"
+              appearance={o.index === m.index ? 'primary' : 'subtle'}
+              title={`${o.data ?? 'Marker'} · ${o.setName ?? ''}`}
+              onClick={() => onPick?.(o)}
+            >
+              #{o.index}
+            </Button>
+          ))}
+        </div>
+      )}
       <Row label="Actor" name={m.name} sno={m.actor} onOpen={onOpen} />
       <Row label="Marker set" name={m.setName} sno={m.markerSet} onOpen={onOpen} />
       <Row label="Leads to" name={m.destName} sno={m.destWorld} onOpen={onOpen} />

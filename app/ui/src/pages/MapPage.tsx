@@ -53,7 +53,7 @@ import {
 } from '../map/api';
 import { AreaMap2D, WorldMap2D, type PlaceMark } from '../map/Map2D';
 import { DungeonView } from '../map/DungeonView';
-import { markersIn, zoneKeyOf } from '../map/globals';
+import { markersIn, stackAt, zoneKeyOf } from '../map/globals';
 import { MarkerCard } from '../map/MarkerCard';
 import { coverageLine } from '../map/CoverageReport';
 import { placeOnMap } from '../map/links';
@@ -999,6 +999,8 @@ export function MapPage() {
       marker={global}
       onOpen={openEntity}
       onClose={() => pickGlobal(null)}
+      stack={overviewQuery.data ? stackAt(overviewQuery.data.markers, global) : undefined}
+      onPick={pickGlobal}
       zone={
         spec && globalZone && on[globalZone] !== undefined
           ? { on: on[globalZone], set: (v) => setOn([globalZone], v) }

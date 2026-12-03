@@ -24,6 +24,13 @@ export function markersIn(markers: OverviewMarker[], [x0, y0, x1, y1]: [number, 
   return markers.filter((m) => m.p[0] >= x0 && m.p[0] <= x1 && m.p[1] >= y0 && m.p[1] <= y1);
 }
 
+/** Markers standing on the same spot as `m` (within half a metre across), `m` included, in number order. */
+export function stackAt(markers: OverviewMarker[], m: OverviewMarker): OverviewMarker[] {
+  return markers
+    .filter((o) => Math.abs(o.p[0] - m.p[0]) <= 0.5 && Math.abs(o.p[1] - m.p[1]) <= 0.5)
+    .sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+}
+
 /** The area tag of the zone set a marker sits in ("zone:<set name>"), when it names one. */
 export function zoneKeyOf(setName: string | null | undefined): string | undefined {
   return setName ? `zone:${setName}` : undefined;

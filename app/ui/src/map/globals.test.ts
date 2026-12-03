@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { OverviewMarker } from './api';
-import { markersIn, markerTip, zoneKeyOf } from './globals';
+import { markersIn, markerTip, stackAt, zoneKeyOf } from './globals';
 
 const marker: OverviewMarker = {
   index: 12,
@@ -32,5 +32,9 @@ describe('global markers', () => {
     expect(markersIn([marker], [11, 0, 96, 96])).toHaveLength(0);
     expect(zoneKeyOf('Kehj_Caldeum (UberTristram)')).toBe('zone:Kehj_Caldeum (UberTristram)');
     expect(zoneKeyOf(null)).toBeUndefined();
+    // portals stacked on one spot are listed together, in number order
+    const twin = { ...marker, index: 3, p: [10.3, 19.8, 1] as [number, number, number] };
+    const far = { ...marker, index: 4, p: [12, 20, 1] as [number, number, number] };
+    expect(stackAt([marker, far, twin], marker).map((m) => m.index)).toEqual([3, 12]);
   });
 });

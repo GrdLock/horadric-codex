@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { makeStyles } from '@fluentui/react-components';
 import type { Area, OverviewMarker, Region, WorldOverview } from './api';
-import { markerTip } from './globals';
+import { markerTip, stackAt } from './globals';
 import { useCanvas2D, type PointerInfo } from './useCanvas2D';
 import type { Minimaps } from './useMinimaps';
 import {
@@ -403,7 +403,9 @@ export function WorldMap2D({
     if (i >= 0) {
       const m = overview.markers[i];
       const off = onTile(tileKeys, m.p[0], m.p[1]) ? '' : '\nplaced outside every tile';
-      setTip({ x: p.cssX, y: p.cssY, text: `${markerTip(m)}${off}` });
+      const more = stackAt(overview.markers, m).length - 1;
+      const stacked = more > 0 ? `\n+${more} more on this spot (click to list them)` : '';
+      setTip({ x: p.cssX, y: p.cssY, text: `${markerTip(m)}${off}${stacked}` });
       return;
     }
     const tile = overview.tiles.find((t) => x >= t.x && x < t.x + TILE && y >= t.y && y < t.y + TILE);
@@ -634,7 +636,11 @@ export function AreaMap2D(props: AreaMap2DProps) {
     if (!p) return setTip(null);
     const i = pick(p);
     const g = pickGlobal(p, i);
-    if (g) return setTip({ x: p.cssX, y: p.cssY, text: `Global marker ${markerTip(g)}` });
+    if (g) {
+      const more = stackAt(globals ?? [], g).length - 1;
+      const stacked = more > 0 ? `\n+${more} more on this spot (click to list them)` : '';
+      return setTip({ x: p.cssX, y: p.cssY, text: `Global marker ${markerTip(g)}${stacked}` });
+    }
     if (i < 0) return setTip(null);
     const l = area.labels[i];
     const src = area.sources[l.source];
