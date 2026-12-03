@@ -108,8 +108,13 @@ can be indexed as its own build.
 ### 2. Install the app
 
 Download the latest `…_x64-setup.exe` from the [Releases](https://github.com/GrdLock/horadric-codex/releases) page
-and run it. It installs for your Windows account only. If no release is listed yet, see
-[Build it yourself](#build-it-yourself).
+and run it. It installs for your Windows account only (no administrator rights needed), adds a Start menu shortcut,
+and puts `hcodex.exe` (the [command-line tool](#command-line-tool)) next to the app. If no release is listed yet,
+see [Build it yourself](#build-it-yourself).
+
+Prefer not to install? Download `HoradricCodex-…-portable-x64.zip` instead, unzip it anywhere and run
+`Horadric Codex.exe`. It keeps its data in the same place as the installed app (see
+[Privacy and safety](#privacy-and-safety)).
 
 The installer isn't code-signed, so Windows SmartScreen may say "Windows protected your PC". Choose **More info**,
 then **Run anyway**.
@@ -373,7 +378,11 @@ cd horadric-codex
 npm install          # also turns on the pre-commit data guard
 npm run dev          # run the app with hot reload
 npm run build        # optimised build plus the NSIS installer, in target\release\bundle\nsis
+pwsh scripts/package.ps1               # installer (with hcodex.exe) and portable zip, in dist\
+pwsh scripts/package.ps1 -NoInstaller  # portable zip only
 ```
+
+The first installer build downloads Tauri's NSIS tools from Tauri's GitHub releases.
 
 The checks CI runs:
 

@@ -5,6 +5,8 @@
 node_modules/
 app/ui/dist/
 app/src-tauri/gen/
+# Packages made by scripts/package.ps1.
+/dist/
 *.tsbuildinfo
 
 # ---------------------------------------------------------------------------
