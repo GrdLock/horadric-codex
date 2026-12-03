@@ -392,7 +392,7 @@ export function EntityPage() {
           {file && <Caption1>{formatBytes(file.size)}</Caption1>}
           {file && (
             <Caption1>
-              references {formatCount(file.outDeg)} · referenced by {formatCount(file.inDeg)}
+              references {formatCount(file.outDeg)} · referenced by {formatCount(header.referencedBy)}
             </Caption1>
           )}
           {file?.parseError && <Caption1>could not be parsed</Caption1>}

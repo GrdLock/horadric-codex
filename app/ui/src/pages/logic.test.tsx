@@ -46,6 +46,7 @@ function header(sno: number, group: string, name: string, logic: EntityHeader['l
     entity: null,
     logic,
     icon: null,
+    referencedBy: 0,
   };
 }
 

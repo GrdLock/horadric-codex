@@ -281,6 +281,8 @@ export interface EntityHeader {
   logic: LogicKind | null;
   /** The atlas frame the file shows as its icon. */
   icon: IconRef | null;
+  /** Distinct files referencing it by SNO, GameBalance row, image or label (what Referenced by lists). */
+  referencedBy: number;
 }
 
 /** An atlas frame an entity shows as its icon (found through one of its image handles). */

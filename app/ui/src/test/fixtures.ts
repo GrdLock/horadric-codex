@@ -45,6 +45,7 @@ export const lanternHeader: EntityHeader = {
   entity: null,
   logic: null,
   icon: null,
+  referencedBy: 1,
 };
 
 export const actorHeader: EntityHeader = {
@@ -68,6 +69,7 @@ export const actorHeader: EntityHeader = {
   entity: null,
   logic: null,
   icon: null,
+  referencedBy: 1,
 };
 
 export const secretHeader: EntityHeader = {
@@ -79,6 +81,7 @@ export const secretHeader: EntityHeader = {
   entity: null,
   logic: null,
   icon: null,
+  referencedBy: 1,
 };
 
 export const HEADERS: Record<number, EntityHeader> = { 1001: lanternHeader, 1003: actorHeader, 1999: secretHeader };

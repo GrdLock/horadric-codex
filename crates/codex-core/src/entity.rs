@@ -76,6 +76,9 @@ pub struct Header {
     pub logic: Option<&'static str>,
     /// The atlas frame the file shows as its icon (through one of its image handles).
     pub icon: Option<crate::texview::IconRef>,
+    /// Files that reference this one, counted like the Referenced by tab: SNO references plus references to its
+    /// GameBalance rows, atlas frames and StringList labels (one count per kind a file uses).
+    pub referenced_by: i64,
 }
 
 fn file_info(r: &Row) -> rusqlite::Result<FileInfo> {
@@ -248,6 +251,7 @@ pub fn header(conn: &Connection, sno: i64) -> Result<Option<Header>> {
         Some(f) => crate::texview::icon_of(conn, f.id)?,
         None => None,
     };
+    let referenced_by = incoming_count(conn, sno, file.as_ref().map(|f| f.id))?;
     Ok(Some(Header {
         sno,
         file,
@@ -257,6 +261,7 @@ pub fn header(conn: &Connection, sno: i64) -> Result<Option<Header>> {
         entity,
         logic,
         icon,
+        referenced_by,
     }))
 }
 
@@ -622,6 +627,24 @@ fn incoming_key(kind: RefKind, sno: i64, file_id: Option<i64>) -> Option<i64> {
     } else {
         file_id
     }
+}
+
+/// Distinct files referencing this SNO, per kind, summed (what the Referenced by tab lists).
+pub fn incoming_count(conn: &Connection, sno: i64, file_id: Option<i64>) -> Result<i64> {
+    let mut total = 0;
+    for kind in IN_KINDS {
+        let (Some((from, wh)), Some(key)) = (incoming_from(kind), incoming_key(kind, sno, file_id))
+        else {
+            continue;
+        };
+        let n: i64 = conn
+            .prepare_cached(&format!(
+                "SELECT count(DISTINCT r.src) FROM {from} WHERE {wh}"
+            ))?
+            .query_row([key], |r| r.get(0))?;
+        total += n;
+    }
+    Ok(total)
 }
 
 /// Who references this SNO, counted by kind and source group (largest first).

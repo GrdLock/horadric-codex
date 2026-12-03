@@ -175,6 +175,15 @@ fn indexes_resolves_and_searches() {
         Some(balance_sno)
     );
 
+    // The header count includes GameBalance row references (nothing points at the table's SNO itself).
+    let header = codex_core::entity::header(&conn, balance_sno)
+        .unwrap()
+        .unwrap();
+    assert_eq!(header.file.as_ref().unwrap().in_deg, 0);
+    assert!(header.referenced_by >= 1);
+    let quest = codex_core::entity::header(&conn, 9001).unwrap().unwrap();
+    assert_eq!(quest.referenced_by, 1);
+
     // Edge reconciliation against the fixture's outgoingSnoReferences.json.
     let report = index::validate_edges(&conn, &Source::folder(fixture())).unwrap();
     assert_eq!((report.theirs, report.ours, report.both), (7, 7, 7));

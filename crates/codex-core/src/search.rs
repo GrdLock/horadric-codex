@@ -357,7 +357,9 @@ fn exact_hit(hits: &[Hit], q: &str) -> Option<FileBrief> {
             // the detail reads `GBID of "q": RowName (type N)`
             let wanted = format!(": {} (", q.to_lowercase());
             only(HitKind::Gbid, &|h| {
-                h.detail.as_deref().is_some_and(|d| d.to_lowercase().contains(&wanted))
+                h.detail
+                    .as_deref()
+                    .is_some_and(|d| d.to_lowercase().contains(&wanted))
             })
         })
 }
