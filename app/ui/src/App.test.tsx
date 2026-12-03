@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { App } from './App';
 import { createAppRouter } from './router';
@@ -52,6 +52,28 @@ describe('app shell', () => {
     fireEvent.click(screen.getByLabelText('Dark'));
     expect(screen.getByLabelText('Dark')).toBeChecked();
     expect(localStorage.getItem('hc.themeMode')).toBe('dark');
+  });
+
+  test('Back and Forward buttons follow the history', async () => {
+    const router = renderAt('/');
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    const back = screen.getByRole('button', { name: 'Back (Alt+←)' });
+    const forward = screen.getByRole('button', { name: 'Forward (Alt+→)' });
+    expect(back).toHaveAttribute('aria-disabled', 'true');
+    expect(forward).toHaveAttribute('aria-disabled', 'true');
+
+    fireEvent.keyDown(window, { key: '9', ctrlKey: true });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
+    await waitFor(() => expect(back).not.toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.click(back);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/');
+    await waitFor(() => expect(forward).not.toHaveAttribute('aria-disabled', 'true'));
+    expect(back).toHaveAttribute('aria-disabled', 'true');
+
+    fireEvent.click(forward);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
+    await waitFor(() => expect(forward).toHaveAttribute('aria-disabled', 'true'));
   });
 
   test('? opens the keyboard shortcuts list', async () => {

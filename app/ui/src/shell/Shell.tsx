@@ -17,8 +17,15 @@ import {
   tokens,
   Tooltip,
 } from '@fluentui/react-components';
-import { KeyboardRegular } from '@fluentui/react-icons';
-import { Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
+import { ArrowLeftRegular, ArrowRightRegular, KeyboardRegular } from '@fluentui/react-icons';
+import {
+  Outlet,
+  useNavigate,
+  useRouter,
+  useRouterState,
+  type AnyRouter,
+  type RouterHistory,
+} from '@tanstack/react-router';
 import { ALL_NAV, MAIN_NAV, SETTINGS_NAV } from '../nav';
 import { useThemeMode } from '../theme';
 import { ShortcutsDialog } from './ShortcutsDialog';
@@ -74,6 +81,11 @@ const useStyles = makeStyles({
     alignItems: 'center',
     gap: '12px',
     padding: '10px 16px 10px 4px',
+  },
+  history: {
+    display: 'flex',
+    gap: '2px',
+    marginRight: '-4px',
   },
   builds: {
     minWidth: '220px',
@@ -161,6 +173,28 @@ function FirstIndexGate({ pathname }: { pathname: string }) {
   return null;
 }
 
+/**
+ * Whether Back and Forward have somewhere to go. The router numbers history entries (`__TSR_index`); a new page
+ * (push) drops everything after it, so the furthest entry is tracked to know when Forward is possible.
+ */
+function useHistorySteps(router: AnyRouter): { canBack: boolean; canForward: boolean } {
+  const history: RouterHistory = router.history;
+  const indexOf = (state: { __TSR_index?: number } | undefined) => state?.__TSR_index ?? 0;
+  const [steps, setSteps] = useState(() => {
+    const index = indexOf(history.location.state);
+    return { index, furthest: index };
+  });
+  useEffect(
+    () =>
+      history.subscribe(({ location, action }) => {
+        const index = indexOf(location.state);
+        setSteps((s) => ({ index, furthest: action.type === 'PUSH' ? index : Math.max(s.furthest, index) }));
+      }),
+    [history],
+  );
+  return { canBack: steps.index > 0, canForward: steps.index < steps.furthest };
+}
+
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
@@ -179,6 +213,7 @@ export function Shell() {
   const onBusyShown = useCallback((shown: boolean) => setBusy(shown), []);
   const { builds, selected, select } = useBuilds();
   const searchable = builds.filter(isSearchable);
+  const { canBack, canForward } = useHistorySteps(router);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -263,6 +298,24 @@ export function Shell() {
 
       <div className={styles.main}>
         <header className={styles.topbar}>
+          <div className={styles.history}>
+            <Tooltip content="Back (Alt+←)" relationship="label">
+              <Button
+                appearance="subtle"
+                icon={<ArrowLeftRegular />}
+                disabledFocusable={!canBack}
+                onClick={() => canBack && router.history.back()}
+              />
+            </Tooltip>
+            <Tooltip content="Forward (Alt+→)" relationship="label">
+              <Button
+                appearance="subtle"
+                icon={<ArrowRightRegular />}
+                disabledFocusable={!canForward}
+                onClick={() => canForward && router.history.forward()}
+              />
+            </Tooltip>
+          </div>
           <Dropdown
             className={styles.builds}
             aria-label="Build"

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { FluentProvider, makeStyles, mergeClasses } from '@fluentui/react-components';
 import { QueryClient, QueryClientProvider, useIsFetching } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
@@ -28,21 +28,39 @@ function SplashGate() {
 }
 
 const useStyles = makeStyles({
-  provider: { height: '100%' },
   // In the Tauri window the Mica backdrop is the background; in a browser use Fluent's.
   mica: { backgroundColor: 'transparent' },
 });
 
+/**
+ * The provider fills the window through `style`, not a class: Fluent copies the provider's classes onto every
+ * portal (tooltips, menus, toasts, dialogs), and a full-height portal layer sits over the whole app at z-index
+ * 1000000 and swallows every click while it exists.
+ */
+const PROVIDER_STYLE = { height: '100%' } as const;
+
+/** The app's FluentProvider (theme, Mica transparency, full height). */
+export function AppFluentProvider({ dark, children }: { dark: boolean; children: ReactNode }) {
+  const styles = useStyles();
+  return (
+    <FluentProvider
+      theme={dark ? darkTheme : lightTheme}
+      className={mergeClasses(inTauri() && styles.mica)}
+      style={PROVIDER_STYLE}
+    >
+      {children}
+    </FluentProvider>
+  );
+}
+
 function ThemedApp({ router }: { router: AppRouter }) {
   const { dark } = useThemeMode();
-  const styles = useStyles();
-  const className = mergeClasses(styles.provider, inTauri() && styles.mica);
   return (
-    <FluentProvider theme={dark ? darkTheme : lightTheme} className={className}>
+    <AppFluentProvider dark={dark}>
       <BusyProvider>
         <RouterProvider router={router} />
       </BusyProvider>
-    </FluentProvider>
+    </AppFluentProvider>
   );
 }
 
