@@ -45,6 +45,7 @@ function header(sno: number, group: string, name: string, logic: EntityHeader['l
     stringLists: [],
     entity: null,
     logic,
+    icon: null,
   };
 }
 

@@ -49,6 +49,8 @@ the [Getting started](#getting-started) section walks you through it. If you hav
   coordinates and the conditions that switch them on.
 - **Look at the map in 2D or 3D**: every tile, marker and placed object of a world or a dungeon room, including
   places players can't reach and content that was never switched on. Click anything to open its files.
+- **View textures**: any texture at any mip, one channel at a time, with its atlas frames outlined; items and other
+  files show their icon in their header.
 
 ## Why it reads JSON exports instead of the game files
 
@@ -268,6 +270,20 @@ usual install folders by itself; Settings → Map lets you choose another one pe
 shows the tiles and every marker. Models that are encrypted in your install appear as grey boxes and are counted
 in the corner, since encrypted content can't be read.
 
+### 11. Look at textures
+
+**Textures** lists the build's texture files; type part of a name or an SNO ID, or keep only atlases (icon sheets
+and UI art). Pick one to see it decoded from your install. The toolbar picks the mip, shows one channel at a time
+(alpha included) and zooms; enlarged pixels stay sharp. On an atlas, every frame is outlined: click one to see it
+on its own, with its image handle and how many files name it (**Find files using it** searches for them).
+
+Files that name an atlas frame through an image handle, such as items, show that icon in their header; click it to
+open the frame here. Texture files have an **Open in Textures** button.
+
+Like the map, this needs a Diablo IV install matching the build. Textures encrypted in your install say so and show
+only their stored average colour; they're never decrypted. Two rare formats (a few dozen files) aren't identified yet
+and show their average colour too.
+
 ### Keyboard shortcuts
 
 Press **?** in the app for the full list. The most useful:
@@ -281,7 +297,7 @@ Press **?** in the app for the full list. The most useful:
 | F, O, I, S, C, L, R, G | On a file: Fields, References, Referenced by, Strings, Logic, Placements, Raw, Graph |
 | P | Pin the open file |
 
-The Detective, Textures and Notebooks sections in the left rail aren't available yet.
+The Notebooks section in the left rail isn't available yet.
 
 ## Tips for dataminers
 
@@ -379,6 +395,8 @@ hcodex validate --build "3.3.0 live"                      # check references aga
 hcodex casc installs                                      # Diablo IV installs found on this PC
 hcodex map worlds --build "3.3.0 live"                    # worlds made of tiles, largest first
 hcodex map area --world Some_World --center -400,-240 --tiles 3 --build "3.3.0 live"
+hcodex map texture Texture/Example --info --build "3.3.0 live"     # mips, atlas frames, decode check
+hcodex map formats --candidates --build "3.3.0 live"               # how well each texture format decodes
 ```
 
 `hcodex --help` and `hcodex <command> --help` describe every option. Set `HORADRIC_CODEX_HOME` to use a different

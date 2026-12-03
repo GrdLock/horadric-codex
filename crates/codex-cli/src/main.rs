@@ -345,6 +345,12 @@ enum MapCommand {
         /// Largest side to decode.
         #[arg(long, default_value_t = 512)]
         max: u32,
+        /// Decode this exact mip level instead (full size).
+        #[arg(long)]
+        level: Option<usize>,
+        /// Also print the texture's mips and atlas frames.
+        #[arg(long)]
+        info: bool,
     },
     /// Sample textures of every format and report how well each decodes (average-colour check).
     Formats {
@@ -358,6 +364,9 @@ enum MapCommand {
         /// Texture files to read while looking for samples.
         #[arg(long, default_value_t = 6000)]
         scan: usize,
+        /// For formats without a decoder, try every layout whose size fits and report each one's error.
+        #[arg(long)]
+        candidates: bool,
     },
     /// Worlds made of scene-chunk tiles, largest first.
     Worlds {
@@ -1357,6 +1366,19 @@ struct FormatRow {
     worst: Option<String>,
     /// A few textures that couldn't be decoded, with the reason.
     examples: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    candidates: Vec<CandidateRow>,
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct CandidateRow {
+    codec: String,
+    /// Samples whose stored mip sizes match this layout.
+    fits: usize,
+    decoded: usize,
+    median_error: Option<f32>,
+    worst_error: Option<f32>,
 }
 
 fn run_map(command: MapCommand) -> Result<String> {
@@ -1410,6 +1432,8 @@ fn run_map(command: MapCommand) -> Result<String> {
             build,
             install,
             max,
+            level,
+            info,
         } => {
             let (b, conn, casc) = open_map_build(build.as_deref(), install)?;
             let root = src(&b)?;
@@ -1419,9 +1443,20 @@ fn run_map(command: MapCommand) -> Result<String> {
             for key in &keys {
                 let sno = resolve_sno(&conn, key)?;
                 let t0 = Instant::now();
-                let t = assets.texture(sno, max)?;
+                let t = assets.texture_with(
+                    sno,
+                    &codex_core::assets::TextureRequest {
+                        max_side: max,
+                        level,
+                        codec: None,
+                    },
+                )?;
                 let mut v = serde_json::to_value(&t)?;
                 v["elapsedMs"] = serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0);
+                if info {
+                    v["info"] =
+                        serde_json::to_value(codex_core::texview::info(&assets, &conn, sno)?)?;
+                }
                 out.push(v);
             }
             if out.len() == 1 {
@@ -1435,6 +1470,7 @@ fn run_map(command: MapCommand) -> Result<String> {
             install,
             per_format,
             scan,
+            candidates,
         } => {
             let (b, conn, casc) = open_map_build(build.as_deref(), install)?;
             let root = src(&b)?;
@@ -1449,16 +1485,78 @@ fn run_map(command: MapCommand) -> Result<String> {
                 .collect::<codex_core::rusqlite::Result<_>>()?;
             let step = (snos.len() / scan.max(1)).max(1);
             let mut samples: std::collections::BTreeMap<u32, Vec<i64>> = Default::default();
+            let mut docs: std::collections::HashMap<i64, codex_core::tex::TextureDoc> =
+                Default::default();
             for &sno in snos.iter().step_by(step) {
                 if let Some((_, doc)) = assets.json::<codex_core::tex::TextureDoc>(sno)? {
                     let v = samples.entry(doc.format).or_default();
                     if v.len() < per_format {
                         v.push(sno);
+                        docs.insert(sno, doc);
                     }
                 }
             }
             let mut rows = Vec::new();
             for (format, list) in samples {
+                if candidates && codex_core::tex::Codec::of(format).is_none() {
+                    let mut out = Vec::new();
+                    for codec in codex_core::tex::Codec::ALL {
+                        // a layout fits a sample when every stored mip size matches it
+                        let fitting: Vec<i64> = list
+                            .iter()
+                            .copied()
+                            .filter(|s| {
+                                docs[s]
+                                    .mips()
+                                    .iter()
+                                    .all(|m| m.size == codec.mip_bytes(m.width, m.height))
+                            })
+                            .collect();
+                        if fitting.is_empty() {
+                            continue;
+                        }
+                        let mut c = CandidateRow {
+                            codec: format!("{codec:?}"),
+                            fits: fitting.len(),
+                            ..CandidateRow::default()
+                        };
+                        let mut errs = Vec::new();
+                        for sno in fitting {
+                            let t = assets.texture_with(
+                                sno,
+                                &codex_core::assets::TextureRequest {
+                                    max_side: 256,
+                                    level: None,
+                                    codec: Some(codec),
+                                },
+                            )?;
+                            if t.problem.is_none() {
+                                c.decoded += 1;
+                                if let Some(e) = t.avg_error {
+                                    errs.push(e);
+                                }
+                            }
+                        }
+                        errs.sort_by(f32::total_cmp);
+                        c.median_error = errs.get(errs.len() / 2).copied();
+                        c.worst_error = errs.last().copied();
+                        out.push(c);
+                    }
+                    out.sort_by(|a, b| {
+                        b.fits.cmp(&a.fits).then(
+                            a.median_error
+                                .unwrap_or(9.0)
+                                .total_cmp(&b.median_error.unwrap_or(9.0)),
+                        )
+                    });
+                    rows.push(FormatRow {
+                        format,
+                        sampled: list.len(),
+                        candidates: out,
+                        ..FormatRow::default()
+                    });
+                    continue;
+                }
                 let mut row = FormatRow {
                     format,
                     decoder: codex_core::tex::Codec::of(format).map(|c| format!("{c:?}")),

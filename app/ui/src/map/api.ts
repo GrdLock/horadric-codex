@@ -313,6 +313,8 @@ export interface LoadedTexture {
   format: number | null;
   width: number;
   height: number;
+  /** The mip level decoded (it may have been scaled down further). */
+  level?: number | null;
   avg: [number, number, number] | null;
   avgError: number | null;
   /** RGBA8, `width` × `height`; null when it couldn't be decoded. */

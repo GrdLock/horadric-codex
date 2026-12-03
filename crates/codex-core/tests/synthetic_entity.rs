@@ -311,3 +311,49 @@ fn graph_slices() {
     assert_eq!(capped.nodes.len(), 3);
     assert!(capped.truncated);
 }
+
+#[test]
+fn icons_and_texture_info() {
+    use codex_core::assets::{Assets, SharedPayloads};
+    use codex_core::texview;
+
+    let (_tmp, conn) = indexed();
+    // the lantern names frame 1 of the icon atlas through hDefaultImage
+    let lantern = entity::header(&conn, 9006).unwrap().unwrap();
+    let icon = lantern.icon.expect("an icon");
+    assert_eq!((icon.handle, icon.texture, icon.frame), (7777, 9005, 1));
+    assert_eq!(icon.uv, [0.5, 0.0, 1.0, 1.0]);
+    assert!(icon.path.ends_with("hDefaultImage"));
+    assert!(entity::header(&conn, 9001).unwrap().unwrap().icon.is_none());
+
+    let src = Source::folder(fixture());
+    let shared = SharedPayloads::load(&src);
+    let assets = Assets::new(&conn, &src, None, &shared);
+    let info = texview::info(&assets, &conn, 9005).unwrap().unwrap();
+    assert_eq!((info.width, info.height, info.format), (64, 32, 46));
+    assert_eq!(info.frames.len(), 2);
+    assert_eq!(info.frames[1].handle, 7777);
+    assert_eq!(info.frames[1].used_by, 1);
+    assert!(info.stored.is_none(), "no install");
+    assert!(
+        texview::info(&assets, &conn, 9001).unwrap().is_none(),
+        "a quest isn't a texture"
+    );
+
+    let list = texview::list(&conn, "icons", true, 0, 50).unwrap();
+    assert_eq!(list.total, 1);
+    assert_eq!(list.rows[0].sno, 9005);
+    assert!(list.rows[0].frames >= 1);
+    assert_eq!(
+        texview::list(&conn, "9005", false, 0, 50).unwrap().rows[0].sno,
+        9005
+    );
+    assert_eq!(
+        texview::list(&conn, "no_such_texture", false, 0, 50)
+            .unwrap()
+            .total,
+        0
+    );
+    let frame = texview::frame_of_handle(&conn, 7777).unwrap().unwrap();
+    assert_eq!(frame.texture, 9005);
+}

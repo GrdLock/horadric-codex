@@ -277,6 +277,18 @@ export interface EntityHeader {
   entity: FileBrief | null;
   /** Which Logic view the file has, if any. */
   logic: LogicKind | null;
+  /** The atlas frame the file shows as its icon. */
+  icon: IconRef | null;
+}
+
+/** An atlas frame an entity shows as its icon (found through one of its image handles). */
+export interface IconRef {
+  handle: number;
+  /** The field holding the handle. */
+  path: string;
+  texture: number;
+  frame: number;
+  uv: [number, number, number, number];
 }
 
 export interface RefTarget {

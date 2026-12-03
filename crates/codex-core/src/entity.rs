@@ -74,6 +74,8 @@ pub struct Header {
     pub entity: Option<FileBrief>,
     /// Which Logic view the file has: condition / quest / world / inline (see `logic::logic_kind`).
     pub logic: Option<&'static str>,
+    /// The atlas frame the file shows as its icon (through one of its image handles).
+    pub icon: Option<crate::texview::IconRef>,
 }
 
 fn file_info(r: &Row) -> rusqlite::Result<FileInfo> {
@@ -230,6 +232,10 @@ pub fn header(conn: &Connection, sno: i64) -> Result<Option<Header>> {
         Some(f) => crate::logic::logic_kind(conn, f.id, &f.group)?,
         None => None,
     };
+    let icon = match &file {
+        Some(f) => crate::texview::icon_of(conn, f.id)?,
+        None => None,
+    };
     Ok(Some(Header {
         sno,
         file,
@@ -238,6 +244,7 @@ pub fn header(conn: &Connection, sno: i64) -> Result<Option<Header>> {
         string_lists,
         entity,
         logic,
+        icon,
     }))
 }
 

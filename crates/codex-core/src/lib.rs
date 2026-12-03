@@ -29,6 +29,7 @@ pub mod search;
 pub mod snapshot;
 pub mod source;
 pub mod tex;
+pub mod texview;
 pub mod util;
 
 /// Re-exported so the app and CLI use the same SQLite bindings.

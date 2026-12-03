@@ -1,4 +1,5 @@
-//! Map commands: installs, worlds, areas, and the models, textures and heightfields the viewers draw.
+//! Map and texture commands: installs, worlds, areas, the models, textures and heightfields the map draws, and
+//! the texture viewer's mips and atlas frames.
 //!
 //! Bulk data goes back as raw bytes (`tauri::ipc::Response`, an ArrayBuffer in the page). A batch is
 //! `[u32 LE header length][header JSON][body]`; the header is an array of items, each with the `offset` and
@@ -19,6 +20,7 @@ use codex_core::map::{self, Area, AreaSpec};
 use codex_core::mesh::Heightfield;
 use codex_core::placement::{self, PlacementCache};
 use codex_core::source::Source;
+use codex_core::texview::{self, TextureInfo, TextureList};
 use codex_core::{paths, registry};
 use serde::Serialize;
 use tauri::State;
@@ -82,7 +84,9 @@ impl<K: Eq + Hash + Clone, V> ByteLru<K, V> {
 }
 
 type ModelKey = (String, i64);
+/// (build, sno, largest side) — or `LEVEL | level` for one exact mip.
 type TextureKey = (String, i64, u32);
+const LEVEL: u32 = 1 << 31;
 
 /// Map state shared by the commands.
 pub struct MapState {
@@ -95,6 +99,8 @@ pub struct MapState {
     areas: Mutex<VecDeque<(String, AreaSpec, Arc<Area>)>>,
     models: Mutex<ByteLru<ModelKey, LoadedModel>>,
     textures: Mutex<ByteLru<TextureKey, LoadedTexture>>,
+    /// Atlas frames by (build, handle, side).
+    icons: Mutex<ByteLru<TextureKey, LoadedTexture>>,
     heightfields: Mutex<ByteLru<ModelKey, HeightfieldItem>>,
 }
 
@@ -107,6 +113,7 @@ impl Default for MapState {
             areas: Mutex::default(),
             models: Mutex::new(ByteLru::new(384 << 20)),
             textures: Mutex::new(ByteLru::new(384 << 20)),
+            icons: Mutex::new(ByteLru::new(32 << 20)),
             heightfields: Mutex::new(ByteLru::new(32 << 20)),
         }
     }
@@ -185,6 +192,7 @@ impl MapState {
         lock(&self.areas).retain(|(b, _, _)| b != build_id);
         lock(&self.models).clear();
         lock(&self.textures).clear();
+        lock(&self.icons).clear();
         lock(&self.heightfields).clear();
     }
 }
@@ -469,22 +477,153 @@ pub async fn map_textures(
             };
             loaded.push(t);
         }
-        let mut body = Vec::new();
-        let items: Vec<TextureItem> = loaded
-            .iter()
-            .map(|t| {
-                let offset = body.len();
-                if let Some(img) = &t.image {
-                    body.extend_from_slice(&img.rgba);
+        texture_batch(&loaded)
+    })
+    .await
+}
+
+fn texture_batch(loaded: &[Arc<LoadedTexture>]) -> CmdResult<Response> {
+    let mut body = Vec::new();
+    let items: Vec<TextureItem> = loaded
+        .iter()
+        .map(|t| {
+            let offset = body.len();
+            if let Some(img) = &t.image {
+                body.extend_from_slice(&img.rgba);
+            }
+            TextureItem {
+                loaded: t,
+                offset,
+                length: body.len() - offset,
+            }
+        })
+        .collect();
+    batch(&items, body)
+}
+
+// ---- texture viewer ---------------------------------------------------------------------------------------
+
+/// Texture files by name (or SNO), a page at a time.
+#[tauri::command]
+pub async fn texture_list(
+    build_id: String,
+    query: String,
+    atlases: bool,
+    offset: i64,
+    limit: i64,
+) -> CmdResult<TextureList> {
+    blocking(move || {
+        let (conn, _) = open_build(checked_id(&build_id)?)?;
+        texview::list(&conn, &query, atlases, offset.max(0), limit.clamp(1, 500))
+            .map_err(anyhow_err)
+    })
+    .await
+}
+
+/// A texture's format, mips and atlas frames, and which payloads the install has.
+#[tauri::command]
+pub async fn texture_info(
+    state: State<'_, Arc<MapState>>,
+    build_id: String,
+    sno: i64,
+) -> CmdResult<Option<TextureInfo>> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let c = ctx(&state, &build_id, true)?;
+        let assets = Assets::new(&c.conn, &c.root, c.casc.as_deref(), &c.shared);
+        texview::info(&assets, &c.conn, sno).map_err(anyhow_err)
+    })
+    .await
+}
+
+/// One texture as a one-item batch: an exact mip `level` (full size), or the largest mip within `max`.
+#[tauri::command]
+pub async fn texture_image(
+    state: State<'_, Arc<MapState>>,
+    build_id: String,
+    sno: i64,
+    level: Option<usize>,
+    max: Option<u32>,
+) -> CmdResult<Response> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let c = ctx(&state, &build_id, true)?;
+        let mut assets = Assets::new(&c.conn, &c.root, c.casc.as_deref(), &c.shared);
+        let req = codex_core::assets::TextureRequest {
+            max_side: max.unwrap_or(4096).clamp(16, 8192),
+            level,
+            codec: None,
+        };
+        let key = (
+            build_id.clone(),
+            sno,
+            level.map_or(req.max_side, |l| LEVEL | l as u32),
+        );
+        let cached = lock(&state.textures).get(&key);
+        let t = match cached {
+            Some(t) => t,
+            None => {
+                let t = Arc::new(assets.texture_with(sno, &req).map_err(anyhow_err)?);
+                if let Some(p) = &t.problem {
+                    log::info!(target: "map", "texture {sno}: {}", p.detail);
                 }
-                TextureItem {
-                    loaded: t,
-                    offset,
-                    length: body.len() - offset,
+                let size = t.image.as_ref().map_or(0, |i| i.rgba.len()) + 256;
+                lock(&state.textures).put(key, t.clone(), size);
+                t
+            }
+        };
+        texture_batch(&[t])
+    })
+    .await
+}
+
+/// Atlas frames named by image handles, each decoded at a mip where it's at least `side` pixels across. A handle
+/// no texture has comes back as a "missing" problem.
+#[tauri::command]
+pub async fn texture_frames(
+    state: State<'_, Arc<MapState>>,
+    build_id: String,
+    handles: Vec<i64>,
+    side: u32,
+) -> CmdResult<Response> {
+    let state = state.inner().clone();
+    let side = side.clamp(16, 512);
+    blocking(move || {
+        let c = ctx(&state, &build_id, true)?;
+        let mut assets = Assets::new(&c.conn, &c.root, c.casc.as_deref(), &c.shared);
+        let mut loaded = Vec::new();
+        for handle in handles.into_iter().take(MAX_BATCH) {
+            let key = (build_id.clone(), handle, side);
+            if let Some(t) = lock(&state.icons).get(&key) {
+                loaded.push(t);
+                continue;
+            }
+            let t = match texview::frame_of_handle(&c.conn, handle).map_err(anyhow_err)? {
+                Some(f) => {
+                    texview::frame_image(&mut assets, f.texture, f.uv, side).map_err(anyhow_err)?
                 }
-            })
-            .collect();
-        batch(&items, body)
+                None => LoadedTexture {
+                    sno: 0,
+                    name: String::new(),
+                    format: None,
+                    image: None,
+                    width: 0,
+                    height: 0,
+                    level: None,
+                    avg: None,
+                    avg_error: None,
+                    problem: Some(Problem {
+                        kind: "missing".into(),
+                        detail: "no texture of this build has this image handle".into(),
+                    }),
+                },
+            };
+            let t = Arc::new(t);
+            let size = t.image.as_ref().map_or(0, |i| i.rgba.len()) + 256;
+            lock(&state.icons).put(key, t.clone(), size);
+            loaded.push(t);
+        }
+        texture_batch(&loaded)
     })
     .await
 }

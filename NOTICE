@@ -13,6 +13,9 @@ Third-party work this project builds on:
   Used as the reference for the CASC and TVFS storage formats that the read-only reader in
   crates/codex-core/src/casc.rs follows. No CascLib code is included.
 
+- texture2ddecoder (https://github.com/UniversalGameExtraction/texture2ddecoder), MIT OR Apache-2.0.
+  Decodes BC2, BC6H and BC7 texture blocks in crates/codex-core/src/tex.rs.
+
 - d4data (https://github.com/DiabloTools/d4data), the JSON export format the app reads. Its files are not
   included; users supply their own exports.
 

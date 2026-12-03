@@ -1520,7 +1520,11 @@ pub fn run() {
             map::map_area_instances,
             map::map_models,
             map::map_textures,
-            map::map_heightfields
+            map::map_heightfields,
+            map::texture_list,
+            map::texture_info,
+            map::texture_image,
+            map::texture_frames
         ])
         .run(tauri::generate_context!())
         .expect("Horadric Codex failed to start");

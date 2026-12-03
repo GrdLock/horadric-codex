@@ -16,7 +16,7 @@ use serde::de::DeserializeOwned;
 use crate::casc::{Casc, CascError, PayloadKind};
 use crate::mesh::{self, AppearanceDoc, Heightfield, MaterialDoc, MaterialInfo, Model, SnoRef};
 use crate::source::Source;
-use crate::tex::{self, Image, TextureDoc};
+use crate::tex::{self, Codec, Image, TextureDoc};
 
 /// Why an asset couldn't be loaded.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -72,6 +72,8 @@ pub struct LoadedTexture {
     pub image: Option<Image>,
     pub width: u32,
     pub height: u32,
+    /// The mip level the image was decoded from (it may have been scaled down further).
+    pub level: Option<usize>,
     /// The texture's stored average colour (`rgbavalAvgColor`).
     pub avg: Option<[f32; 3]>,
     /// How far the decoded image's mean is from `avg` (an automatic decoder check).
@@ -160,6 +162,11 @@ impl<'a> Assets<'a> {
             materials: HashMap::new(),
             averages: HashMap::new(),
         }
+    }
+
+    /// The install the assets are read from, if any.
+    pub fn casc(&self) -> Option<&Casc> {
+        self.casc
     }
 
     /// The export file of an SNO: (internal name, path in the export).
@@ -345,6 +352,19 @@ impl<'a> Assets<'a> {
 
     /// Loads a texture at the largest mip no bigger than `max_side`.
     pub fn texture(&mut self, sno: i64, max_side: u32) -> Result<LoadedTexture> {
+        self.texture_with(
+            sno,
+            &TextureRequest {
+                max_side,
+                ..TextureRequest::default()
+            },
+        )
+    }
+
+    /// Loads a texture as asked: one exact mip level, or the largest mip no bigger than `max_side` (falling back
+    /// to larger mips when that one isn't stored), optionally decoded with a given layout.
+    pub fn texture_with(&mut self, sno: i64, req: &TextureRequest) -> Result<LoadedTexture> {
+        let max_side = req.max_side;
         let mut out = LoadedTexture {
             sno,
             name: String::new(),
@@ -352,6 +372,7 @@ impl<'a> Assets<'a> {
             image: None,
             width: 0,
             height: 0,
+            level: None,
             avg: None,
             avg_error: None,
             problem: None,
@@ -363,22 +384,29 @@ impl<'a> Assets<'a> {
         out.name = name;
         out.format = Some(doc.format);
         out.avg = doc.avg.map(|a| [a.r, a.g, a.b]);
-        if tex::Codec::of(doc.format).is_none() {
+        let Some(codec) = req.codec.or_else(|| Codec::of(doc.format)) else {
             out.problem = Some(Problem::new(
                 "unsupported",
                 tex::TexError::Unsupported(doc.format).to_string(),
             ));
             return Ok(out);
-        }
+        };
         let src = self.payload_sno(sno, doc.payload_override.as_deref())?;
         let mips = doc.mips();
-        let Some(want) = doc.pick(max_side) else {
-            out.problem = Some(Problem::new("empty", "no mips"));
-            return Ok(out);
+        let tries: Vec<tex::Mip> = match req.level {
+            Some(l) => mips.get(l).copied().into_iter().collect(),
+            // the wanted mip, else larger ones (scaled down): a texture's low mips aren't always present
+            None => match doc.pick(max_side) {
+                Some(want) => mips[..=want.level].iter().rev().copied().collect(),
+                None => Vec::new(),
+            },
         };
-        // the wanted mip, else larger ones (scaled down): a texture's low mips aren't always present
+        if tries.is_empty() {
+            out.problem = Some(Problem::new("empty", "no such mip"));
+            return Ok(out);
+        }
         let mut last = None;
-        for mip in mips[..=want.level].iter().rev() {
+        for mip in &tries {
             let kind = if mip.low {
                 PayloadKind::Paylow
             } else {
@@ -391,12 +419,17 @@ impl<'a> Assets<'a> {
                     continue;
                 }
             };
-            let size = tex::mip_bytes(doc.format, mip.width, mip.height).unwrap_or(0);
+            let size = codec.mip_bytes(mip.width, mip.height);
             let end = (mip.offset + size).min(data.len());
             let slice = data.get(mip.offset..end).unwrap_or(&[]);
-            match tex::decode(doc.format, mip.width, mip.height, slice) {
+            match tex::decode_as(codec, mip.width, mip.height, slice) {
                 Ok(mut img) => {
-                    while img.width.max(img.height) > max_side && img.width > 1 && img.height > 1 {
+                    out.level = Some(mip.level);
+                    while req.level.is_none()
+                        && img.width.max(img.height) > max_side
+                        && img.width > 1
+                        && img.height > 1
+                    {
                         img = halve(&img);
                     }
                     out.avg_error = doc.avg.map(|a| tex::avg_error(&img, a));
@@ -430,6 +463,26 @@ impl<'a> Assets<'a> {
         Ok(self
             .payload(src, PayloadKind::Payload)
             .map(|p| mesh::heightfield(&app, &p)))
+    }
+}
+
+/// What [`Assets::texture_with`] decodes.
+#[derive(Debug, Clone)]
+pub struct TextureRequest {
+    pub max_side: u32,
+    /// One exact mip level (not scaled), instead of picking by `max_side`.
+    pub level: Option<usize>,
+    /// Decode with this layout instead of the format's own (for trying candidates).
+    pub codec: Option<Codec>,
+}
+
+impl Default for TextureRequest {
+    fn default() -> TextureRequest {
+        TextureRequest {
+            max_side: 512,
+            level: None,
+            codec: None,
+        }
     }
 }
 

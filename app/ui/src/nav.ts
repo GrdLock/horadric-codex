@@ -72,7 +72,6 @@ export const MAIN_NAV: NavEntry[] = [
     path: '/textures',
     label: 'Textures',
     icon: bundleIcon(ImageMultipleFilled, ImageMultipleRegular),
-    milestone: 'M6',
     description: 'Textures decoded from your game install: mips, atlas frames and icons.',
   },
   {

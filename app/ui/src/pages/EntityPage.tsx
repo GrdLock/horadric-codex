@@ -23,6 +23,7 @@ import {
   ArrowExpandAllRegular,
   CopyRegular,
   FlowchartRegular,
+  ImageMultipleRegular,
   MapRegular,
   PinFilled,
   PinRegular,
@@ -44,6 +45,7 @@ import { RefChip } from './entity/RefChip';
 import { RefsIn } from './entity/RefsIn';
 import { RefsOut } from './entity/RefsOut';
 import { StringsView } from './entity/StringsView';
+import { EntityIcon } from '../textures/EntityIcon';
 
 // sigma needs WebGL; load it only when the graph tab opens (and never in jsdom tests).
 const GraphView = lazy(() => import('../graph/GraphView'));
@@ -284,6 +286,19 @@ export function EntityPage() {
     <div className={styles.page}>
       <div className={styles.header}>
         <div className={styles.titleRow}>
+          {header.icon && (
+            <EntityIcon
+              buildId={buildId}
+              icon={header.icon}
+              onOpen={() =>
+                header.icon &&
+                void navigate({
+                  to: '/textures',
+                  search: { build: buildId, sno: header.icon.texture, frame: header.icon.frame },
+                })
+              }
+            />
+          )}
           <span className={styles.dot} style={{ backgroundColor: groupColor(group) }} />
           <Title2 as="h1" className={styles.title}>
             {titleOf(header)}
@@ -313,6 +328,15 @@ export function EntityPage() {
                 }
               />
             </Tooltip>
+            {group === 'Texture' && file && (
+              <Tooltip content="Open in Textures" relationship="label">
+                <Button
+                  appearance="subtle"
+                  icon={<ImageMultipleRegular />}
+                  onClick={() => void navigate({ to: '/textures', search: { build: buildId, sno } })}
+                />
+              </Tooltip>
+            )}
             {(group === 'World' || group === 'Scene') && (
               <Tooltip content={group === 'World' ? 'Open map' : 'Open in map'} relationship="label">
                 <Button
