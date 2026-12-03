@@ -10,6 +10,7 @@ import {
   Combobox,
   Input,
   makeStyles,
+  mergeClasses,
   MessageBar,
   MessageBarActions,
   MessageBarBody,
@@ -23,25 +24,30 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { ArrowLeftRegular, DocumentRegular, SearchRegular } from '@fluentui/react-icons';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { resolveEntity } from '../api';
 import { useBuilds } from '../builds';
 import { useBusyTask } from '../busy/Busy';
+import { plainText } from '../markup';
 import { PageHeader } from './PageHeader';
 import {
   mapArea,
   mapAreaInstances,
+  mapFindPlaces,
   mapInstalls,
+  mapLocatePlace,
   mapWorldOverview,
   mapWorlds,
   type Area,
   type AreaSpec,
   type MapInstalls,
+  type PlaceHit,
+  type PlaceLocation,
   type Tag,
   type WorldInfo,
 } from '../map/api';
-import { AreaMap2D, WorldMap2D } from '../map/Map2D';
+import { AreaMap2D, WorldMap2D, type PlaceMark } from '../map/Map2D';
 import { useMinimaps } from '../map/useMinimaps';
 import { pickedFromLabel, type Picked } from '../map/pick';
 import { startView, useMapPrefs, type MapView } from '../map/prefs';
@@ -64,9 +70,13 @@ export interface MapSearch {
   px?: number;
   py?: number;
   pz?: number;
+  /** A found place (world, zone, level area or scene SNO). Alone it opens the map on the place; with a world
+   *  its tiles are outlined. */
+  place?: number;
 }
 
 const SIZES = [1, 3, 5, 7];
+const GOLD = '#d9b26a';
 
 function int(v: unknown): number | undefined {
   if (v === undefined || v === null || v === '') return undefined;
@@ -77,7 +87,7 @@ function int(v: unknown): number | undefined {
 export function validateMapSearch(search: Record<string, unknown>): MapSearch {
   const out: MapSearch = {};
   if (typeof search.build === 'string' && search.build) out.build = search.build;
-  for (const key of ['world', 'scene', 'x0', 'y0'] as const) {
+  for (const key of ['world', 'scene', 'x0', 'y0', 'place'] as const) {
     const v = int(search[key]);
     if (v !== undefined) out[key] = v;
   }
@@ -100,6 +110,52 @@ export function specOf(s: MapSearch): AreaSpec | null {
     return { kind: 'world', world: s.world, x0: s.x0, y0: s.y0, nx: n, ny: n };
   }
   return null;
+}
+
+/** What players call each kind of place. */
+export const PLACE_KIND: Record<string, string> = { World: 'World', Subzone: 'Zone', LevelArea: 'Area', Scene: 'Scene' };
+
+/** The in-game name when there is one, else the internal name. */
+export function placeTitle(p: PlaceHit): string {
+  return (p.display && plainText(p.display)) || p.name;
+}
+
+/**
+ * Where the map opens for a located place: a world opens whole, a scene no world uses opens on its own, and
+ * anything else opens on the tiles around its `index`-th spot (or on the whole world, outlined, when it is
+ * wider than the largest area). Null when the place isn't on any map.
+ */
+export function placeTarget(loc: PlaceLocation, index = 0): Partial<MapSearch> | null {
+  const sno = loc.place.sno;
+  const clear = { scene: undefined, x0: undefined, y0: undefined, px: undefined, py: undefined, pz: undefined };
+  if (loc.place.group === 'World') return { ...clear, world: sno, place: undefined };
+  if (loc.standaloneScene) return { ...clear, world: undefined, scene: sno, place: undefined };
+  const spot = loc.spots[index];
+  if (!spot || (spot.tiles.length === 0 && spot.points.length === 0)) return null;
+  const [x0, y0, x1, y1] = spot.bounds;
+  const across = Math.ceil(Math.max(x1 - x0, y1 - y0) / TILE - 1e-9);
+  if (across > MAX_TILES) return { ...clear, world: spot.world, place: sno };
+  // odd sizes keep a tile-aligned place centred
+  const n = SIZES.find((s) => s >= Math.max(3, across)) ?? MAX_TILES;
+  const a = areaAround((x0 + x1) / 2, (y0 + y1) / 2, n);
+  return { ...clear, world: spot.world, x0: a.x0, y0: a.y0, n: a.n, place: sno };
+}
+
+/** The outline for the world being shown: every spot of the place in that world. */
+export function placeMark(loc: PlaceLocation | undefined, world: number | undefined): PlaceMark | null {
+  if (!loc || world === undefined) return null;
+  const spots = loc.spots.filter((s) => s.world === world);
+  if (spots.length === 0) return null;
+  return { tiles: spots.flatMap((s) => s.tiles), points: spots.flatMap((s) => s.points) };
+}
+
+function useDebounced<T>(value: T, ms: number): T {
+  const [out, setOut] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setOut(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return out;
 }
 
 /** Whether a toggle starts on. 2D shows only the Game tile layer, like the in-game map; 3D shows every layer. */
@@ -125,6 +181,9 @@ const useStyles = makeStyles({
   page: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, gap: '10px' },
   toolbar: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
   world: { minWidth: '320px' },
+  finder: { minWidth: '280px' },
+  finderWide: { width: '100%', maxWidth: '640px' },
+  hitName: { display: 'flex', flexDirection: 'column', minWidth: 0 },
   title: { fontWeight: tokens.fontWeightSemibold, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 },
   spacer: { flex: '1 1 auto' },
   body: { display: 'flex', gap: '12px', flex: '1 1 auto', minHeight: 0 },
@@ -148,6 +207,7 @@ const useStyles = makeStyles({
   toggleLabel: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   count: { color: tokens.colorNeutralForeground3, fontVariantNumeric: 'tabular-nums', flexShrink: 0 },
   muted: { color: tokens.colorNeutralForeground3 },
+  sectionHint: { marginTop: '2px', marginBottom: '8px' },
   mono: { fontFamily: tokens.fontFamilyMonospace, wordBreak: 'break-word' },
   picks: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '8px', maxWidth: '1100px' },
   pick: { justifyContent: 'space-between' },
@@ -205,7 +265,123 @@ function WorldPicker({ worlds, value, onPick }: { worlds: WorldInfo[]; value: nu
   );
 }
 
-function SceneOpener({ buildId, onOpen }: { buildId: string; onOpen: (sno: number) => void }) {
+/** Search box for worlds, zones, level areas and scenes by in-game name, internal name or SNO id. */
+function PlaceFinder({ buildId, onPick, wide }: { buildId: string; onPick: (hit: PlaceHit) => void; wide?: boolean }) {
+  const styles = useStyles();
+  const [text, setText] = useState('');
+  const q = useDebounced(text.trim(), 200);
+  const ready = q.length >= 2 || /^\d+$/.test(q);
+  const { data: hits = [], isFetching, isSuccess } = useQuery({
+    queryKey: ['map-places', buildId, q],
+    queryFn: () => mapFindPlaces(buildId, q),
+    enabled: ready,
+    staleTime: Infinity,
+    placeholderData: keepPreviousData,
+  });
+  const shown = ready ? hits : [];
+  return (
+    <Combobox
+      className={wide ? styles.finderWide : styles.finder}
+      aria-label="Find a place"
+      freeform
+      placeholder="Find a place: town, zone, dungeon, area or SNO id"
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onOptionSelect={(_, d) => {
+        const hit = shown.find((h) => String(h.sno) === d.optionValue);
+        if (!hit) return;
+        setText('');
+        onPick(hit);
+      }}
+    >
+      {shown.map((h) => (
+        <Option key={h.sno} value={String(h.sno)} text={placeTitle(h)}>
+          <span className={styles.hitName}>
+            <span>{placeTitle(h)}</span>
+            <Caption1 className={mergeClasses(styles.muted, styles.mono)}>
+              {PLACE_KIND[h.group] ?? h.group} · {h.name}
+            </Caption1>
+          </span>
+        </Option>
+      ))}
+      {ready && isSuccess && !isFetching && shown.length === 0 && (
+        <Option value="" disabled text="">
+          No world, zone, area or scene matches “{q}”.
+        </Option>
+      )}
+    </Combobox>
+  );
+}
+
+/** The found place: its name, where it is outlined, the other worlds it's in, and buttons. */
+function PlaceInfo({
+  location,
+  world,
+  onGo,
+  onOpen,
+  onClear,
+}: {
+  location: PlaceLocation;
+  world: number | undefined;
+  onGo: (index: number) => void;
+  onOpen: (sno: number) => void;
+  onClear: () => void;
+}) {
+  const styles = useStyles();
+  const { place } = location;
+  const here = location.spots.filter((s) => s.world === world);
+  const others = location.spots.map((s, i) => ({ s, i })).filter(({ s }) => s.world !== world);
+  const count = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+  const tiles = here.reduce((n, s) => n + s.tiles.length, 0);
+  const points = here.reduce((n, s) => n + s.points.length, 0);
+  const parts = [tiles > 0 && count(tiles, 'tile'), points > 0 && count(points, 'marker')].filter(Boolean);
+  return (
+    <section className={styles.identify} aria-label="Found place">
+      <div className={styles.legend}>
+        <span className={styles.dot} style={{ backgroundColor: GOLD }} />
+        <Subtitle2 as="h2" className={styles.grow}>
+          {placeTitle(place)}
+        </Subtitle2>
+      </div>
+      <Caption1 className={mergeClasses(styles.muted, styles.mono)}>
+        {PLACE_KIND[place.group] ?? place.group} · {place.name}
+      </Caption1>
+      <Caption1>{parts.length > 0 ? `${parts.join(' and ')} outlined in gold.` : 'Not in this world.'}</Caption1>
+      {others.length > 0 && (
+        <>
+          <Caption1 className={styles.muted}>Also in</Caption1>
+          <div className={styles.buttons}>
+            {others.slice(0, 8).map(({ s, i }) => (
+              <Button key={s.world} size="small" onClick={() => onGo(i)}>
+                {s.worldName}
+              </Button>
+            ))}
+          </div>
+          {others.length > 8 && <Caption1 className={styles.muted}>and {others.length - 8} more worlds</Caption1>}
+        </>
+      )}
+      <div className={styles.buttons}>
+        <Button size="small" icon={<DocumentRegular />} onClick={() => onOpen(place.sno)}>
+          Open file
+        </Button>
+        <Button size="small" appearance="subtle" onClick={onClear}>
+          Clear
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+/** Opens a scene on its own by name or SNO id; any other place (a zone, an area, a world) opens as found. */
+function SceneOpener({
+  buildId,
+  onScene,
+  onPlace,
+}: {
+  buildId: string;
+  onScene: (sno: number) => void;
+  onPlace: (sno: number) => void;
+}) {
   const styles = useStyles();
   const [text, setText] = useState('');
   const [message, setMessage] = useState<string | null>(null);
@@ -214,8 +390,10 @@ function SceneOpener({ buildId, onOpen }: { buildId: string; onOpen: (sno: numbe
     if (!key) return;
     try {
       const sno = (await resolveEntity(buildId, key.includes('/') ? key : `Scene/${key}`)) ?? (await resolveEntity(buildId, key));
-      if (sno === null) setMessage(`No scene called “${key}” in this build.`);
-      else onOpen(sno);
+      if (sno === null) return setMessage(`No scene called “${key}” in this build.`);
+      const loc = await mapLocatePlace(buildId, sno);
+      if (loc.place.group === 'Scene') onScene(sno);
+      else onPlace(sno);
     } catch (e) {
       setMessage(String(e));
     }
@@ -279,13 +457,17 @@ function InstallBanner({ installs, onSettings }: { installs: MapInstalls | undef
     );
   }
   if (!current.versionMatch) {
+    const installVersion = current.install.version;
+    const buildVersion = installs.buildVersion;
+    const known = installVersion && buildVersion;
     return (
       <MessageBar intent="warning">
         <MessageBarBody>
-          <MessageBarTitle>Install version differs</MessageBarTitle>
-          The install is {current.install.version ?? 'an unknown version'};{' '}
-          {installs.buildVersion ? `this build is ${installs.buildVersion}` : 'this build’s version is unknown'}. Minimaps
-          and models are read anyway and may not match the data.
+          <MessageBarTitle>{known ? 'Install version differs' : 'Install version can’t be checked'}</MessageBarTitle>
+          {known
+            ? `The install is ${installVersion} and this build is ${buildVersion}.`
+            : `${buildVersion ? 'The install’s version can’t be read' : 'This build has no version file (buildVersion.txt)'}, so the app can’t tell whether the install${installVersion ? ` (${installVersion})` : ''} is the same patch.`}{' '}
+          Minimaps, models and terrain are read from the install anyway and may not match this build’s data.
         </MessageBarBody>
         {action}
       </MessageBar>
@@ -371,6 +553,7 @@ function AreaPanel({
   onOpen,
   pin,
   onClearPin,
+  top,
 }: {
   area: Area;
   view: MapView;
@@ -385,6 +568,8 @@ function AreaPanel({
   onOpen: (sno: number) => void;
   pin: [number, number, number | undefined] | null;
   onClearPin: () => void;
+  /** Shown first (the found place). */
+  top?: ReactNode;
 }) {
   const styles = useStyles();
   const [zoneFilter, setZoneFilter] = useState('');
@@ -409,6 +594,7 @@ function AreaPanel({
   );
   return (
     <aside className={styles.panel} aria-label="Map layers">
+      {top}
       {pin && (
         <div className={styles.legend}>
           <span className={styles.dot} style={{ backgroundColor: '#d9b26a' }} />
@@ -612,9 +798,30 @@ export function MapPage() {
   });
   const area = areaQuery.data;
 
+  // A found place: alone in the address it is located and the map moves there (replacing the entry, so Back
+  // skips it); next to a world its tiles are outlined.
+  const placeQuery = useQuery({
+    queryKey: ['map-place', buildId, search.place],
+    queryFn: () => mapLocatePlace(buildId!, search.place!),
+    enabled: Boolean(buildId) && search.place !== undefined,
+    staleTime: Infinity,
+    retry: false,
+  });
+  const location = search.place !== undefined ? placeQuery.data : undefined;
+  const locating = search.place !== undefined && search.world === undefined && search.scene === undefined;
+  useEffect(() => {
+    if (!locating || !location) return;
+    const target = placeTarget(location);
+    if (target) go(target, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locating, location]);
+  const mark = useMemo(() => placeMark(location, search.world), [location, search.world]);
+
   const worldName = worlds.find((w) => w.sno === search.world)?.name;
   useBusyTask(
-    overviewQuery.isFetching && !overviewQuery.data
+    locating && placeQuery.isFetching
+      ? { title: 'Finding the place' }
+      : overviewQuery.isFetching && !overviewQuery.data
       ? { title: 'Reading the world', detail: worldName }
       : areaQuery.isFetching && !area
         ? {
@@ -691,6 +898,22 @@ export function MapPage() {
     go({ view: v }, true);
   };
   const pickArea = (x0: number, y0: number, n: number) => go({ x0, y0, n, scene: undefined, ...noPin });
+  const pickPlace = (hit: PlaceHit) =>
+    go({ place: hit.sno, world: undefined, scene: undefined, x0: undefined, y0: undefined, ...noPin });
+  const goSpot = (index: number) => {
+    const target = location && placeTarget(location, index);
+    if (target) go(target);
+  };
+  const placeInfo =
+    location && search.world !== undefined ? (
+      <PlaceInfo
+        location={location}
+        world={search.world}
+        onGo={goSpot}
+        onOpen={openEntity}
+        onClear={() => go({ place: undefined }, true)}
+      />
+    ) : null;
   const changeSize = (n: number) => {
     if (spec?.kind === 'world') {
       const a = areaAround(spec.x0 + (spec.nx * TILE) / 2, spec.y0 + (spec.ny * TILE) / 2, n);
@@ -759,7 +982,9 @@ export function MapPage() {
           ) : (
             <Button
               icon={<ArrowLeftRegular />}
-              onClick={() => go({ scene: undefined, world: undefined, x0: undefined, y0: undefined, ...noPin })}
+              onClick={() =>
+                go({ scene: undefined, world: undefined, x0: undefined, y0: undefined, place: undefined, ...noPin })
+              }
             >
               Worlds
             </Button>
@@ -767,6 +992,7 @@ export function MapPage() {
           <Body1 className={styles.title}>{area?.title ?? ''}</Body1>
           {pinnedBadge}
           <div className={styles.spacer} />
+          <PlaceFinder buildId={buildId} onPick={pickPlace} />
           {(view === '2d' || canTexture) && (
             <Input
               size="small"
@@ -808,6 +1034,7 @@ export function MapPage() {
                 onSelect={(i) => setSelectedLabel(i === null ? null : { key: areaKey, index: i })}
                 worldName={worldName}
                 pin={pin2}
+                place={spec.kind === 'world' ? mark : null}
               />
             ) : canTexture ? (
               <Suspense
@@ -861,6 +1088,7 @@ export function MapPage() {
               onOpen={openEntity}
               pin={pin}
               onClearPin={() => go(noPin, true)}
+              top={spec.kind === 'world' ? placeInfo : null}
             />
           </div>
         )}
@@ -874,7 +1102,7 @@ export function MapPage() {
     return (
       <div className={styles.page}>
         <div className={styles.toolbar}>
-          <WorldPicker worlds={worlds} value={search.world} onPick={(world) => go({ world })} />
+          <WorldPicker worlds={worlds} value={search.world} onPick={(world) => go({ world, place: undefined })} />
           {worldName && (
             <Button appearance="subtle" icon={<DocumentRegular />} onClick={() => openEntity(search.world!)}>
               Open file
@@ -882,6 +1110,7 @@ export function MapPage() {
           )}
           {pinnedBadge}
           <div className={styles.spacer} />
+          <PlaceFinder buildId={buildId} onPick={pickPlace} />
           {sizePicker}
           {overviewQuery.data && (
             <AddToNotebook
@@ -903,8 +1132,16 @@ export function MapPage() {
         )}
         {overview && (
           <div className={styles.body} ref={mapBody}>
-            <WorldMap2D overview={overview} minimaps={worldMinimaps} areaSize={size} onPickArea={pickArea} />
+            <WorldMap2D
+              overview={overview}
+              minimaps={worldMinimaps}
+              areaSize={size}
+              onPickArea={pickArea}
+              place={mark}
+              placeKey={String(search.place)}
+            />
             <aside className={styles.panel} aria-label="World">
+              {placeInfo}
               <Section title={overview.name}>
                 <Caption1 className={styles.muted}>
                   {overview.tiles.length.toLocaleString()} tiles · {overview.markers.length.toLocaleString()} global markers
@@ -934,23 +1171,59 @@ export function MapPage() {
     );
   }
 
-  // ---- nothing picked yet ----
+  // ---- nothing picked yet (or a place being located) ----
   const biggest = [...worlds].sort((a, b) => b.scenes - a.scenes).slice(0, 12);
+  const placeProblem = !locating
+    ? null
+    : placeQuery.error
+      ? String(placeQuery.error)
+      : location && !placeTarget(location)
+        ? `“${placeTitle(location.place)}” isn’t on any world map in this build: no world tile or global marker uses it.`
+        : null;
   return (
     <div className={styles.page}>
       <PageHeader
         title="Map"
-        description="Every tile, marker and placement of a world, including places players can't reach. Pick a world to see it whole, then click to open an area in 2D or 3D."
+        description="Every tile, marker and placement of a world, including places players can't reach. Find a place by name, or pick a world to see it whole, then click to open an area in 2D or 3D."
       />
-      <div className={styles.toolbar}>
-        <WorldPicker worlds={worlds} value={undefined} onPick={(world) => go({ world })} />
-        <div className={styles.spacer} />
-        {viewSwitch}
-      </div>
+      <section>
+        <div className={styles.toolbar}>
+          <PlaceFinder buildId={buildId} onPick={pickPlace} wide />
+          <div className={styles.spacer} />
+          {viewSwitch}
+        </div>
+        <Caption1 as="p" block className={mergeClasses(styles.muted, styles.sectionHint)}>
+          Type a town, zone, dungeon or area name as it shows in game, its internal name, or an SNO id. The map opens
+          on it with its tiles outlined in gold.
+        </Caption1>
+        {placeProblem && (
+          <MessageBar intent="warning">
+            <MessageBarBody>{placeProblem}</MessageBarBody>
+            {location && (
+              <MessageBarActions>
+                <Button size="small" onClick={() => openEntity(location.place.sno)}>
+                  Open file
+                </Button>
+              </MessageBarActions>
+            )}
+          </MessageBar>
+        )}
+      </section>
       {banner}
+      <section>
+        <Subtitle2 as="h2" block>
+          Worlds
+        </Subtitle2>
+        <Caption1 as="p" block className={mergeClasses(styles.muted, styles.sectionHint)}>
+          Open a whole world, then click where you want to look.
+        </Caption1>
+        <WorldPicker worlds={worlds} value={undefined} onPick={(world) => go({ world, place: undefined })} />
+      </section>
       {biggest.length > 0 && (
         <section>
-          <Subtitle2 as="h2">Largest worlds</Subtitle2>
+          <Subtitle2 as="h2" block className={styles.sectionHint}>
+            Largest worlds
+          </Subtitle2>
           <div className={styles.picks}>
             {biggest.map((w) => (
               <Button key={w.sno} className={styles.pick} onClick={() => go({ world: w.sno })}>
@@ -963,11 +1236,17 @@ export function MapPage() {
       )}
       {worldsQuery.isSuccess && worlds.length === 0 && <Body1>This build has no worlds with tiles.</Body1>}
       <section>
-        <Subtitle2 as="h2">Scenes</Subtitle2>
-        <Caption1 as="p" className={styles.muted}>
+        <Subtitle2 as="h2" block>
+          Scenes
+        </Subtitle2>
+        <Caption1 as="p" block className={mergeClasses(styles.muted, styles.sectionHint)}>
           Dungeon rooms and arenas that aren't part of an open world open on their own.
         </Caption1>
-        <SceneOpener buildId={buildId} onOpen={(scene) => go({ scene, world: undefined, x0: undefined, y0: undefined })} />
+        <SceneOpener
+          buildId={buildId}
+          onScene={(scene) => go({ scene, world: undefined, x0: undefined, y0: undefined, place: undefined })}
+          onPlace={(place) => go({ place, scene: undefined, world: undefined, x0: undefined, y0: undefined, ...noPin })}
+        />
       </section>
     </div>
   );

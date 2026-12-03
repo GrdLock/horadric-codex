@@ -39,7 +39,7 @@ import { addRecent, togglePin, useIsPinned } from '../recent';
 import { EXPAND_ALL_MAX_BYTES, JsonTree, type JsonTreeHandle } from './entity/JsonTree';
 import { LOGIC_TAB_LABEL, LogicView } from './entity/LogicView';
 import { PlacementsView } from './entity/PlacementsView';
-import { sceneOnMap, worldOnMap } from '../map/links';
+import { placeLink, sceneOnMap, worldOnMap } from '../map/links';
 import { RawView } from './entity/RawView';
 import { RefChip } from './entity/RefChip';
 import { RefsIn } from './entity/RefsIn';
@@ -345,6 +345,15 @@ export function EntityPage() {
                   appearance="subtle"
                   icon={<ImageMultipleRegular />}
                   onClick={() => void navigate({ to: '/textures', search: { build: buildId, sno } })}
+                />
+              </Tooltip>
+            )}
+            {(group === 'LevelArea' || group === 'Subzone') && (
+              <Tooltip content="Show on map" relationship="label">
+                <Button
+                  appearance="subtle"
+                  icon={<MapRegular />}
+                  onClick={() => void navigate({ to: '/map', search: placeLink(buildId, sno) })}
                 />
               </Tooltip>
             )}

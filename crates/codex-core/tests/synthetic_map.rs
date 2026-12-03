@@ -16,6 +16,7 @@ const GROUPS: &[(i64, &str, &str)] = &[
     (1, "Actor", "acr"),
     (7, "Material", "mat"),
     (9, "Appearance", "app"),
+    (21, "LevelArea", "lvl"),
     (24, "MarkerSet", "mrk"),
     (33, "Scene", "scn"),
     (48, "World", "wrl"),
@@ -85,9 +86,12 @@ fn export() -> (tempfile::TempDir, std::path::PathBuf, Connection) {
         json!({"ptServerData": [{"ptSceneChunks": [
             chunk(tile_a.clone(), 0.0, zone.clone()),
             chunk(tile_b.clone(), 96.0, zone.clone()),
-            chunk(tile_b, 960.0, far),
+            {"snoname": tile_b, "transform": at(960.0, 0.0, 0.0),
+             "tSceneSpec": {"snoLevelArea": sno(9061, "LevelArea", "Test_Far_Area"), "arSubzones": [{"snoSubzone": far}]}},
         ]}]}),
     );
+    write(&root, "LevelArea", "Test_Isle_Area", 9060, json!({}));
+    write(&root, "LevelArea", "Test_Far_Area", 9061, json!({}));
     write(
         &root,
         "Scene",
@@ -101,6 +105,7 @@ fn export() -> (tempfile::TempDir, std::path::PathBuf, Connection) {
                 {"snoLayerMarkerset": sno(9012, "MarkerSet", "Test_Tile_A (Merged)")},
             ],
             "aabbBounds": {"wp": {"x": 48, "y": 48, "z": 0}, "wvExt": {"x": 48, "y": 48, "z": 10}},
+            "tLevelAreaGrid": {"arSnos": [sno(9060, "LevelArea", "Test_Isle_Area")]},
         }),
     );
     // a lone object or null where the export usually has an array
@@ -193,7 +198,8 @@ fn export() -> (tempfile::TempDir, std::path::PathBuf, Connection) {
         "Test_Zone",
         9020,
         json!({"arWorldMarkerSets": [{"snoWorld": sno(9001, "World", "Test_World"),
-                                      "snoMarkerSet": sno(9017, "MarkerSet", "Test_Listed_Set")}]}),
+                                      "snoMarkerSet": sno(9017, "MarkerSet", "Test_Listed_Set")}],
+               "arLevelAreas": [sno(9061, "LevelArea", "Test_Far_Area")]}),
     );
     write(
         &root,
@@ -347,6 +353,91 @@ fn builds_scenes() {
 
     let err = map::build_area(&mut assets, &conn, &AreaSpec::Scene { scene: 9001 }).unwrap_err();
     assert!(err.to_string().contains("isn't a Scene"), "{err}");
+}
+
+#[test]
+fn finds_and_locates_places() {
+    use codex_core::mapfind::{find_places, locate_place};
+    use codex_core::placement::{GlobalMarker, Vec3};
+    let (_tmp, root, conn) = export();
+
+    let names = |q: &str| -> Vec<(i64, String)> {
+        find_places(&conn, q, 20)
+            .unwrap()
+            .into_iter()
+            .map(|h| (h.sno, h.group))
+            .collect()
+    };
+    // a name fragment finds level areas, ranked by how well they match; scenes and worlds too
+    assert_eq!(names("isle"), vec![(9060, "LevelArea".to_owned())]);
+    assert_eq!(
+        names("test_tile"),
+        vec![(9002, "Scene".to_owned()), (9003, "Scene".to_owned())]
+    );
+    assert_eq!(names("Test_World")[0], (9001, "World".to_owned()));
+    // an SNO id finds that file; actors and marker sets aren't places
+    assert_eq!(names("9061")[0], (9061, "LevelArea".to_owned()));
+    assert!(names("Test_Actor").is_empty());
+    assert!(names("  ").is_empty());
+
+    let src = Source::folder(&root);
+    let shared = SharedPayloads::load(&src);
+    let assets = Assets::new(&conn, &src, None, &shared);
+    let tiles = |sno: i64, globals: Option<&[GlobalMarker]>| {
+        let loc = locate_place(&assets, &conn, globals, sno).unwrap();
+        loc.spots
+            .iter()
+            .map(|s| (s.world, s.tiles.clone(), s.points.clone(), s.bounds))
+            .collect::<Vec<_>>()
+    };
+    // a level area listed in a scene's level-area grid: that scene's tile
+    assert_eq!(
+        tiles(9060, None),
+        vec![(9001, vec![[0.0, 0.0]], vec![], [0.0, 0.0, 96.0, 96.0])]
+    );
+    // a level area named by a world tile's scene spec
+    assert_eq!(
+        tiles(9061, None),
+        vec![(9001, vec![[960.0, 0.0]], vec![], [960.0, 0.0, 1056.0, 96.0])]
+    );
+    // a subzone: its tiles, and the tiles of its level areas
+    assert_eq!(
+        tiles(9020, None)[0].1,
+        vec![[0.0, 0.0], [96.0, 0.0], [960.0, 0.0]]
+    );
+    // a scene: every tile that uses it
+    assert_eq!(tiles(9003, None)[0].1, vec![[96.0, 0.0], [960.0, 0.0]]);
+    // a global marker in the level area adds its point
+    let marker = GlobalMarker {
+        marker_set: None,
+        actor: Some(9050),
+        world: Some(9001),
+        level_area: Some(9060),
+        condition: None,
+        pos: Some(Vec3 {
+            x: 40.0,
+            y: 50.0,
+            z: 2.0,
+        }),
+        data: Some("Portal".to_owned()),
+        portal: None,
+        entrance_name: None,
+        visibility_condition: None,
+    };
+    let with_marker = tiles(9060, Some(std::slice::from_ref(&marker)));
+    assert_eq!(with_marker[0].2, vec![[40.0, 50.0, 2.0]]);
+
+    // a world is its own spot, with no tiles
+    let world = locate_place(&assets, &conn, None, 9001).unwrap();
+    assert_eq!(world.spots.len(), 1);
+    assert!(world.spots[0].tiles.is_empty() && !world.standalone_scene);
+    // an actor isn't a place
+    let err = locate_place(&assets, &conn, None, 9050).unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("isn't a world, zone, level area or scene"),
+        "{err}"
+    );
 }
 
 #[test]

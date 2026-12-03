@@ -57,6 +57,73 @@ function Tooltip({ tip }: { tip: Tip | null }) {
   );
 }
 
+/** A place found with "Find a place": the tiles it covers (lower-left corners) and its global markers. */
+export interface PlaceMark {
+  tiles: [number, number][];
+  points: [number, number, number][];
+}
+
+/** Gold fill on the place's tiles, an outline around their outer edges, and rings on its markers. When the
+ *  tiles are too small to see (a zoomed-out world), a ring around the whole place shows where it is. */
+function drawPlace(ctx: CanvasRenderingContext2D, v: View, mark: PlaceMark, fill: number, dpr: number) {
+  const px = TILE * v.s;
+  const keys = new Set(mark.tiles.map(([x, y]) => `${x},${y}`));
+  const has = (x: number, y: number) => keys.has(`${x},${y}`);
+  ctx.fillStyle = `rgba(217, 178, 106, ${fill})`;
+  for (const [x, y] of mark.tiles) {
+    const [X, Y] = toScreen(v, x, y + TILE);
+    ctx.fillRect(X, Y, px, px);
+  }
+  ctx.beginPath();
+  for (const [x, y] of mark.tiles) {
+    // screen: (X, Y) is the top-left corner (world y + TILE is the top edge)
+    const [X, Y] = toScreen(v, x, y + TILE);
+    const edge = (x0: number, y0: number, x1: number, y1: number) => {
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+    };
+    if (!has(x, y + TILE)) edge(X, Y, X + px, Y);
+    if (!has(x, y - TILE)) edge(X, Y + px, X + px, Y + px);
+    if (!has(x - TILE, y)) edge(X, Y, X, Y + px);
+    if (!has(x + TILE, y)) edge(X + px, Y, X + px, Y + px);
+  }
+  ctx.strokeStyle = GOLD;
+  ctx.lineWidth = 2.5 * dpr;
+  ctx.stroke();
+  for (const p of mark.points) {
+    const [X, Y] = toScreen(v, p[0], p[1]);
+    ctx.beginPath();
+    ctx.arc(X, Y, 7 * dpr, 0, Math.PI * 2);
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 4 * dpr;
+    ctx.stroke();
+    ctx.strokeStyle = GOLD;
+    ctx.lineWidth = 2 * dpr;
+    ctx.stroke();
+  }
+  if (px < 12 * dpr) {
+    const b = placeBounds(mark);
+    if (b) {
+      const [X0, Y0] = toScreen(v, b[0], b[3]);
+      const [X1, Y1] = toScreen(v, b[2], b[1]);
+      const r = Math.max(Math.hypot(X1 - X0, Y1 - Y0) / 2 + 8 * dpr, 16 * dpr);
+      ctx.beginPath();
+      ctx.arc((X0 + X1) / 2, (Y0 + Y1) / 2, r, 0, Math.PI * 2);
+      ctx.strokeStyle = GOLD;
+      ctx.lineWidth = 2 * dpr;
+      ctx.stroke();
+    }
+  }
+}
+
+/** x0, y0, x1, y1 around a place's tiles and markers, or null when it has neither. */
+export function placeBounds(mark: PlaceMark): Bounds | null {
+  let b: Bounds = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of mark.tiles) b = [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x + TILE), Math.max(b[3], y + TILE)];
+  for (const [x, y] of mark.points) b = [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)];
+  return Number.isFinite(b[0]) ? b : null;
+}
+
 /** Draws a tile's minimap: image row = world x, column = world y. */
 function drawMinimap(ctx: CanvasRenderingContext2D, v: View, img: HTMLCanvasElement, x: number, y: number, size: number) {
   const k = (size / img.width) * v.s;
@@ -75,14 +142,27 @@ export interface WorldMap2DProps {
   /** Tiles per side of the area a click picks. */
   areaSize: number;
   onPickArea: (x0: number, y0: number, n: number) => void;
+  /** A found place to outline; the view starts framed on it. */
+  place?: PlaceMark | null;
+  /** Changes when another place is outlined (refits the view). */
+  placeKey?: string;
 }
 
-export function WorldMap2D({ overview, minimaps, areaSize, onPickArea }: WorldMap2DProps) {
+export function WorldMap2D({ overview, minimaps, areaSize, onPickArea, place, placeKey }: WorldMap2DProps) {
   const styles = useStyles();
   const [tip, setTip] = useState<Tip | null>(null);
   const hover = useRef<[number, number] | null>(null);
   const markerXY = useRef<Float32Array>(new Float32Array(0));
-  const bounds = overview.bounds;
+  const framed = place ? placeBounds(place) : null;
+  // frame a found place with some of its surroundings (at least 9 tiles across)
+  const bounds: Bounds = framed
+    ? (() => {
+        const cx = (framed[0] + framed[2]) / 2;
+        const cy = (framed[1] + framed[3]) / 2;
+        const half = Math.max(framed[2] - framed[0], framed[3] - framed[1], 9 * TILE) * 0.65;
+        return [cx - half, cy - half, cx + half, cy + half];
+      })()
+    : overview.bounds;
 
   const draw = (ctx: CanvasRenderingContext2D, v: View, w: number, h: number) => {
     ctx.fillStyle = BACKGROUND;
@@ -106,6 +186,7 @@ export function WorldMap2D({ overview, minimaps, areaSize, onPickArea }: WorldMa
       }
     }
     if (wanted.length) minimaps.request(wanted);
+    if (place) drawPlace(ctx, v, place, 0.3, window.devicePixelRatio || 1);
     const r = Math.min(Math.max(v.s * 1.5, 2), 6);
     const xy = new Float32Array(overview.markers.length * 2);
     overview.markers.forEach((m, i) => {
@@ -158,8 +239,9 @@ export function WorldMap2D({ overview, minimaps, areaSize, onPickArea }: WorldMa
     onPickArea(a.x0, a.y0, a.n);
   };
 
-  const { canvasRef, redraw } = useCanvas2D({ bounds, draw, onHover, onClick, fitKey: `world:${overview.world}` });
-  useEffect(redraw, [minimaps.version, areaSize, redraw]);
+  const fitKey = `world:${overview.world}:${framed ? (placeKey ?? 'place') : ''}`;
+  const { canvasRef, redraw } = useCanvas2D({ bounds, draw, onHover, onClick, fitKey });
+  useEffect(redraw, [minimaps.version, areaSize, place, redraw]);
 
   return (
     <div className={styles.box}>
@@ -187,6 +269,8 @@ export interface AreaMap2DProps {
   worldName?: string;
   /** A place to mark (x, y), e.g. the placement a "Show on map" link came from. */
   pin?: [number, number] | null;
+  /** A found place to outline. */
+  place?: PlaceMark | null;
 }
 
 /** A map pin whose point is at (X, Y): a gold head on a short needle, drawn over the markers. */
@@ -217,7 +301,7 @@ export function labelTagKeys(area: Area): string[] {
 }
 
 export function AreaMap2D(props: AreaMap2DProps) {
-  const { area, minimaps, on, showMinimap, showOutlines, staticXY, query, selected, onSelect, worldName, pin } = props;
+  const { area, minimaps, on, showMinimap, showOutlines, staticXY, query, selected, onSelect, worldName, pin, place } = props;
   const styles = useStyles();
   const [tip, setTip] = useState<Tip | null>(null);
   const shownXY = useRef<{ xy: Float32Array; index: Int32Array }>({ xy: new Float32Array(0), index: new Int32Array(0) });
@@ -260,6 +344,7 @@ export function AreaMap2D(props: AreaMap2DProps) {
         }
       }
     }
+    if (place) drawPlace(ctx, v, place, 0.1, dpr);
     if (staticXY) {
       ctx.fillStyle = 'rgba(120, 108, 92, 0.55)';
       ctx.beginPath();
@@ -325,7 +410,7 @@ export function AreaMap2D(props: AreaMap2DProps) {
 
   const fitKey = `area:${JSON.stringify(area.spec)}`;
   const { canvasRef, redraw } = useCanvas2D({ bounds, draw, onHover, onClick, fitKey });
-  useEffect(redraw, [minimaps.version, on, showMinimap, showOutlines, staticXY, query, selected, worldName, pin, redraw]);
+  useEffect(redraw, [minimaps.version, on, showMinimap, showOutlines, staticXY, query, selected, worldName, pin, place, redraw]);
 
   return (
     <div className={styles.box}>

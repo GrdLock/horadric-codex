@@ -19,6 +19,7 @@ pub mod install;
 pub mod layout;
 pub mod logic;
 pub mod map;
+pub mod mapfind;
 pub mod markerdiff;
 pub mod mesh;
 pub mod notebook;

@@ -10,7 +10,7 @@ import * as mapApi from '../map/api';
 import type { AreaMap2DProps, WorldMap2DProps } from '../map/Map2D';
 import type { Map3DProps } from '../map/Map3D';
 import { readyBuild, useFakeLayout } from '../test/fixtures';
-import { defaultOn, problemText, specOf, validateMapSearch } from './MapPage';
+import { defaultOn, placeMark, placeTarget, problemText, specOf, validateMapSearch } from './MapPage';
 
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
@@ -28,17 +28,21 @@ vi.mock('../map/api', async (importOriginal) => ({
   mapArea: vi.fn(),
   mapAreaInstances: vi.fn(),
   mapTextures: vi.fn(),
+  mapFindPlaces: vi.fn(),
+  mapLocatePlace: vi.fn(),
 }));
 
 vi.mock('../map/Map2D', () => ({
-  WorldMap2D: ({ overview, areaSize, onPickArea }: WorldMap2DProps) => (
+  WorldMap2D: ({ overview, areaSize, onPickArea, place }: WorldMap2DProps) => (
     <div data-testid="world-map">
       {overview.name} · {areaSize}
+      <span data-testid="world-place">{place ? `${place.tiles.length} tiles` : 'none'}</span>
       <button onClick={() => onPickArea(-288, -96, areaSize)}>pick area</button>
     </div>
   ),
-  AreaMap2D: ({ on, query, onSelect }: AreaMap2DProps) => (
+  AreaMap2D: ({ on, query, onSelect, place }: AreaMap2DProps) => (
     <div data-testid="area-map">
+      <span data-testid="area-place">{place ? `${place.tiles.length} tiles, ${place.points.length} points` : 'none'}</span>
       <span data-testid="shown">
         {Object.keys(on)
           .filter((k) => on[k])
@@ -138,6 +142,24 @@ const area: mapApi.Area = {
   buildMs: 1200,
 };
 
+const isle: mapApi.PlaceLocation = {
+  place: { sno: 9060, group: 'LevelArea', name: 'Test_Isle_Area', display: '{c_gold}Test Isle{/c}' },
+  spots: [
+    {
+      world: 9001,
+      worldName: 'Test_World',
+      tiles: [
+        [-192, -96],
+        [-96, -96],
+      ],
+      points: [[-150, -50, 0]],
+      bounds: [-192, -96, 0, 0],
+    },
+    { world: 9002, worldName: 'Test_Small_World', tiles: [[0, 0]], points: [], bounds: [0, 0, 96, 96] },
+  ],
+  standaloneScene: false,
+};
+
 function renderAt(path: string) {
   const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
   render(<App router={router} />);
@@ -178,6 +200,28 @@ describe('map helpers', () => {
     expect(defaultOn(props, '3d')).toBe(true);
     expect(defaultOn(area.tags[1], '2d')).toBe(true);
     expect(defaultOn(area.tags[4], '3d')).toBe(false);
+  });
+
+  test('opens a found place on the tiles around it', () => {
+    expect(validateMapSearch({ place: '9060' })).toEqual({ place: 9060 });
+    expect(placeTarget(isle)).toMatchObject({ world: 9001, x0: -288, y0: -192, n: 3, place: 9060, scene: undefined });
+    expect(placeTarget(isle, 1)).toMatchObject({ world: 9002, x0: -96, y0: -96, n: 3, place: 9060 });
+    // wider than the largest area: the whole world, outlined
+    const wide = { ...isle, spots: [{ ...isle.spots[0], tiles: [], bounds: [0, 0, 960, 96] as [number, number, number, number] }] };
+    expect(placeTarget(wide)).toMatchObject({ world: 9001, x0: undefined, place: 9060 });
+    // a world opens whole; a scene no world uses opens on its own
+    const world = { place: { sno: 9001, group: 'World', name: 'Test_World', display: null }, spots: [], standaloneScene: false };
+    expect(placeTarget({ ...world, spots: [{ ...isle.spots[0], tiles: [], points: [], bounds: [0, 0, 0, 0] }] })).toMatchObject({
+      world: 9001,
+      place: undefined,
+    });
+    const room = { place: { sno: 9100, group: 'Scene', name: 'Test_Room', display: null }, spots: [], standaloneScene: true };
+    expect(placeTarget(room)).toMatchObject({ scene: 9100, world: undefined, place: undefined });
+    expect(placeTarget({ ...isle, spots: [] })).toBeNull();
+
+    expect(placeMark(isle, 9001)).toEqual({ tiles: isle.spots[0].tiles, points: isle.spots[0].points });
+    expect(placeMark(isle, 9999)).toBeNull();
+    expect(placeMark(undefined, 9001)).toBeNull();
   });
 
   test('describes what could not be read', () => {
@@ -284,12 +328,67 @@ describe('map page', () => {
 
   test('opens a scene by name', async () => {
     vi.mocked(api.resolveEntity).mockResolvedValue(9100);
+    vi.mocked(mapApi.mapLocatePlace).mockResolvedValue({
+      place: { sno: 9100, group: 'Scene', name: 'Test_Room', display: null },
+      spots: [],
+      standaloneScene: true,
+    });
     const router = renderAt('/map');
     fireEvent.change(await screen.findByRole('textbox', { name: 'Scene' }), { target: { value: 'Test_Room' } });
     fireEvent.click(screen.getByRole('button', { name: 'Open scene' }));
     await waitFor(() => expect(router.state.location.search).toMatchObject({ scene: 9100 }));
     expect(api.resolveEntity).toHaveBeenCalledWith('test-build', 'Scene/Test_Room');
     await waitFor(() => expect(mapApi.mapArea).toHaveBeenCalledWith('test-build', { kind: 'scene', scene: 9100 }));
+  });
+
+  test('the scene box takes a level area SNO and opens it as a place', async () => {
+    vi.mocked(api.resolveEntity).mockResolvedValueOnce(null).mockResolvedValueOnce(9060);
+    vi.mocked(mapApi.mapLocatePlace).mockResolvedValue(isle);
+    const router = renderAt('/map');
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Scene' }), { target: { value: '9060' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Open scene' }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ world: 9001, x0: -288, place: 9060 }));
+  });
+
+  test('finds a place by name and opens it with its tiles outlined', async () => {
+    vi.mocked(mapApi.mapFindPlaces).mockResolvedValue([isle.place]);
+    vi.mocked(mapApi.mapLocatePlace).mockResolvedValue(isle);
+    const router = renderAt('/map');
+    const box = await screen.findByRole('combobox', { name: 'Find a place' });
+    fireEvent.click(box);
+    fireEvent.change(box, { target: { value: 'isle' } });
+    fireEvent.click(await screen.findByRole('option', { name: /Test Isle/ }));
+    expect(mapApi.mapFindPlaces).toHaveBeenCalledWith('test-build', 'isle');
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({ world: 9001, x0: -288, y0: -192, n: 3, place: 9060 }),
+    );
+    expect(await screen.findByTestId('area-place')).toHaveTextContent('2 tiles, 1 points');
+    const panel = screen.getByRole('region', { name: 'Found place' });
+    expect(panel).toHaveTextContent('Test Isle');
+    expect(panel).toHaveTextContent('Area · Test_Isle_Area');
+    expect(panel).toHaveTextContent('2 tiles and 1 marker outlined in gold.');
+
+    // the place's other world
+    fireEvent.click(screen.getByRole('button', { name: 'Test_Small_World' }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ world: 9002, x0: -96, place: 9060 }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(router.state.location.search.place).toBeUndefined());
+    expect(screen.queryByRole('region', { name: 'Found place' })).not.toBeInTheDocument();
+  });
+
+  test('a world view outlines the place too', async () => {
+    vi.mocked(mapApi.mapLocatePlace).mockResolvedValue(isle);
+    renderAt('/map?world=9001&place=9060');
+    expect(await screen.findByTestId('world-place')).toHaveTextContent('2 tiles');
+    expect(await screen.findByRole('region', { name: 'Found place' })).toHaveTextContent('2 tiles and 1 marker');
+  });
+
+  test('says when a place is on no map', async () => {
+    vi.mocked(mapApi.mapLocatePlace).mockResolvedValue({ ...isle, spots: [] });
+    const router = renderAt('/map?place=9060');
+    expect(await screen.findByText(/“Test Isle” isn’t on any world map in this build/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open file' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/entity/test-build/9060'));
   });
 
   test('warns when the install is another version', async () => {
@@ -300,7 +399,19 @@ describe('map page', () => {
     });
     renderAt('/map?world=9001');
     expect(await screen.findByText('Install version differs')).toBeInTheDocument();
-    expect(screen.getByText(/The install is 9\.9\.8\.0; this build is 9\.9\.9\.1/)).toBeInTheDocument();
+    expect(screen.getByText(/The install is 9\.9\.8\.0 and this build is 9\.9\.9\.1\./)).toBeInTheDocument();
+  });
+
+  test('says the install can’t be checked when the build has no version', async () => {
+    vi.mocked(mapApi.mapInstalls).mockResolvedValue({
+      buildVersion: null,
+      current: { install: { ...install, version: '9.9.8.0' }, choice: 'other', versionMatch: false },
+      detected: [install],
+    });
+    renderAt('/map?world=9001');
+    expect(await screen.findByText('Install version can’t be checked')).toBeInTheDocument();
+    expect(screen.getByText(/This build has no version file \(buildVersion\.txt\), so the app can’t tell whether the install \(9\.9\.8\.0\) is the same patch\./)).toBeInTheDocument();
+    expect(screen.queryByText('Install version differs')).not.toBeInTheDocument();
   });
 });
 
@@ -328,5 +439,17 @@ describe('map settings', () => {
     expect(await screen.findByText('Different version')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Detect automatically' }));
     await waitFor(() => expect(mapApi.mapSetInstall).toHaveBeenCalledWith('test-build', null));
+  });
+
+  test('says the version can’t be checked when the build has none', async () => {
+    vi.mocked(mapApi.mapInstalls).mockResolvedValue({
+      buildVersion: null,
+      current: { install: { ...install, version: '9.9.8.0' }, choice: 'other', versionMatch: false },
+      detected: [install],
+    });
+    renderAt('/settings');
+    expect(await screen.findByText("Can't check version")).toBeInTheDocument();
+    expect(screen.queryByText('Different version')).not.toBeInTheDocument();
+    expect(screen.getByText(/This build has no version file \(buildVersion\.txt\), so the install can’t be checked against it\./)).toBeInTheDocument();
   });
 });

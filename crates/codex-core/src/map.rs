@@ -38,7 +38,7 @@ pub const MAX_TILES: u32 = 7;
 pub const INSTANCE_BYTES: usize = 44;
 /// Layers that hold nothing drawable.
 const SKIP_LAYERS: &[&str] = &["(Lighting)", "(Audio)", "(Cameras)", "(VFX)"];
-const SCENE_CHUNK_PATH: &str = ".ptServerData[].ptSceneChunks[].snoname";
+pub(crate) const SCENE_CHUNK_PATH: &str = ".ptServerData[].ptSceneChunks[].snoname";
 const WORLD_SET_PATH: &str = ".arWorldMarkerSets[].snoMarkerSet";
 /// Zone-set instances this far outside the area are still kept (big props straddle the edge).
 const ZONE_PAD: f64 = 8.0;
@@ -46,7 +46,7 @@ const ZONE_PAD: f64 = 8.0;
 // ---- the parts of the export the walk reads -------------------------------------------------------------
 
 /// A list that the export may write as an array, a single object or null.
-fn list<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
+pub(crate) fn list<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
 where
     D: Deserializer<'de>,
     T: Deserialize<'de>,

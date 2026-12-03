@@ -1782,6 +1782,8 @@ pub fn run() {
             map::map_set_install,
             map::map_worlds,
             map::map_world_overview,
+            map::map_find_places,
+            map::map_locate_place,
             map::map_area,
             map::map_area_instances,
             map::map_models,

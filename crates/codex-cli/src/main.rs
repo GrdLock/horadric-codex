@@ -428,6 +428,21 @@ enum MapCommand {
         #[arg(long)]
         build: Option<String>,
     },
+    /// Worlds, zones, level areas and scenes whose name or in-game name contains the text (or with that SNO id).
+    Find {
+        query: String,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+        #[arg(long)]
+        build: Option<String>,
+    },
+    /// Where a world, zone, level area or scene lies: the world tiles it covers and its global markers.
+    Place {
+        /// SNO id, Group/Name or name.
+        key: String,
+        #[arg(long)]
+        build: Option<String>,
+    },
     /// A world's tiles, minimaps and global markers (summary; --full prints everything).
     World {
         key: String,
@@ -1547,11 +1562,18 @@ fn open_map_build(
         .filter(|i| i.install.usable())
         .map(|i| {
             if !i.version_match {
-                eprintln!(
-                    "hcodex: the install is version {} but the build is {}",
-                    i.install.version.as_deref().unwrap_or("?"),
-                    b.version.as_deref().unwrap_or("?")
-                );
+                match (i.install.version.as_deref(), b.version.as_deref()) {
+                    (Some(iv), Some(bv)) => {
+                        eprintln!("hcodex: the install is version {iv} but the build is {bv}")
+                    }
+                    (iv, None) => eprintln!(
+                        "hcodex: the build has no version file, so the install{} can't be checked against it",
+                        iv.map(|v| format!(" ({v})")).unwrap_or_default()
+                    ),
+                    (None, Some(_)) => eprintln!(
+                        "hcodex: the install's version can't be read, so it can't be checked against the build"
+                    ),
+                }
             }
             PathBuf::from(i.install.path)
         }),
@@ -1841,6 +1863,37 @@ fn run_map(command: MapCommand) -> Result<String> {
             let b = pick_build(&dir, build.as_deref())?;
             let conn = schema::open_read(&registry::db_path(&dir, &b.id))?;
             serde_json::to_string_pretty(&map::worlds(&conn)?)?
+        }
+        MapCommand::Find {
+            query,
+            limit,
+            build,
+        } => {
+            let dir = builds_dir()?;
+            let b = pick_build(&dir, build.as_deref())?;
+            let conn = schema::open_read(&registry::db_path(&dir, &b.id))?;
+            serde_json::to_string_pretty(&codex_core::mapfind::find_places(&conn, &query, limit)?)?
+        }
+        MapCommand::Place { key, build } => {
+            let dir = builds_dir()?;
+            let b = pick_build(&dir, build.as_deref())?;
+            let conn = schema::open_read(&registry::db_path(&dir, &b.id))?;
+            let root = src(&b)?;
+            let shared = SharedPayloads::load(&root);
+            let assets = Assets::new(&conn, &root, None, &shared);
+            let sno = match key.parse::<i64>() {
+                Ok(n) => n,
+                Err(_) => resolve_key(&conn, &key)?,
+            };
+            let cache = PlacementCache::new();
+            let globals = codex_core::placement::global_markers_of(&conn, &root, &cache)?;
+            let loc = codex_core::mapfind::locate_place(
+                &assets,
+                &conn,
+                globals.as_deref().map(Vec::as_slice),
+                sno,
+            )?;
+            serde_json::to_string_pretty(&loc)?
         }
         MapCommand::World { key, build, full } => {
             let dir = builds_dir()?;

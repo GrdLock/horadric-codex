@@ -15,6 +15,11 @@ export function worldOnMap(build: string, world: number): MapSearch {
   return { build, world };
 }
 
+/** A zone or level area: the map finds the world tiles it covers and outlines them. */
+export function placeLink(build: string, place: number): MapSearch {
+  return { build, place };
+}
+
 /** One scene (a dungeon room, an arena) on its own. */
 export function sceneOnMap(build: string, scene: number): MapSearch {
   return { build, scene };

@@ -182,6 +182,48 @@ export async function mapWorldOverview(buildId: string, world: number): Promise<
   return invoke<WorldOverview>('map_world_overview', { buildId, world });
 }
 
+// ---- places --------------------------------------------------------------------------------------------
+
+/** A world, zone, level area or scene found by name. */
+export interface PlaceHit {
+  sno: number;
+  /** World, Subzone, LevelArea or Scene. */
+  group: string;
+  name: string;
+  /** In-game name (StringList markup kept). */
+  display: string | null;
+}
+
+/** Where a place lies in one world. */
+export interface PlaceSpot {
+  world: number;
+  worldName: string;
+  /** Lower-left corners of the tiles it covers. */
+  tiles: [number, number][];
+  /** Global markers in it. */
+  points: [number, number, number][];
+  /** x0, y0, x1, y1 around the tiles and points (all zero for a whole world). */
+  bounds: [number, number, number, number];
+}
+
+export interface PlaceLocation {
+  place: PlaceHit;
+  /** Most tiles first. */
+  spots: PlaceSpot[];
+  /** A scene no world uses: open it on its own. */
+  standaloneScene: boolean;
+}
+
+export async function mapFindPlaces(buildId: string, query: string, limit = 30): Promise<PlaceHit[]> {
+  if (!inTauri()) return [];
+  return invoke<PlaceHit[]>('map_find_places', { buildId, query, limit });
+}
+
+export async function mapLocatePlace(buildId: string, sno: number): Promise<PlaceLocation> {
+  if (!inTauri()) throw new Error(NOT_IN_APP);
+  return invoke<PlaceLocation>('map_locate_place', { buildId, sno });
+}
+
 export async function mapArea(buildId: string, spec: AreaSpec): Promise<Area> {
   if (!inTauri()) throw new Error(NOT_IN_APP);
   return invoke<Area>('map_area', { buildId, spec });

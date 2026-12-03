@@ -17,6 +17,7 @@ use codex_core::assets::{Assets, LoadedModel, LoadedTexture, Problem, SharedPayl
 use codex_core::casc::Casc;
 use codex_core::install::{self, BuildInstall, InstallInfo};
 use codex_core::map::{self, Area, AreaSpec};
+use codex_core::mapfind;
 use codex_core::mesh::Heightfield;
 use codex_core::placement::{self, PlacementCache};
 use codex_core::source::Source;
@@ -330,6 +331,40 @@ pub async fn map_world_overview(
             globals.as_deref().map(Vec::as_slice),
         )
         .map_err(anyhow_err)
+    })
+    .await
+}
+
+/// Worlds, zones, level areas and scenes whose name, display name or SNO matches `query`, best first.
+#[tauri::command]
+pub async fn map_find_places(
+    build_id: String,
+    query: String,
+    limit: Option<usize>,
+) -> CmdResult<Vec<mapfind::PlaceHit>> {
+    blocking(move || {
+        let (conn, _) = open_build(checked_id(&build_id)?)?;
+        mapfind::find_places(&conn, &query, limit.unwrap_or(30).min(200)).map_err(anyhow_err)
+    })
+    .await
+}
+
+/// Where a world, zone, level area or scene lies: its tiles and global markers, per world.
+#[tauri::command]
+pub async fn map_locate_place(
+    state: State<'_, Arc<MapState>>,
+    places: State<'_, Arc<PlacementCache>>,
+    build_id: String,
+    sno: i64,
+) -> CmdResult<mapfind::PlaceLocation> {
+    let (state, places) = (state.inner().clone(), places.inner().clone());
+    blocking(move || {
+        let c = ctx(&state, &build_id, false)?;
+        let globals =
+            placement::global_markers_of(&c.conn, &c.root, &places).map_err(anyhow_err)?;
+        let assets = Assets::new(&c.conn, &c.root, None, &c.shared);
+        mapfind::locate_place(&assets, &c.conn, globals.as_deref().map(Vec::as_slice), sno)
+            .map_err(anyhow_err)
     })
     .await
 }
