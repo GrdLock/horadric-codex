@@ -1792,6 +1792,69 @@ fn line(out: &mut String, indent: usize, s: &str) {
     out.push('\n');
 }
 
+/// Phase type 1 is the hidden start trigger (rules/enums.seed.toml, QuestPhase.eType).
+const START_TRIGGER: i64 = 1;
+
+/// Phase indices in flow order, as the Logic view lays them out (`flowLayout.ts`): breadth-first from the start
+/// trigger along each phase's links, then linked phases the start can't reach (file order, each walked the same
+/// way), then phases with no links at all.
+pub fn flow_order(phases: &[QuestPhase]) -> Vec<usize> {
+    let index: HashMap<i64, usize> = phases.iter().enumerate().map(|(i, p)| (p.uid, i)).collect();
+    let mut out: Vec<Vec<usize>> = vec![Vec::new(); phases.len()];
+    let mut incoming = vec![0usize; phases.len()];
+    for (i, p) in phases.iter().enumerate() {
+        for to in p.sets.iter().flat_map(|s| &s.goes_to) {
+            if let Some(&j) = index.get(to)
+                && !out[i].contains(&j)
+            {
+                out[i].push(j);
+                incoming[j] += 1;
+            }
+        }
+    }
+    let linked = |i: usize| !out[i].is_empty() || incoming[i] > 0;
+    let mut starts: Vec<usize> = (0..phases.len())
+        .filter(|&i| phases[i].kind_value == START_TRIGGER && linked(i))
+        .collect();
+    if starts.is_empty() {
+        starts = (0..phases.len())
+            .filter(|&i| linked(i) && incoming[i] == 0)
+            .collect();
+    }
+    if starts.is_empty() {
+        starts.extend((0..phases.len()).find(|&i| linked(i)));
+    }
+    let mut seen = vec![false; phases.len()];
+    let mut order = Vec::with_capacity(phases.len());
+    let mut bfs = |from: &[usize], seen: &mut Vec<bool>, order: &mut Vec<usize>| {
+        let mut queue = std::collections::VecDeque::new();
+        for &s in from {
+            if !seen[s] {
+                seen[s] = true;
+                order.push(s);
+            }
+            queue.push_back(s);
+        }
+        while let Some(i) = queue.pop_front() {
+            for &j in &out[i] {
+                if !seen[j] {
+                    seen[j] = true;
+                    order.push(j);
+                    queue.push_back(j);
+                }
+            }
+        }
+    };
+    bfs(&starts, &mut seen, &mut order);
+    for i in 0..phases.len() {
+        if !seen[i] && linked(i) {
+            bfs(&[i], &mut seen, &mut order);
+        }
+    }
+    order.extend((0..phases.len()).filter(|&i| !seen[i]));
+    order
+}
+
 fn plain_quest(q: &QuestFlow, out: &mut String) {
     if let Some(c) = &q.start_condition {
         line(out, 0, &format!("Starts when: {}", link_name(c)));
@@ -1800,7 +1863,7 @@ fn plain_quest(q: &QuestFlow, out: &mut String) {
         let names: Vec<String> = q.required_quests.iter().map(link_name).collect();
         line(out, 0, &format!("Needs completed: {}", names.join(", ")));
     }
-    for ph in &q.phases {
+    for ph in flow_order(&q.phases).into_iter().map(|i| &q.phases[i]) {
         let mut head = format!(
             "Phase {} [{}]",
             ph.uid,
@@ -2000,6 +2063,37 @@ pub fn plain_tree(nodes: &[CondNode], indent: usize, out: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phases_in_flow_order() {
+        let phase = |uid: i64, kind_value: i64, goes_to: &[i64]| QuestPhase {
+            uid,
+            kind: Part::Text {
+                text: String::new(),
+            },
+            kind_value,
+            text: None,
+            sets: vec![CallbackSet {
+                uid: 1,
+                goes_to: goes_to.to_vec(),
+                callbacks: Vec::new(),
+            }],
+            linked_from: Vec::new(),
+        };
+        // File order 0, 11, 21, 34, 50; 34 is the start trigger, 50 has no links.
+        let phases = vec![
+            phase(0, 2, &[11]),
+            phase(11, 2, &[21]),
+            phase(21, 3, &[]),
+            phase(34, 1, &[0]),
+            phase(50, 2, &[]),
+        ];
+        let uids: Vec<i64> = flow_order(&phases)
+            .into_iter()
+            .map(|i| phases[i].uid)
+            .collect();
+        assert_eq!(uids, vec![34, 0, 11, 21, 50]);
+    }
 
     #[test]
     fn templates_parse() {
