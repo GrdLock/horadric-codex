@@ -19,6 +19,9 @@ vi.mock('../api', async (importOriginal) => {
     compareFile: vi.fn(),
     compareJobs: vi.fn(),
     comparePatterns: vi.fn(),
+    compareMarkers: vi.fn(),
+    compareMarkerFile: vi.fn(),
+    compareGlobalMarkers: vi.fn(),
     startCompareFields: vi.fn(),
   };
 });
@@ -49,6 +52,7 @@ const summary: api.CompareSummary = {
   filePassMs: 1800,
   rulesVersion: 1,
   rulesOutdated: false,
+  markersPending: 0,
   totals: counts({ identical: 900, modified: 5, added: 3, removed: 1, real: 2, noise: 2, same: 1 }),
   groups: [
     { grp: 1, group: 'Quest', art: false, ...counts({ identical: 100, modified: 3, added: 2, real: 2, noise: 1 }) },
@@ -92,6 +96,7 @@ beforeEach(() => {
   vi.mocked(api.groupCounts).mockResolvedValue([]);
   vi.mocked(api.compareSummary).mockResolvedValue(summary);
   vi.mocked(api.compareJobs).mockResolvedValue([]);
+  vi.mocked(api.compareMarkerFile).mockResolvedValue(null);
   vi.mocked(api.compareChanges).mockImplementation(async (_a, _b, query) => ({
     total: query.verdict === 'real' ? 1 : 0,
     offset: 0,
@@ -189,6 +194,102 @@ describe('compare page', () => {
     await vi.waitFor(() =>
       expect(api.comparePatterns).toHaveBeenLastCalledWith('older-build', 'test-build', expect.objectContaining({ fieldsOnly: true })),
     );
+  });
+
+  test('lists marker changes and global markers', async () => {
+    const diff: api.MarkerDiff = {
+      markersA: 10,
+      markersB: 11,
+      moved: 1,
+      top: [{ path: '.snoCampaignEnableCondition.name', old: 'Test_Cond_Old', new: 'Test_Cond_New' }],
+      added: [{ name: 'Actor:Test_Vendor', at: [[1.25, 2, 0]] }],
+      removed: [],
+      changed: [],
+    };
+    vi.mocked(api.compareMarkers).mockResolvedValue({
+      compared: 4,
+      pending: 0,
+      errors: 0,
+      gameplay: true,
+      sets: [{ id: 21, name: 'Test_Zone (Public)', diff }],
+    });
+    vi.mocked(api.compareGlobalMarkers).mockResolvedValue({
+      entriesA: 2,
+      entriesB: 3,
+      changes: [
+        {
+          kind: 'added',
+          entry: {
+            markerSet: 'Test_Zone (Quest)',
+            pathId: 1,
+            actor: 'Test_Portal',
+            world: 'Test_World',
+            worldSno: 9001,
+            enable: null,
+            dest: 'Test_Dungeon',
+            archetype: null,
+            visibility: null,
+            gizmo: null,
+            objective: null,
+            flags: null,
+            hiddenIcon: null,
+            pos: [-12.3, 45.6, 7],
+          },
+          fields: [],
+        },
+      ],
+    });
+    vi.mocked(api.compareMarkerFile).mockResolvedValue({
+      pending: false,
+      error: null,
+      diff: {
+        ...diff,
+        added: [...diff.added, { name: 'Light:Test_Lamp', at: [[0, 0, 0]] }],
+      },
+      hidden: 1,
+    });
+    const markerChange: api.Change = { ...questChange, id: 21, group: 'MarkerSet', name: 'Test_Zone (Public)' };
+    vi.mocked(api.compareFile).mockResolvedValue({ change: markerChange, rows: [], strings: null });
+
+    const router = renderAt('/compare?a=older-build&b=test-build&view=markers');
+    expect(await screen.findByText('Test_Zone (Quest)')).toBeInTheDocument();
+    expect(screen.getByText('2 → 3 entries · 1 changed')).toBeInTheDocument();
+    expect(screen.getByText(/leads to Test_Dungeon/)).toBeInTheDocument();
+    expect(screen.getByText('1 of 4 modified sets')).toBeInTheDocument();
+    expect(screen.getByText('1 added · 1 set setting')).toBeInTheDocument();
+    expect(api.compareMarkers).toHaveBeenCalledWith('older-build', 'test-build', false, undefined);
+
+    fireEvent.click(screen.getByLabelText('Show on map'));
+    expect(router.state.location.pathname).toBe('/map');
+    expect(router.state.location.search).toMatchObject({ build: 'test-build', world: 9001, px: -12.3 });
+  });
+
+  test('a marker set diff shows its markers, gameplay first', async () => {
+    const markerChange: api.Change = { ...questChange, id: 21, group: 'MarkerSet', name: 'Test_Zone (Public)' };
+    vi.mocked(api.compareFile).mockResolvedValue({ change: markerChange, rows: [], strings: null });
+    vi.mocked(api.compareMarkerFile).mockResolvedValue({
+      pending: false,
+      error: null,
+      diff: {
+        markersA: 10,
+        markersB: 12,
+        moved: 0,
+        top: [],
+        added: [
+          { name: 'Actor:Test_Vendor', at: [[1.25, 2, 0]] },
+          { name: 'Light:Test_Lamp', at: [[0, 0, 0]] },
+        ],
+        removed: [],
+        changed: [],
+      },
+      hidden: 1,
+    });
+    renderAt('/compare?a=older-build&b=test-build&change=21');
+    expect(await screen.findByText('10 → 12 markers')).toBeInTheDocument();
+    expect(screen.getByText(/Actor:Test_Vendor ×1/)).toBeInTheDocument();
+    expect(screen.queryByText(/Light:Test_Lamp/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Show lights, decals, effects and baked data (1)'));
+    expect(screen.getByText(/Light:Test_Lamp/)).toBeInTheDocument();
   });
 
   test('offers the field diff when modified files are pending', async () => {

@@ -37,7 +37,8 @@ the [Getting started](#getting-started) section walks you through it. If you hav
   - worlds with a "How do I get in?" view that lists the portals leading there and the conditions that gate them.
 - **Compare two builds**: added, removed, renamed and modified files, and for each modified file whether anything
   changed beyond formatting noise, down to the field and the word. Files changed the same way are grouped into
-  patterns, so one edit made to 40 files reads as one entry.
+  patterns, so one edit made to 40 files reads as one entry. Marker sets are also compared marker by marker
+  (what was placed, removed or moved), and every entrance in the global markers is checked.
 - **See where things are placed**: the marker sets and global markers that put an actor in the world, with world
   coordinates and the conditions that switch them on.
 - **Look at the map in 2D or 3D**: every tile, marker and placed object of a world or a dungeon room, including
@@ -189,6 +190,13 @@ Filter by group, kind of change or file name, and open a file to see a side-by-s
 **Patterns** groups the files with real changes by their first five changes, so files edited the same way sit
 together ("40 files: changed `eRefundCostCurrencyType` 0 → 98, …"). Turn on **Group by changed fields only** to
 ignore the values and group files that changed the same fields in different ways.
+
+**Markers** lists every global marker (entrances, waypoints, hidden caches) that was added, removed or changed,
+with a map button for each, and every modified marker set whose markers changed: objects placed or removed,
+markers moved, and changes to the conditions that switch a layer on. Markers are matched by what they place and
+where, so renumbered marker IDs don't count. By default it shows gameplay changes only; turn on **Show lights,
+decals, effects and baked data** for everything. Opening a marker set shows the same marker summary above its
+field diff. The marker comparison runs right after the field diff and takes well under a minute.
 Results are saved, so reopening a comparison is instant. Home also shows what changed in the selected build since
 another one.
 
@@ -314,6 +322,8 @@ hcodex hash Alpha_Row                                     # the ×33 hash used f
 hcodex compare "3.2.4 live" "3.3.0 live" --fields         # pair the files, then diff the modified ones
 hcodex compare "3.2.4 live" "3.3.0 live" --verdict real --group Quest
 hcodex compare "3.2.4 live" "3.3.0 live" --patterns --group Quest   # files grouped by what changed
+hcodex compare "3.2.4 live" "3.3.0 live" --markers                  # marker sets with gameplay changes
+hcodex compare "3.2.4 live" "3.3.0 live" --global-markers           # entrances added, removed, changed
 hcodex diff QST_Example --build "3.3.0 live" --vs "3.2.4 live"
 hcodex validate --build "3.3.0 live"                      # check references against d4data's list
 hcodex casc installs                                      # Diablo IV installs found on this PC

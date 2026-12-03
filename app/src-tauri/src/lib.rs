@@ -16,7 +16,7 @@ use codex_core::graph;
 use codex_core::logic;
 use codex_core::placement::{self, PlacementCache};
 use codex_core::rusqlite::Connection;
-use codex_core::{index, layout, paths, patterns, registry, schema, search};
+use codex_core::{index, layout, markerdiff, paths, patterns, registry, schema, search};
 use serde::{Deserialize, Serialize};
 use tauri::window::{Effect, EffectsBuilder};
 use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewWindow};
@@ -802,6 +802,47 @@ struct FileCompare {
 }
 
 /// One change with its field diff (computed now if the background pass hasn't reached it yet).
+/// Marker sets whose markers changed: gameplay changes only unless `all`.
+#[tauri::command]
+async fn compare_markers(
+    a: String,
+    b: String,
+    all: Option<bool>,
+    text: Option<String>,
+) -> CmdResult<markerdiff::MarkerReport> {
+    blocking(move || {
+        let db = compare_db(&a, &b)?;
+        let conn = compare::open_read(&db).map_err(anyhow_err)?;
+        markerdiff::marker_report(&conn, !all.unwrap_or(false), text.as_deref()).map_err(anyhow_err)
+    })
+    .await
+}
+
+/// The marker comparison of one changed MarkerSet (`None` for other files).
+#[tauri::command]
+async fn compare_marker_file(
+    a: String,
+    b: String,
+    id: i64,
+) -> CmdResult<Option<markerdiff::MarkerFile>> {
+    blocking(move || {
+        let db = compare_db(&a, &b)?;
+        markerdiff::marker_file(&compare::open_read(&db).map_err(anyhow_err)?, id)
+            .map_err(anyhow_err)
+    })
+    .await
+}
+
+/// Every global marker (entrance, waypoint, cache) added, removed or changed between two builds.
+#[tauri::command]
+async fn compare_global_markers(a: String, b: String) -> CmdResult<markerdiff::GmReport> {
+    blocking(move || {
+        let (root_a, root_b) = (build_root(&a)?, build_root(&b)?);
+        markerdiff::global_marker_changes(&root_a, &root_b).map_err(anyhow_err)
+    })
+    .await
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PatternQuery {
@@ -920,7 +961,7 @@ fn start_compare_fields(
                     {
                         job.progress = Some(p.clone());
                     }
-                    if p.phase == FieldPhase::Diffing {
+                    if matches!(p.phase, FieldPhase::Diffing | FieldPhase::Markers) {
                         let _ = app.emit(
                             COMPARE_EVENT,
                             CompareEvent::Progress {
@@ -931,17 +972,18 @@ fn start_compare_fields(
                         );
                     }
                 };
-                compare::run_fields(
-                    &compare::FieldRequest {
-                        db_path: &db,
-                        a_root: &root_a,
-                        b_root: &root_b,
-                        threads: None,
-                    },
-                    &cancel,
-                    &report,
-                )
-                .map_err(anyhow_err)
+                let req = compare::FieldRequest {
+                    db_path: &db,
+                    a_root: &root_a,
+                    b_root: &root_b,
+                    threads: None,
+                };
+                let fields = compare::run_fields(&req, &cancel, &report).map_err(anyhow_err)?;
+                if fields.phase == FieldPhase::Cancelled {
+                    return Ok(fields);
+                }
+                // then the markers of the modified marker sets
+                markerdiff::run_markers(&req, &cancel, &report).map_err(anyhow_err)
             })();
             if let Ok(mut map) = jobs.inner.lock() {
                 map.remove(&job_key);
@@ -1106,6 +1148,9 @@ pub fn run() {
             compare_changes,
             compare_file,
             compare_patterns,
+            compare_markers,
+            compare_marker_file,
+            compare_global_markers,
             compare_change_for,
             compare_jobs,
             start_compare_fields,

@@ -16,6 +16,7 @@ pub mod install;
 pub mod layout;
 pub mod logic;
 pub mod map;
+pub mod markerdiff;
 pub mod mesh;
 pub mod paths;
 pub mod patterns;

@@ -149,7 +149,7 @@ pub fn db_path(compare_dir: &Path, a: &str, b: &str) -> PathBuf {
     compare_dir.join(format!("{a}__{b}.sqlite"))
 }
 
-fn open_write(path: &Path) -> Result<Connection> {
+pub(crate) fn open_write(path: &Path) -> Result<Connection> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -522,6 +522,8 @@ fn store_pairing(conn: &Connection, a: &SideFiles, b: &SideFiles, pairing: &Pair
 #[serde(rename_all = "camelCase")]
 pub enum FieldPhase {
     Diffing,
+    /// Comparing the markers of modified MarkerSets (after the field diff).
+    Markers,
     Done,
     Cancelled,
 }
@@ -552,13 +554,20 @@ struct Pending {
     bytes: u64,
 }
 
-struct Budget {
+pub(crate) struct Budget {
     used: Mutex<u64>,
     freed: Condvar,
 }
 
 impl Budget {
-    fn take(&self, n: u64) {
+    pub(crate) fn new() -> Budget {
+        Budget {
+            used: Mutex::new(0),
+            freed: Condvar::new(),
+        }
+    }
+
+    pub(crate) fn take(&self, n: u64) {
         let mut used = self.used.lock().unwrap_or_else(|e| e.into_inner());
         while *used > 0 && *used + n > BYTE_BUDGET {
             used = self.freed.wait(used).unwrap_or_else(|e| e.into_inner());
@@ -566,7 +575,7 @@ impl Budget {
         *used += n;
     }
 
-    fn give(&self, n: u64) {
+    pub(crate) fn give(&self, n: u64) {
         let mut used = self.used.lock().unwrap_or_else(|e| e.into_inner());
         *used -= n;
         self.freed.notify_all();
@@ -713,10 +722,7 @@ pub fn run_fields(
         .unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get()))
         .max(1);
     let next = AtomicUsize::new(0);
-    let budget = Budget {
-        used: Mutex::new(0),
-        freed: Condvar::new(),
-    };
+    let budget = Budget::new();
     let (tx, rx) = crossbeam_channel::bounded::<(usize, Result<Diff, String>)>(256);
     let mut writer = Writer {
         conn: &conn,
@@ -855,6 +861,8 @@ pub struct Summary {
     pub rules_version: i64,
     /// Field diffs were made with older rules and will be redone on the next run.
     pub rules_outdated: bool,
+    /// Modified marker sets whose markers haven't been compared yet.
+    pub markers_pending: i64,
     pub totals: Counts,
     pub groups: Vec<GroupDelta>,
 }
@@ -947,6 +955,7 @@ pub fn summary(conn: &Connection) -> Result<Summary> {
         file_pass_ms: meta("file_pass_ms").and_then(|v| v.parse().ok()),
         rules_version: RULES_VERSION,
         rules_outdated,
+        markers_pending: crate::markerdiff::pending(conn)?,
         totals,
         groups,
     })

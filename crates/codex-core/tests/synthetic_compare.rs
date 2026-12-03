@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicBool;
 
 use codex_core::compare::{self, FieldPhase, Filter};
 use codex_core::index::{self, IndexRequest, Progress};
+use codex_core::markerdiff;
 use codex_core::patterns::{self, PatternFilter};
 use codex_core::{registry, schema};
 use serde_json::{Value, json};
@@ -201,6 +202,42 @@ fn compares_two_builds() {
     assert_eq!(fd.rows.len(), 1);
     assert_eq!(fd.rows[0].path, ".tMarkerSet[].nID");
     assert_eq!(fd.rows[0].noise, Some("marker ID"));
+
+    // Markers: the set is compared marker by marker; a renumbered ID isn't a marker change.
+    assert_eq!(markerdiff::pending(&conn).unwrap(), 1);
+    assert!(
+        markerdiff::marker_file(&conn, markers.id)
+            .unwrap()
+            .unwrap()
+            .pending
+    );
+    let mp = markerdiff::run_markers(
+        &compare::FieldRequest {
+            db_path: &db,
+            a_root: &fixture(),
+            b_root: &src_b,
+            threads: Some(2),
+        },
+        &AtomicBool::new(false),
+        &|_| {},
+    )
+    .unwrap();
+    assert_eq!(
+        (mp.phase, mp.files_total, mp.errors),
+        (FieldPhase::Done, 1, 0)
+    );
+    assert_eq!(markerdiff::pending(&conn).unwrap(), 0);
+    let mf = markerdiff::marker_file(&conn, markers.id).unwrap().unwrap();
+    assert!(!mf.pending && mf.diff.is_empty());
+    assert!(mf.diff.markers_a > 0 && mf.diff.markers_a == mf.diff.markers_b);
+    let report = markerdiff::marker_report(&conn, false, None).unwrap();
+    assert_eq!((report.compared, report.sets.len()), (1, 0));
+    // other files aren't marker sets
+    assert!(
+        markerdiff::marker_file(&conn, verdict_of("Item_Test_Lantern").id)
+            .unwrap()
+            .is_none()
+    );
 
     // Only real changes are listed by default; the StringList is the one.
     let real = compare::changes(

@@ -686,6 +686,8 @@ export interface CompareSummary {
   filePassMs: number | null;
   rulesVersion: number;
   rulesOutdated: boolean;
+  /** Modified marker sets whose markers haven't been compared yet. */
+  markersPending: number;
   totals: CompareCounts;
   groups: GroupDelta[];
 }
@@ -754,7 +756,7 @@ export interface FileCompare {
   strings: StringDiff | null;
 }
 
-export type FieldPhase = 'diffing' | 'done' | 'cancelled';
+export type FieldPhase = 'diffing' | 'markers' | 'done' | 'cancelled';
 
 export interface FieldProgress {
   phase: FieldPhase;
@@ -834,6 +836,108 @@ export interface PatternQuery {
 export async function comparePatterns(a: string, b: string, query: PatternQuery): Promise<PatternReport> {
   requireTauri();
   return invoke<PatternReport>('compare_patterns', { a, b, query });
+}
+
+export interface FieldChange {
+  path: string;
+  /** Empty when the field is new. */
+  old: string;
+  /** Empty when the field is gone. */
+  new: string;
+}
+
+export type V3 = [number, number, number];
+
+/** Markers of one kind added or removed, with their positions. */
+export interface Placed {
+  /** `Group:Name`, or `typeN` for a marker without a file. */
+  name: string;
+  at: V3[];
+}
+
+export interface MarkerChange {
+  name: string;
+  at: V3;
+  /** Where it is in the newer build when it also moved. */
+  to: V3 | null;
+  rows: FieldChange[];
+}
+
+export interface MarkerDiff {
+  markersA: number;
+  markersB: number;
+  moved: number;
+  /** The set's own fields (layer conditions and the like). */
+  top: FieldChange[];
+  added: Placed[];
+  removed: Placed[];
+  changed: MarkerChange[];
+}
+
+export interface MarkerReport {
+  compared: number;
+  pending: number;
+  errors: number;
+  gameplay: boolean;
+  sets: { id: number; name: string; diff: MarkerDiff }[];
+}
+
+export interface MarkerFile {
+  pending: boolean;
+  error: string | null;
+  diff: MarkerDiff;
+  /** Entries the gameplay view hides. */
+  hidden: number;
+}
+
+export interface GmEntry {
+  markerSet: string | null;
+  pathId: number | null;
+  actor: string | null;
+  world: string | null;
+  worldSno: number | null;
+  enable: string | null;
+  dest: string | null;
+  archetype: string | null;
+  visibility: string | null;
+  gizmo: string | null;
+  objective: string | null;
+  flags: string | null;
+  hiddenIcon: string | null;
+  pos: V3 | null;
+}
+
+export type GmKind = 'added' | 'removed' | 'changed' | 'other';
+
+export interface GmChange {
+  kind: GmKind;
+  /** The newer entry (the older one for a removal). */
+  entry: GmEntry;
+  fields: { field: string; old: string | null; new: string | null }[];
+}
+
+export interface GmReport {
+  entriesA: number;
+  entriesB: number;
+  changes: GmChange[];
+}
+
+/** Marker sets whose markers changed; gameplay changes only unless `all`. */
+export async function compareMarkers(a: string, b: string, all: boolean, text?: string): Promise<MarkerReport> {
+  requireTauri();
+  return invoke<MarkerReport>('compare_markers', { a, b, all, text: text ?? null });
+}
+
+/** The marker comparison of one changed MarkerSet (null for other files). */
+export async function compareMarkerFile(a: string, b: string, id: number): Promise<MarkerFile | null> {
+  requireTauri();
+  return invoke<MarkerFile | null>('compare_marker_file', { a, b, id });
+}
+
+/** Every global marker (entrance, waypoint, cache) added, removed or changed. */
+export async function compareGlobalMarkers(a: string, b: string): Promise<GmReport> {
+  requireTauri();
+  return invoke<GmReport>('compare_global_markers', { a, b });
 }
 
 export async function compareFile(a: string, b: string, id: number): Promise<FileCompare | null> {

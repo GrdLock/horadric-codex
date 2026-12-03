@@ -23,6 +23,7 @@ import { formatBytes, formatCount } from '../../format';
 import { groupColor } from '../../groups';
 import { wordDiff } from './wordDiff';
 import { StatusBadge, VerdictBadge } from './badges';
+import { MarkerSection } from './MarkerChanges';
 
 const useStyles = makeStyles({
   wrap: { display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 },
@@ -291,6 +292,9 @@ export function ChangeDetail({
       )}
       {data.strings && data.strings.changes.length > 0 && (
         <TextChanges changes={data.strings.changes} unchanged={data.strings.unchanged} />
+      )}
+      {c.group.toLowerCase() === 'markerset' && (c.status === 'modified' || c.status === 'renamed') && !c.contentSame && (
+        <MarkerSection a={a.id} b={b.id} changeId={c.id} />
       )}
       {c.diffState === 'done' && <FieldChanges key={c.id} change={c} rows={data.rows} />}
     </div>

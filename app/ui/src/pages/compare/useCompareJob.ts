@@ -3,7 +3,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { cancelCompareFields, compareJobs, onCompareEvent, startCompareFields, type FieldProgress } from '../../api';
 
-const COMPARE_KEYS = new Set(['compareSummary', 'compareChanges', 'compareFile']);
+const COMPARE_KEYS = new Set([
+  'compareSummary',
+  'compareChanges',
+  'compareFile',
+  'comparePatterns',
+  'compareMarkers',
+  'compareMarkerFile',
+]);
 
 /** Refetches everything shown for a pair of builds. */
 export function refreshCompare(queryClient: QueryClient, a: string, b: string, keys = COMPARE_KEYS) {

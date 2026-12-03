@@ -17,7 +17,7 @@ use codex_core::entity::{self, RefKind};
 use codex_core::enums::{self, EnumTable};
 use codex_core::graph::{self, Direction, GraphRequest};
 use codex_core::placement::PlacementCache;
-use codex_core::{index, install, layout, logic, map, paths, registry, schema, search};
+use codex_core::{index, install, layout, logic, map, markerdiff, paths, registry, schema, search};
 use serde::Serialize;
 
 #[derive(Parser)]
@@ -194,6 +194,16 @@ enum Command {
         /// With --patterns: group by the changed fields only, leaving the values out.
         #[arg(long)]
         fields_only: bool,
+        /// Marker sets whose markers changed (needs --fields first): gameplay changes only, unless --all.
+        /// Takes --text.
+        #[arg(long)]
+        markers: bool,
+        /// With --markers: every marker change, lights, decals and baked data included.
+        #[arg(long)]
+        all: bool,
+        /// Every global marker (entrance, waypoint, cache) added, removed or changed.
+        #[arg(long)]
+        global_markers: bool,
         #[arg(long, default_value_t = 200)]
         limit: i64,
         #[arg(long, default_value_t = 0)]
@@ -644,6 +654,9 @@ fn run(cli: Cli) -> Result<String> {
             art,
             patterns,
             fields_only,
+            markers,
+            all,
+            global_markers,
             limit,
             offset,
         } => {
@@ -654,7 +667,19 @@ fn run(cli: Cli) -> Result<String> {
             if fields {
                 run_fields(&db, Path::new(&ba.root), Path::new(&bb.root))?;
             }
+            if global_markers {
+                return Ok(serde_json::to_string_pretty(
+                    &markerdiff::global_marker_changes(Path::new(&ba.root), Path::new(&bb.root))?,
+                )?);
+            }
             let conn = compare::open_read(&db)?;
+            if markers {
+                return Ok(serde_json::to_string_pretty(&markerdiff::marker_report(
+                    &conn,
+                    !all,
+                    text.as_deref(),
+                )?)?);
+            }
             if patterns {
                 let filter = codex_core::patterns::PatternFilter {
                     group,
@@ -756,7 +781,11 @@ fn run_fields(db: &Path, a_root: &Path, b_root: &Path) -> Result<FieldProgress> 
     let last = std::sync::Mutex::new(Instant::now() - Duration::from_secs(10));
     let report = |p: &FieldProgress| {
         let Ok(mut last) = last.lock() else { return };
-        if last.elapsed() < Duration::from_secs(2) && p.phase == compare::FieldPhase::Diffing {
+        let running = matches!(
+            p.phase,
+            compare::FieldPhase::Diffing | compare::FieldPhase::Markers
+        );
+        if last.elapsed() < Duration::from_secs(2) && running {
             return;
         }
         *last = Instant::now();
@@ -775,16 +804,18 @@ fn run_fields(db: &Path, a_root: &Path, b_root: &Path) -> Result<FieldProgress> 
             p.errors
         );
     };
-    compare::run_fields(
-        &compare::FieldRequest {
-            db_path: db,
-            a_root,
-            b_root,
-            threads: None,
-        },
-        &cancel,
-        &report,
-    )
+    let req = compare::FieldRequest {
+        db_path: db,
+        a_root,
+        b_root,
+        threads: None,
+    };
+    let fields = compare::run_fields(&req, &cancel, &report)?;
+    if fields.phase == compare::FieldPhase::Cancelled {
+        return Ok(fields);
+    }
+    // then the markers of the modified marker sets
+    markerdiff::run_markers(&req, &cancel, &report)
 }
 
 fn open_build(

@@ -42,10 +42,11 @@ import { groupColor } from '../groups';
 import { PageHeader } from './PageHeader';
 import { ChangeDetail } from './compare/ChangeDetail';
 import { PatternList } from './compare/PatternList';
+import { MarkersView } from './compare/MarkerChanges';
 import { StatusBadge, VerdictBadge } from './compare/badges';
 import { useCompareJob } from './compare/useCompareJob';
 
-export const COMPARE_VIEWS = ['real', 'patterns', 'added', 'removed', 'renamed', 'noise', 'pending', 'all'] as const;
+export const COMPARE_VIEWS = ['real', 'patterns', 'markers', 'added', 'removed', 'renamed', 'noise', 'pending', 'all'] as const;
 export type CompareView = (typeof COMPARE_VIEWS)[number];
 
 export interface CompareSearch {
@@ -58,6 +59,8 @@ export interface CompareSearch {
   change?: number;
   /** Patterns grouped by the changed fields only, without the values. */
   fields?: boolean;
+  /** Markers view: every marker change, not only gameplay ones. */
+  allMarkers?: boolean;
 }
 
 export function validateCompareSearch(search: Record<string, unknown>): CompareSearch {
@@ -69,6 +72,7 @@ export function validateCompareSearch(search: Record<string, unknown>): CompareS
   if (typeof search.q === 'string' && search.q) out.q = search.q;
   if (search.art === true || search.art === 'true') out.art = true;
   if (search.fields === true || search.fields === 'true') out.fields = true;
+  if (search.allMarkers === true || search.allMarkers === 'true') out.allMarkers = true;
   const change = Number(search.change);
   if (search.change !== undefined && search.change !== '' && Number.isInteger(change)) out.change = change;
   return out;
@@ -143,6 +147,7 @@ function saveCompareBase(id: string) {
 const VIEW_LABEL: Record<CompareView, string> = {
   real: 'Real changes',
   patterns: 'Patterns',
+  markers: 'Markers',
   added: 'Added',
   removed: 'Removed',
   renamed: 'Renamed',
@@ -154,6 +159,7 @@ const VIEW_LABEL: Record<CompareView, string> = {
 const VIEW_QUERY: Record<CompareView, ChangeQuery> = {
   real: { verdict: 'real' },
   patterns: { verdict: 'real' },
+  markers: { verdict: 'real' },
   added: { status: 'added' },
   removed: { status: 'removed' },
   renamed: { status: 'renamed' },
@@ -179,6 +185,8 @@ export function viewCount(c: CompareCounts, view: CompareView): number {
       return c.pending;
     case 'all':
       return c.added + c.removed + c.renamed + c.modified;
+    case 'markers':
+      return 0;
   }
 }
 
@@ -218,6 +226,8 @@ const useStyles = makeStyles({
   },
   // pattern cards need room for their field rows
   bodyWide: { gridTemplateColumns: '220px minmax(360px, 1fr) minmax(0, 1fr)' },
+  // markers aren't listed per group
+  bodyMarkers: { gridTemplateColumns: 'minmax(380px, 1fr) minmax(0, 1fr)' },
   column: {
     display: 'flex',
     flexDirection: 'column',
@@ -248,6 +258,8 @@ const useStyles = makeStyles({
   grow: { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   artName: { color: tokens.colorNeutralForeground3 },
   listTools: { display: 'flex', flexDirection: 'column', gap: '6px', padding: '8px' },
+  // seven tabs don't fit the list column on smaller windows
+  tabs: { flexWrap: 'wrap', rowGap: '2px' },
   list: { overflow: 'auto', flex: '1 1 auto', minHeight: 0, outline: 'none' },
   row: {
     position: 'absolute',
@@ -529,7 +541,9 @@ function FieldPass({ summary, a, b }: { summary: CompareSummary; a: string; b: s
         <div className={styles.pickers}>
           <Caption1>
             {p
-              ? `Diffing fields: ${formatCount(p.filesDone)} of ${formatCount(p.filesTotal)} files · ${formatDuration(p.elapsedMs)}`
+              ? p.phase === 'markers'
+                ? `Comparing markers: ${formatCount(p.filesDone)} of ${formatCount(p.filesTotal)} marker sets · ${formatDuration(p.elapsedMs)}`
+                : `Diffing fields: ${formatCount(p.filesDone)} of ${formatCount(p.filesTotal)} files · ${formatDuration(p.elapsedMs)}`
               : 'Starting the field diff…'}
           </Caption1>
           <Button size="small" onClick={job.cancel}>
@@ -545,6 +559,19 @@ function FieldPass({ summary, a, b }: { summary: CompareSummary; a: string; b: s
       {job.error && (
         <MessageBar intent="error">
           <MessageBarBody>The field diff stopped: {job.error}</MessageBarBody>
+        </MessageBar>
+      )}
+      {pending === 0 && !summary.rulesOutdated && summary.markersPending > 0 && (
+        <MessageBar intent="info">
+          <MessageBarBody>
+            {formatCount(summary.markersPending)} modified marker sets haven't had their markers compared yet (what was
+            placed, removed or moved). It takes well under a minute.
+          </MessageBarBody>
+          <MessageBarActions>
+            <Button size="small" appearance="primary" onClick={job.start}>
+              Compare markers
+            </Button>
+          </MessageBarActions>
         </MessageBar>
       )}
       {(pending > 0 || summary.rulesOutdated) && (
@@ -639,25 +666,34 @@ export function ComparePage() {
       <>
         <Stats summary={summary} counts={counts} view={view} onView={(v) => go({ view: v, change: undefined })} />
         <FieldPass summary={summary} a={a!} b={b!} />
-        <div className={mergeClasses(styles.body, view === 'patterns' && styles.bodyWide)}>
-          <div className={styles.column}>
-            <GroupList
-              groups={summary.groups}
-              view={view}
-              art={art}
-              selected={search.group}
-              onSelect={(group) => go({ group, change: undefined })}
-            />
-          </div>
+        <div
+          className={mergeClasses(
+            styles.body,
+            view === 'patterns' && styles.bodyWide,
+            view === 'markers' && styles.bodyMarkers,
+          )}
+        >
+          {view !== 'markers' && (
+            <div className={styles.column}>
+              <GroupList
+                groups={summary.groups}
+                view={view}
+                art={art}
+                selected={search.group}
+                onSelect={(group) => go({ group, change: undefined })}
+              />
+            </div>
+          )}
           <div className={styles.column}>
             <div className={styles.listTools}>
               <TabList
                 size="small"
+                className={styles.tabs}
                 selectedValue={view}
                 onTabSelect={(_, d) => go({ view: d.value as CompareView, change: undefined })}
                 aria-label="Kind of change"
               >
-                {(['real', 'patterns', 'added', 'removed', 'noise', 'all'] as CompareView[]).map((v) => (
+                {(['real', 'patterns', 'markers', 'added', 'removed', 'noise', 'all'] as CompareView[]).map((v) => (
                   <Tab key={v} value={v}>
                     {VIEW_LABEL[v]}
                   </Tab>
@@ -671,11 +707,13 @@ export function ComparePage() {
                 onChange={(_, d) => setText(d.value)}
                 aria-label="Filter by file name"
               />
-              <Switch
-                checked={art}
-                onChange={(_, d) => go({ art: d.checked || undefined, change: undefined })}
-                label="Include art and audio groups"
-              />
+              {view !== 'markers' && (
+                <Switch
+                  checked={art}
+                  onChange={(_, d) => go({ art: d.checked || undefined, change: undefined })}
+                  label="Include art and audio groups"
+                />
+              )}
               {view === 'patterns' && (
                 <Switch
                   checked={search.fields ?? false}
@@ -684,7 +722,17 @@ export function ComparePage() {
                 />
               )}
             </div>
-            {view === 'patterns' ? (
+            {view === 'markers' ? (
+              <MarkersView
+                a={a!}
+                b={b!}
+                text={search.q}
+                all={search.allMarkers ?? false}
+                onAll={(on) => go({ allMarkers: on || undefined })}
+                selected={search.change}
+                onSelect={(id) => go({ change: id })}
+              />
+            ) : view === 'patterns' ? (
               <PatternList
                 key={`${search.group ?? ''}|${search.q ?? ''}|${art}|${search.fields ?? false}`}
                 a={a!}
@@ -712,7 +760,11 @@ export function ComparePage() {
                 <ChangeDetail a={summary.a} b={summary.b} changeId={search.change} onOpen={openEntity} />
               ) : (
                 <Body1 className={styles.muted}>
-                  Pick a file to see what changed. J and K move through the list.
+                  {view === 'markers'
+                    ? 'Pick a marker set to see all its marker changes and its field diff.'
+                    : view === 'patterns'
+                      ? 'Pick a file in a pattern to see what changed.'
+                      : 'Pick a file to see what changed. J and K move through the list.'}
                   {summary.filePassMs !== null && (
                     <>
                       <br />
