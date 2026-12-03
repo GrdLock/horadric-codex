@@ -182,6 +182,95 @@ export async function mapWorldOverview(buildId: string, world: number): Promise<
   return invoke<WorldOverview>('map_world_overview', { buildId, world });
 }
 
+// ---- generated worlds (dungeons) --------------------------------------------------------------------------
+
+export interface Named {
+  sno: number;
+  name: string;
+}
+
+/** exact: named after the world; prefix: its name or family starts the layer; inferred: guessed from links. */
+export type Confidence = 'exact' | 'prefix' | 'inferred';
+
+export interface InteriorTile {
+  scene: Named;
+  /** The layer marker set to turn on; null for a tileset's bare tile. */
+  layerSet: Named | null;
+  layer: string | null;
+  confidence: Confidence;
+  /** layerName / family / relatedLayer / portalSibling / tileset. */
+  rule: string;
+  evidence: string;
+  /** Exits from eDRLGTileType, e.g. "N" or "NSEW". */
+  exits: string | null;
+}
+
+export interface ContentSet {
+  set: Named;
+  confidence: Confidence;
+  evidence: string;
+}
+
+export interface Entrance {
+  kind: 'globalMarker' | 'markerSet';
+  /** The global marker's number (#N). */
+  index: number | null;
+  fromWorld: Named | null;
+  set: Named | null;
+  actor: Named | null;
+  pos: [number, number, number] | null;
+  enable: Named | null;
+  visibility: Named | null;
+  gizmo: Named | null;
+  evidence: string;
+}
+
+export interface DungeonView {
+  world: Named;
+  layoutType: number | null;
+  chunkScenes: number;
+  subzone: Named | null;
+  interior: InteriorTile[];
+  content: ContentSet[];
+  entrances: Entrance[];
+}
+
+export interface WorldCoverage {
+  world: Named;
+  layoutType: number | null;
+  chunkScenes: number;
+  status: 'drawable' | 'linked' | 'contentOnly' | 'none';
+  interior: number;
+  best: Confidence | null;
+  rules: string[];
+  content: number;
+  entrances: number;
+}
+
+export interface Unreached {
+  set: Named | null;
+  scene: Named;
+  layer: string | null;
+  reason: string;
+}
+
+export interface Coverage {
+  worlds: WorldCoverage[];
+  unreachedLayers: Unreached[];
+  unreachedScenes: number;
+  counts: Record<string, number>;
+}
+
+export async function mapDungeon(buildId: string, world: number): Promise<DungeonView> {
+  if (!inTauri()) throw new Error(NOT_IN_APP);
+  return invoke<DungeonView>('map_dungeon', { buildId, world });
+}
+
+export async function mapCoverage(buildId: string): Promise<Coverage> {
+  if (!inTauri()) throw new Error(NOT_IN_APP);
+  return invoke<Coverage>('map_coverage', { buildId });
+}
+
 // ---- places --------------------------------------------------------------------------------------------
 
 /** A world, zone, level area or scene found by name. */
@@ -212,6 +301,8 @@ export interface PlaceLocation {
   spots: PlaceSpot[];
   /** A scene no world uses: open it on its own. */
   standaloneScene: boolean;
+  /** Worlds linked to the place without a tile or marker of it (generated worlds, a zone's primary world). */
+  otherWorlds?: Named[];
 }
 
 export async function mapFindPlaces(buildId: string, query: string, limit = 30): Promise<PlaceHit[]> {

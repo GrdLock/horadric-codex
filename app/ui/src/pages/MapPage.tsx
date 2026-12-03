@@ -33,6 +33,8 @@ import { PageHeader } from './PageHeader';
 import {
   mapArea,
   mapAreaInstances,
+  mapCoverage,
+  mapDungeon,
   mapFindPlaces,
   mapInstalls,
   mapLocatePlace,
@@ -40,6 +42,8 @@ import {
   mapWorlds,
   type Area,
   type AreaSpec,
+  type Entrance,
+  type InteriorTile,
   type MapInstalls,
   type PlaceHit,
   type PlaceLocation,
@@ -47,6 +51,9 @@ import {
   type WorldInfo,
 } from '../map/api';
 import { AreaMap2D, WorldMap2D, type PlaceMark } from '../map/Map2D';
+import { DungeonView } from '../map/DungeonView';
+import { coverageLine } from '../map/CoverageReport';
+import { placeOnMap } from '../map/links';
 import { useMinimaps } from '../map/useMinimaps';
 import { pickedFromLabel, type Picked } from '../map/pick';
 import { startView, useMapPrefs, type MapView } from '../map/prefs';
@@ -73,6 +80,10 @@ export interface MapSearch {
   /** A found place (world, zone, level area or scene SNO). Alone it opens the map on the place; with a world
    *  its tiles are outlined. */
   place?: number;
+  /** Tag keys to turn on, comma-separated (e.g. "layer:SMR_Ritual" when a dungeon tile opens). */
+  on?: string;
+  /** The generated world a scene was opened from (the toolbar goes back to it). */
+  from?: number;
 }
 
 const SIZES = [1, 3, 5, 7];
@@ -87,13 +98,14 @@ function int(v: unknown): number | undefined {
 export function validateMapSearch(search: Record<string, unknown>): MapSearch {
   const out: MapSearch = {};
   if (typeof search.build === 'string' && search.build) out.build = search.build;
-  for (const key of ['world', 'scene', 'x0', 'y0', 'place'] as const) {
+  for (const key of ['world', 'scene', 'x0', 'y0', 'place', 'from'] as const) {
     const v = int(search[key]);
     if (v !== undefined) out[key] = v;
   }
   const n = int(search.n);
   if (n !== undefined) out.n = Math.min(Math.max(n, 1), MAX_TILES);
   if (search.view === '2d' || search.view === '3d') out.view = search.view;
+  if (typeof search.on === 'string' && search.on) out.on = search.on;
   for (const key of ['px', 'py', 'pz'] as const) {
     const v = search[key];
     const f = v === undefined || v === null || v === '' ? NaN : Number(v);
@@ -131,7 +143,11 @@ export function placeTarget(loc: PlaceLocation, index = 0): Partial<MapSearch> |
   if (loc.place.group === 'World') return { ...clear, world: sno, place: undefined };
   if (loc.standaloneScene) return { ...clear, world: undefined, scene: sno, place: undefined };
   const spot = loc.spots[index];
-  if (!spot || (spot.tiles.length === 0 && spot.points.length === 0)) return null;
+  if (!spot || (spot.tiles.length === 0 && spot.points.length === 0)) {
+    // a place only a generated world (or a zone's primary world) holds opens that world, never a dead end
+    const other = index === 0 ? loc.otherWorlds?.[0] : undefined;
+    return other ? { ...clear, world: other.sno, place: undefined } : null;
+  }
   const [x0, y0, x1, y1] = spot.bounds;
   const across = Math.ceil(Math.max(x1 - x0, y1 - y0) / TILE - 1e-9);
   if (across > MAX_TILES) return { ...clear, world: spot.world, place: sno };
@@ -258,7 +274,7 @@ function WorldPicker({ worlds, value, onPick }: { worlds: WorldInfo[]; value: nu
     >
       {matches.map((w) => (
         <Option key={w.sno} value={String(w.sno)} text={w.name}>
-          {w.name} · {w.scenes.toLocaleString()} {w.scenes === 1 ? 'scene' : 'scenes'}
+          {w.name} · {w.scenes === 0 ? 'generated' : `${w.scenes.toLocaleString()} ${w.scenes === 1 ? 'scene' : 'scenes'}`}
         </Option>
       ))}
     </Combobox>
@@ -782,10 +798,13 @@ export function MapPage() {
   const canTexture = Boolean(installs?.current && !installs.current.install.error);
 
   const worldMode = search.world !== undefined && spec === null;
+  // a world without scene-chunk tiles is built by the server: show its dungeon view instead of a map
+  const pickedWorld = worlds.find((w) => w.sno === search.world);
+  const generated = worldMode && pickedWorld?.scenes === 0;
   const overviewQuery = useQuery({
     queryKey: ['map-world', buildId, search.world],
     queryFn: () => mapWorldOverview(buildId!, search.world!),
-    enabled: Boolean(buildId) && worldMode,
+    enabled: Boolean(buildId) && worldMode && !generated && (pickedWorld !== undefined || worldsQuery.isFetched),
     staleTime: Infinity,
     retry: false,
   });
@@ -797,6 +816,22 @@ export function MapPage() {
     retry: false,
   });
   const area = areaQuery.data;
+  const dungeonQuery = useQuery({
+    queryKey: ['map-dungeon', buildId, search.world],
+    queryFn: () => mapDungeon(buildId!, search.world!),
+    enabled: Boolean(buildId) && generated,
+    staleTime: Infinity,
+    retry: false,
+  });
+  const fromName = worlds.find((w) => w.sno === search.from)?.name;
+  const landing = search.world === undefined && spec === null && search.place === undefined;
+  const coverageQuery = useQuery({
+    queryKey: ['map-coverage', buildId],
+    queryFn: () => mapCoverage(buildId!),
+    enabled: Boolean(buildId) && landing,
+    staleTime: Infinity,
+    retry: false,
+  });
 
   // A found place: alone in the address it is located and the map moves there (replacing the entry, so Back
   // skips it); next to a world its tiles are outlined.
@@ -823,6 +858,8 @@ export function MapPage() {
       ? { title: 'Finding the place' }
       : overviewQuery.isFetching && !overviewQuery.data
       ? { title: 'Reading the world', detail: worldName }
+      : dungeonQuery.isFetching && !dungeonQuery.data
+      ? { title: 'Finding the dungeon’s tiles', detail: worldName }
       : areaQuery.isFetching && !area
         ? {
             title: 'Building the map area',
@@ -842,9 +879,10 @@ export function MapPage() {
   const [overrides, setOverrides] = useState<Record<string, boolean>>({});
   const on = useMemo(() => {
     const out: Record<string, boolean> = {};
-    for (const t of area?.tags ?? []) out[t.key] = overrides[t.key] ?? defaultOn(t, view);
+    const forced = new Set((search.on ?? '').split(',').filter(Boolean));
+    for (const t of area?.tags ?? []) out[t.key] = overrides[t.key] ?? (forced.has(t.key) || defaultOn(t, view));
     return out;
-  }, [area, overrides, view]);
+  }, [area, overrides, view, search.on]);
   const setOn = (keys: string[], value: boolean) =>
     setOverrides((old) => ({ ...old, ...Object.fromEntries(keys.map((k) => [k, value])) }));
   const [layers, setLayers] = useState<Layers2D>({ minimap: true, outlines: true, scenery: false });
@@ -979,11 +1017,18 @@ export function MapPage() {
             <Button icon={<ArrowLeftRegular />} onClick={() => go({ x0: undefined, y0: undefined, ...noPin })}>
               {worldName ?? 'World'}
             </Button>
+          ) : search.from !== undefined ? (
+            <Button
+              icon={<ArrowLeftRegular />}
+              onClick={() => go({ scene: undefined, on: undefined, world: search.from, from: undefined, ...noPin })}
+            >
+              {fromName ?? 'Dungeon'}
+            </Button>
           ) : (
             <Button
               icon={<ArrowLeftRegular />}
               onClick={() =>
-                go({ scene: undefined, world: undefined, x0: undefined, y0: undefined, place: undefined, ...noPin })
+                go({ scene: undefined, world: undefined, x0: undefined, y0: undefined, place: undefined, on: undefined, ...noPin })
               }
             >
               Worlds
@@ -1091,6 +1136,55 @@ export function MapPage() {
               top={spec.kind === 'world' ? placeInfo : null}
             />
           </div>
+        )}
+      </div>
+    );
+  }
+
+  // ---- a world the server builds from tiles ----
+  if (generated) {
+    const dungeon = dungeonQuery.data;
+    const openTile = (t: InteriorTile) =>
+      go({
+        scene: t.scene.sno,
+        from: search.world,
+        world: undefined,
+        on: t.layer ? `layer:${t.layer}` : undefined,
+        place: undefined,
+        ...noPin,
+      });
+    const showEntrance = (e: Entrance) => {
+      if (!e.fromWorld || !e.pos) return;
+      const at = placeOnMap(buildId, e.fromWorld.sno, { x: e.pos[0], y: e.pos[1], z: e.pos[2] });
+      void navigate({ to: '/map', search: { ...at, build: search.build, view: search.view } });
+    };
+    return (
+      <div className={styles.page}>
+        <div className={styles.toolbar}>
+          <WorldPicker worlds={worlds} value={search.world} onPick={(world) => go({ world, place: undefined })} />
+          <Button appearance="subtle" icon={<DocumentRegular />} onClick={() => openEntity(search.world!)}>
+            Open file
+          </Button>
+          {pinnedBadge}
+          <div className={styles.spacer} />
+          <PlaceFinder buildId={buildId} onPick={pickPlace} />
+        </div>
+        {dungeon && (
+          <Caption1 className={styles.muted}>
+            Generated world{dungeon.layoutType !== null ? ` (layout type ${dungeon.layoutType})` : ''}: no fixed tiles
+            {dungeon.subzone ? ` · zone ${dungeon.subzone.name}` : ''}
+          </Caption1>
+        )}
+        {dungeonQuery.error && (
+          <MessageBar intent="error">
+            <MessageBarBody>
+              <MessageBarTitle>Couldn't read this world</MessageBarTitle>
+              {String(dungeonQuery.error)}
+            </MessageBarBody>
+          </MessageBar>
+        )}
+        {dungeon && (
+          <DungeonView dungeon={dungeon} onOpenTile={openTile} onOpenEntity={openEntity} onShowEntrance={showEntrance} />
         )}
       </div>
     );
@@ -1218,6 +1312,18 @@ export function MapPage() {
           Open a whole world, then click where you want to look.
         </Caption1>
         <WorldPicker worlds={worlds} value={undefined} onPick={(world) => go({ world, place: undefined })} />
+        <Caption1 as="p" block className={mergeClasses(styles.muted, styles.sectionHint)}>
+          {coverageQuery.data ? coverageLine(coverageQuery.data) : coverageQuery.isFetching ? 'Counting what the map covers…' : ''}{' '}
+          {coverageQuery.data && (
+            <Button
+              size="small"
+              appearance="transparent"
+              onClick={() => void navigate({ to: '/detective', search: { tool: 'coverage', build: buildId } })}
+            >
+              Map coverage report
+            </Button>
+          )}
+        </Caption1>
       </section>
       {biggest.length > 0 && (
         <section>

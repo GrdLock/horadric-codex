@@ -41,8 +41,9 @@ import { GroupChips } from './GroupChips';
 import { PageHeader } from './PageHeader';
 import { readCompareBase } from './ComparePage';
 import { hasRealName, nameOf } from '../names';
+import { COVERAGE_STATUS, CoverageReport, type CoverageStatus } from '../map/CoverageReport';
 
-export const DETECTIVE_TOOLS = ['near', 'values', 'dangling', 'orphans'] as const;
+export const DETECTIVE_TOOLS = ['near', 'values', 'dangling', 'orphans', 'coverage'] as const;
 export type DetectiveTool = (typeof DETECTIVE_TOOLS)[number];
 
 export interface DetectiveSearch {
@@ -79,6 +80,7 @@ const TOOL_LABEL: Record<DetectiveTool, string> = {
   values: 'Values',
   dangling: 'Dangling references',
   orphans: 'Unreferenced files',
+  coverage: 'Map coverage',
 };
 
 const PAGE = 100;
@@ -611,6 +613,16 @@ export function DetectivePage() {
         {tool === 'values' && <Values {...props} />}
         {tool === 'dangling' && <Dangling {...props} />}
         {tool === 'orphans' && <Orphans {...props} />}
+        {tool === 'coverage' && (
+          <CoverageReport
+            build={build}
+            status={COVERAGE_STATUS.includes(search.status as CoverageStatus) ? (search.status as CoverageStatus) : undefined}
+            filter={search.key ?? ''}
+            onStatus={(status) => go({ status })}
+            onFilter={(key) => go({ key: key || undefined })}
+            onOpen={onOpen}
+          />
+        )}
       </div>
     );
   }
@@ -619,7 +631,7 @@ export function DetectivePage() {
     <div className={styles.page}>
       <PageHeader
         title="Detective"
-        description="Clues across the whole build: ids made around the same time, where a number is used, references that lead nowhere and files nothing uses."
+        description="Clues across the whole build: ids made around the same time, where a number is used, references that lead nowhere, files nothing uses and worlds the map can't draw."
       />
       <TabList
         selectedValue={tool}

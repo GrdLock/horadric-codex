@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 
 use codex_core::assets::{Assets, LoadedModel, LoadedTexture, Problem, SharedPayloads};
 use codex_core::casc::Casc;
+use codex_core::dungeon::{self, Coverage, DungeonView, LinkIndex, LinkRules};
 use codex_core::install::{self, BuildInstall, InstallInfo};
 use codex_core::map::{self, Area, AreaSpec};
 use codex_core::mapfind;
@@ -103,6 +104,9 @@ pub struct MapState {
     /// Atlas frames by (build, handle, side).
     icons: Mutex<ByteLru<TextureKey, LoadedTexture>>,
     heightfields: Mutex<ByteLru<ModelKey, HeightfieldItem>>,
+    /// Generated-world links per build, with the stamp (index time + rules file) they were read at.
+    links: Mutex<HashMap<String, (String, Arc<LinkIndex>)>>,
+    coverage: Mutex<HashMap<String, (String, Arc<Coverage>)>>,
 }
 
 impl Default for MapState {
@@ -116,6 +120,8 @@ impl Default for MapState {
             textures: Mutex::new(ByteLru::new(384 << 20)),
             icons: Mutex::new(ByteLru::new(32 << 20)),
             heightfields: Mutex::new(ByteLru::new(32 << 20)),
+            links: Mutex::default(),
+            coverage: Mutex::default(),
         }
     }
 }
@@ -365,6 +371,99 @@ pub async fn map_locate_place(
         let assets = Assets::new(&c.conn, &c.root, None, &c.shared);
         mapfind::locate_place(&assets, &c.conn, globals.as_deref().map(Vec::as_slice), sno)
             .map_err(anyhow_err)
+    })
+    .await
+}
+
+// ---- generated worlds ---------------------------------------------------------------------------------------
+
+/// When a build's links were read: its index time and the rules file's (`<home>/map-links.toml`).
+fn link_stamp(build_id: &str) -> CmdResult<String> {
+    let info = registry::info(&builds_dir()?, checked_id(build_id)?).map_err(anyhow_err)?;
+    let rules = paths::app_data_dir()
+        .and_then(|h| std::fs::metadata(h.join(dungeon::RULES_FILE)).ok())
+        .and_then(|m| m.modified().ok())
+        .map(|t| format!("{t:?}"))
+        .unwrap_or_default();
+    Ok(format!("{}|{rules}", info.indexed_at.unwrap_or(0)))
+}
+
+fn links_for(state: &MapState, build_id: &str, c: &Ctx) -> CmdResult<Arc<LinkIndex>> {
+    let stamp = link_stamp(build_id)?;
+    if let Some((s, l)) = lock(&state.links).get(build_id)
+        && *s == stamp
+    {
+        return Ok(l.clone());
+    }
+    let rules = LinkRules::load(paths::app_data_dir().as_deref()).map_err(anyhow_err)?;
+    let links = Arc::new(LinkIndex::build(&c.conn, rules).map_err(anyhow_err)?);
+    lock(&state.links).insert(build_id.to_string(), (stamp, links.clone()));
+    Ok(links)
+}
+
+/// A world's interior tiles, own marker sets and entrances (for worlds the server builds from tiles).
+#[tauri::command]
+pub async fn map_dungeon(
+    state: State<'_, Arc<MapState>>,
+    places: State<'_, Arc<PlacementCache>>,
+    build_id: String,
+    world: i64,
+) -> CmdResult<DungeonView> {
+    let (state, places) = (state.inner().clone(), places.inner().clone());
+    blocking(move || {
+        let c = ctx(&state, &build_id, false)?;
+        let links = links_for(&state, &build_id, &c)?;
+        let globals =
+            placement::global_markers_of(&c.conn, &c.root, &places).map_err(anyhow_err)?;
+        links
+            .dungeon(
+                &c.conn,
+                &c.root,
+                globals.as_deref().map(Vec::as_slice),
+                world,
+                true,
+            )
+            .map_err(anyhow_err)
+    })
+    .await
+}
+
+/// The cached coverage report, serialized without a copy.
+pub struct CoverageJson(Arc<Coverage>);
+
+impl Serialize for CoverageJson {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(s)
+    }
+}
+
+/// Which worlds the map can draw, link or only list, and the tile layers nothing reaches.
+#[tauri::command]
+pub async fn map_coverage(
+    state: State<'_, Arc<MapState>>,
+    places: State<'_, Arc<PlacementCache>>,
+    build_id: String,
+) -> CmdResult<CoverageJson> {
+    let (state, places) = (state.inner().clone(), places.inner().clone());
+    blocking(move || {
+        let stamp = link_stamp(&build_id)?;
+        if let Some((s, cov)) = lock(&state.coverage).get(&build_id)
+            && *s == stamp
+        {
+            return Ok(CoverageJson(cov.clone()));
+        }
+        let c = ctx(&state, &build_id, false)?;
+        let links = links_for(&state, &build_id, &c)?;
+        let globals =
+            placement::global_markers_of(&c.conn, &c.root, &places).map_err(anyhow_err)?;
+        log::info!(target: "map", "checking which worlds the map covers");
+        let cov = Arc::new(
+            links
+                .coverage(&c.conn, &c.root, globals.as_deref().map(Vec::as_slice))
+                .map_err(anyhow_err)?,
+        );
+        lock(&state.coverage).insert(build_id, (stamp, cov.clone()));
+        Ok(CoverageJson(cov))
     })
     .await
 }

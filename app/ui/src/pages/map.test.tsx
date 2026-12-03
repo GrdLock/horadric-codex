@@ -30,6 +30,8 @@ vi.mock('../map/api', async (importOriginal) => ({
   mapTextures: vi.fn(),
   mapFindPlaces: vi.fn(),
   mapLocatePlace: vi.fn(),
+  mapDungeon: vi.fn(),
+  mapCoverage: vi.fn(),
 }));
 
 vi.mock('../map/Map2D', () => ({
@@ -80,7 +82,50 @@ useFakeLayout();
 const worlds: mapApi.WorldInfo[] = [
   { sno: 9001, name: 'Test_World', scenes: 40 },
   { sno: 9002, name: 'Test_Small_World', scenes: 2 },
+  { sno: 9200, name: 'Test_Cellar_World', scenes: 0 },
 ];
+
+const dungeon: mapApi.DungeonView = {
+  world: { sno: 9200, name: 'Test_Cellar_World' },
+  layoutType: 2,
+  chunkScenes: 0,
+  subzone: null,
+  interior: [
+    {
+      scene: { sno: 9201, name: 'Test_Cellar_N_Entrance_01' },
+      layerSet: { sno: 9210, name: 'Test_Cellar_N_Entrance_01 (Test_Cellar_World)' },
+      layer: 'Test_Cellar_World',
+      confidence: 'exact',
+      rule: 'layerName',
+      evidence: 'The marker set is named after this world.',
+      exits: 'N',
+    },
+    {
+      scene: { sno: 9202, name: 'Test_Cellar_S_Arena_01' },
+      layerSet: { sno: 9211, name: 'Test_Cellar_S_Arena_01 (Test_Cellar_World)' },
+      layer: 'Test_Cellar_World',
+      confidence: 'exact',
+      rule: 'layerName',
+      evidence: 'The marker set is named after this world.',
+      exits: 'S',
+    },
+  ],
+  content: [{ set: { sno: 9220, name: 'Test_Cellar_World' }, confidence: 'exact', evidence: 'Named after this world.' }],
+  entrances: [
+    {
+      kind: 'globalMarker',
+      index: 42,
+      fromWorld: { sno: 9001, name: 'Test_World' },
+      set: { sno: 9230, name: 'Test_Zone (Game)' },
+      actor: { sno: 9231, name: 'Test_Cellar_Portal' },
+      pos: [-150.31, -50.5, 3],
+      enable: null,
+      visibility: { sno: 9232, name: 'Test_Cellar_Unlocked' },
+      gizmo: null,
+      evidence: 'Global marker #42 is a portal to this world.',
+    },
+  ],
+};
 
 const install: mapApi.InstallInfo = {
   path: 'X:\\Games\\Test Install',
@@ -222,6 +267,17 @@ describe('map helpers', () => {
     expect(placeMark(isle, 9001)).toEqual({ tiles: isle.spots[0].tiles, points: isle.spots[0].points });
     expect(placeMark(isle, 9999)).toBeNull();
     expect(placeMark(undefined, 9001)).toBeNull();
+  });
+
+  test('a place only a generated world holds opens that world', () => {
+    const lair = { place: { sno: 9240, group: 'Subzone', name: 'Test_Lair', display: null }, spots: [], standaloneScene: false };
+    expect(placeTarget({ ...lair, otherWorlds: [{ sno: 9200, name: 'Test_Cellar_World' }] })).toMatchObject({ world: 9200, place: undefined });
+    expect(placeTarget(lair)).toBeNull();
+    expect(validateMapSearch({ scene: '9201', on: 'layer:Test_Cellar_World', from: '9200' })).toEqual({
+      scene: 9201,
+      on: 'layer:Test_Cellar_World',
+      from: 9200,
+    });
   });
 
   test('describes what could not be read', () => {
@@ -389,6 +445,49 @@ describe('map page', () => {
     expect(await screen.findByText(/“Test Isle” isn’t on any world map in this build/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open file' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/entity/test-build/9060'));
+  });
+
+  test('a generated world shows its dungeon: tiles open with their layer on, entrances show the portal', async () => {
+    vi.mocked(mapApi.mapDungeon).mockResolvedValue(dungeon);
+    const sceneArea = {
+      ...area,
+      spec: { kind: 'scene' as const, scene: 9201 },
+      interior: true,
+      tags: [...area.tags, { key: 'layer:Test_Cellar_World', label: 'Tile layer: Test_Cellar_World', on: false, instances: 1, labels: 1 }],
+    };
+    vi.mocked(mapApi.mapArea).mockResolvedValue(sceneArea);
+    const router = renderAt('/map?world=9200');
+    expect(await screen.findByText('Interior tiles (2)')).toBeInTheDocument();
+    expect(mapApi.mapWorldOverview).not.toHaveBeenCalled();
+    expect(screen.getByRole('img', { name: 'Guessed layout' })).toBeInTheDocument();
+    expect(screen.getByText('Global marker #42')).toBeInTheDocument();
+    expect(screen.getByText(/visible with Test_Cellar_Unlocked/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Open' })[0]);
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ scene: 9201, from: 9200, on: 'layer:Test_Cellar_World' }));
+    expect(await screen.findByTestId('shown')).toHaveTextContent('layer:Test_Cellar_World');
+    fireEvent.click(screen.getByRole('button', { name: 'Test_Cellar_World' }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ world: 9200 }));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Show where the portal stands' }));
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({ world: 9001, px: -150.3, py: -50.5, pz: 3, n: 3 }),
+    );
+  });
+
+  test('the landing page counts what the map covers', async () => {
+    vi.mocked(mapApi.mapCoverage).mockResolvedValue({
+      worlds: [
+        { world: { sno: 9001, name: 'Test_World' }, layoutType: 0, chunkScenes: 40, status: 'drawable', interior: 0, best: null, rules: [], content: 0, entrances: 0 },
+        { world: { sno: 9200, name: 'Test_Cellar_World' }, layoutType: 2, chunkScenes: 0, status: 'linked', interior: 2, best: 'exact', rules: ['layerName'], content: 1, entrances: 1 },
+      ],
+      unreachedLayers: [],
+      unreachedScenes: 0,
+      counts: {},
+    });
+    renderAt('/map');
+    expect(await screen.findByText(/2 worlds: 1 drawn from fixed tiles, 1 linked to dungeon tiles/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Map coverage report' })).toBeInTheDocument();
   });
 
   test('warns when the install is another version', async () => {

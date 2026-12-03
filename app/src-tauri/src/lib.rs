@@ -1784,6 +1784,8 @@ pub fn run() {
             map::map_world_overview,
             map::map_find_places,
             map::map_locate_place,
+            map::map_dungeon,
+            map::map_coverage,
             map::map_area,
             map::map_area_instances,
             map::map_models,
