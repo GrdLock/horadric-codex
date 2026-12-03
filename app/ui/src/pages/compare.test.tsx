@@ -22,6 +22,10 @@ vi.mock('../api', async (importOriginal) => {
     compareMarkers: vi.fn(),
     compareMarkerFile: vi.fn(),
     compareGlobalMarkers: vi.fn(),
+    watchLists: vi.fn(),
+    setWatchList: vi.fn(),
+    compareWatch: vi.fn(),
+    compareRefReport: vi.fn(),
     startCompareFields: vi.fn(),
   };
 });
@@ -97,6 +101,7 @@ beforeEach(() => {
   vi.mocked(api.compareSummary).mockResolvedValue(summary);
   vi.mocked(api.compareJobs).mockResolvedValue([]);
   vi.mocked(api.compareMarkerFile).mockResolvedValue(null);
+  vi.mocked(api.watchLists).mockResolvedValue([]);
   vi.mocked(api.compareChanges).mockImplementation(async (_a, _b, query) => ({
     total: query.verdict === 'real' ? 1 : 0,
     offset: 0,
@@ -290,6 +295,136 @@ describe('compare page', () => {
     expect(screen.queryByText(/Light:Test_Lamp/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('Show lights, decals, effects and baked data (1)'));
     expect(screen.getByText(/Light:Test_Lamp/)).toBeInTheDocument();
+  });
+
+  test('a watch list sorts matching files by what happened to them', async () => {
+    vi.mocked(api.watchLists).mockResolvedValue([{ name: 'Test watch', pattern: '^QST_Test_' }]);
+    vi.mocked(api.compareWatch).mockResolvedValue({
+      pattern: '^QST_Test_',
+      matched: 4,
+      groups: [{ group: 'Quest', files: 4 }],
+      added: [{ group: 'Quest', name: 'QST_Test_New', sno: 1010, change: 31 }],
+      real: [{ group: 'Quest', name: 'QST_Test_Alpha', sno: 1005, change: 7 }],
+      renamed: [],
+      pending: [],
+      format: 1,
+      identical: 1,
+      removed: [{ group: 'Quest', name: 'QST_Test_Gone', sno: 1002, change: 33 }],
+    });
+    const router = renderAt('/compare?a=older-build&b=test-build&view=reports');
+    expect(await screen.findByText('QST_Test_New')).toBeInTheDocument();
+    expect(screen.getByText('^QST_Test_')).toBeInTheDocument();
+    expect(screen.getByText(/4 matching files in the newer build · 1 format only · 1 identical/)).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Removed' })).getByText('QST_Test_Gone')).toBeInTheDocument();
+    expect(api.compareWatch).toHaveBeenCalledWith('older-build', 'test-build', '^QST_Test_', false);
+
+    fireEvent.click(within(screen.getByRole('region', { name: 'Real changes' })).getByText('QST_Test_Alpha'));
+    expect(router.state.location.search).toMatchObject({ view: 'reports', change: 7 });
+  });
+
+  test('saves a new watch list', async () => {
+    vi.mocked(api.setWatchList).mockResolvedValue([{ name: 'Secrets', pattern: 'secret|hidden' }]);
+    vi.mocked(api.compareWatch).mockResolvedValue({
+      pattern: 'secret|hidden',
+      matched: 0,
+      groups: [],
+      added: [],
+      real: [],
+      renamed: [],
+      pending: [],
+      format: 0,
+      identical: 0,
+      removed: [],
+    });
+    vi.mocked(api.compareRefReport).mockResolvedValue({ kind: 'unreferenced', total: 0, groups: [], files: [], dangling: [] });
+    const router = renderAt('/compare?a=older-build&b=test-build&view=reports');
+    // with no watch list yet, the first reference report is shown
+    expect(await screen.findByText('Nothing to report.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('combobox', { name: 'Report' }));
+    fireEvent.click(await screen.findByRole('option', { name: /New watch list/ }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Secrets' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /Pattern/ }), { target: { value: 'secret|hidden' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('No file name matches this pattern.')).toBeInTheDocument();
+    expect(api.setWatchList).toHaveBeenCalledWith('Secrets', 'secret|hidden');
+    expect(router.state.location.search).toMatchObject({ report: 'watch:Secrets' });
+  });
+
+  test('reference reports list changed targets and new dangling references', async () => {
+    vi.mocked(api.compareRefReport).mockImplementation(async (_a, _b, kind) =>
+      kind === 'refsChanged'
+        ? {
+            kind,
+            total: 1,
+            groups: [{ group: 'Quest', files: 1 }],
+            files: [
+              {
+                file: { group: 'Quest', name: 'QST_Test_Alpha', sno: 1005, change: 7 },
+                referrers: 0,
+                added: [{ sno: 2001, group: 'Actor', name: 'Test_Vendor' }],
+                removed: [{ sno: 2002, group: null, name: null }],
+                addedTotal: 1,
+                removedTotal: 1,
+              },
+            ],
+            dangling: [],
+          }
+        : {
+            kind,
+            total: 1,
+            groups: [{ group: 'Quest', files: 1 }],
+            files: [],
+            dangling: [
+              {
+                target: { sno: 3003, group: 'Power', name: null },
+                status: 'encrypted',
+                sources: [{ group: 'Quest', name: 'QST_Test_Alpha', sno: 1005, change: 7 }],
+                sourcesTotal: 1,
+              },
+            ],
+          },
+    );
+    renderAt('/compare?a=older-build&b=test-build&view=reports&report=refsChanged');
+    expect(await screen.findByText('+ Actor/Test_Vendor')).toBeInTheDocument();
+    expect(screen.getByText('− SNO 2002')).toBeInTheDocument();
+    cleanup();
+
+    renderAt('/compare?a=older-build&b=test-build&view=reports&report=newDangling');
+    expect(await screen.findByText('Power #3003')).toBeInTheDocument();
+    expect(screen.getByText('Encrypted in this build')).toBeInTheDocument();
+    expect(screen.getByText('newly referenced by 1 file')).toBeInTheDocument();
+    expect(api.compareRefReport).toHaveBeenLastCalledWith('older-build', 'test-build', 'newDangling', false);
+  });
+
+  test('a group of a capped reference report is fetched on its own', async () => {
+    const file = (group: string, name: string, sno: number): api.RefFile => ({
+      file: { group, name, sno, change: sno },
+      referrers: 0,
+      added: [],
+      removed: [],
+      addedTotal: 0,
+      removedTotal: 0,
+    });
+    vi.mocked(api.compareRefReport).mockImplementation(async (_a, _b, kind, _art, group) =>
+      group
+        ? { kind, total: 1, groups: [{ group, files: 1 }], files: [file(group, 'Test_Zone (Public)', 21)], dangling: [] }
+        : {
+            kind,
+            total: 3000,
+            groups: [
+              { group: 'Actor', files: 2999 },
+              { group: 'MarkerSet', files: 1 },
+            ],
+            files: [file('Actor', 'Test_Actor', 5)],
+            dangling: [],
+          },
+    );
+    renderAt('/compare?a=older-build&b=test-build&view=reports&report=refsChanged');
+    expect(await screen.findByText('Test_Actor')).toBeInTheDocument();
+    expect(screen.getByText('3,000 files (first 1 listed)')).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('group', { name: 'Groups' })).getByText('MarkerSet'));
+    expect(await screen.findByText('Test_Zone (Public)')).toBeInTheDocument();
+    expect(api.compareRefReport).toHaveBeenLastCalledWith('older-build', 'test-build', 'refsChanged', false, 'MarkerSet');
   });
 
   test('offers the field diff when modified files are pending', async () => {

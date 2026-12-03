@@ -17,7 +17,9 @@ use codex_core::entity::{self, RefKind};
 use codex_core::enums::{self, EnumTable};
 use codex_core::graph::{self, Direction, GraphRequest};
 use codex_core::placement::PlacementCache;
-use codex_core::{index, install, layout, logic, map, markerdiff, paths, registry, schema, search};
+use codex_core::{
+    index, install, layout, logic, map, markerdiff, paths, registry, reports, schema, search,
+};
 use serde::Serialize;
 
 #[derive(Parser)]
@@ -152,6 +154,15 @@ enum Command {
         #[arg(long)]
         build: Option<String>,
     },
+    /// Watch lists: named patterns over file names, kept in watch-lists.json in the app data folder. Without
+    /// arguments, lists them; with NAME and PATTERN, adds or replaces one; with --remove, drops it.
+    Watch {
+        name: Option<String>,
+        /// A regular expression matched against file names, ignoring case.
+        pattern: Option<String>,
+        #[arg(long)]
+        remove: bool,
+    },
     /// Name an enum value (kept in enums.json in the app data folder), or drop your name with --reset.
     EnumSet {
         key: String,
@@ -204,6 +215,14 @@ enum Command {
         /// Every global marker (entrance, waypoint, cache) added, removed or changed.
         #[arg(long)]
         global_markers: bool,
+        /// Files of both builds matching a watch list (its name) or a pattern, sorted by what happened to them.
+        /// Takes --art.
+        #[arg(long)]
+        watch: Option<String>,
+        /// A reference report: unreferenced (new files nothing references), newly-referenced, refs-changed or
+        /// new-dangling. Takes --group and --art.
+        #[arg(long)]
+        report: Option<String>,
         #[arg(long, default_value_t = 200)]
         limit: i64,
         #[arg(long, default_value_t = 0)]
@@ -621,6 +640,21 @@ fn run(cli: Cli) -> Result<String> {
             }
             serde_json::to_string_pretty(&groups)?
         }
+        Command::Watch {
+            name,
+            pattern,
+            remove,
+        } => {
+            let home = paths::app_data_dir()
+                .context("can't find the app data folder (LOCALAPPDATA or HORADRIC_CODEX_HOME)")?;
+            let lists = match (name, pattern, remove) {
+                (None, _, _) => reports::read_watch_lists(&home)?,
+                (Some(n), _, true) => reports::set_watch_list(&home, &n, None)?,
+                (Some(n), Some(p), false) => reports::set_watch_list(&home, &n, Some(&p))?,
+                (Some(_), None, false) => bail!("give a pattern, or --remove to drop the list"),
+            };
+            serde_json::to_string_pretty(&lists)?
+        }
         Command::EnumSet {
             key,
             value,
@@ -657,6 +691,8 @@ fn run(cli: Cli) -> Result<String> {
             markers,
             all,
             global_markers,
+            watch,
+            report,
             limit,
             offset,
         } => {
@@ -666,6 +702,37 @@ fn run(cli: Cli) -> Result<String> {
             let db = compare::ensure(&dir, &cmp_dir, &ba.id, &bb.id)?;
             if fields {
                 run_fields(&db, Path::new(&ba.root), Path::new(&bb.root))?;
+            }
+            if watch.is_some() || report.is_some() {
+                let cmp = compare::open_read(&db)?;
+                let conn_a = schema::open_read(&registry::db_path(&dir, &ba.id))?;
+                let conn_b = schema::open_read(&registry::db_path(&dir, &bb.id))?;
+                if let Some(w) = watch {
+                    let lists = paths::app_data_dir()
+                        .map(|h| reports::read_watch_lists(&h))
+                        .transpose()?
+                        .unwrap_or_default();
+                    let pattern = lists
+                        .iter()
+                        .find(|l| l.name.eq_ignore_ascii_case(&w))
+                        .map(|l| l.pattern.clone())
+                        .unwrap_or(w);
+                    return Ok(serde_json::to_string_pretty(&reports::watch_report(
+                        &cmp, &conn_a, &conn_b, &pattern, art,
+                    )?)?);
+                }
+                let r = report.unwrap_or_default();
+                let kind = reports::RefReportKind::parse(&r).with_context(|| {
+                    format!("--report must be unreferenced, newly-referenced, refs-changed or new-dangling (got '{r}')")
+                })?;
+                return Ok(serde_json::to_string_pretty(&reports::ref_report(
+                    &cmp,
+                    &conn_a,
+                    &conn_b,
+                    kind,
+                    group.as_deref(),
+                    art,
+                )?)?);
             }
             if global_markers {
                 return Ok(serde_json::to_string_pretty(

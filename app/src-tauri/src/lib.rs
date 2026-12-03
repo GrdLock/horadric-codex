@@ -16,7 +16,7 @@ use codex_core::graph;
 use codex_core::logic;
 use codex_core::placement::{self, PlacementCache};
 use codex_core::rusqlite::Connection;
-use codex_core::{index, layout, markerdiff, paths, patterns, registry, schema, search};
+use codex_core::{index, layout, markerdiff, paths, patterns, registry, reports, schema, search};
 use serde::{Deserialize, Serialize};
 use tauri::window::{Effect, EffectsBuilder};
 use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewWindow};
@@ -801,7 +801,6 @@ struct FileCompare {
     strings: Option<compare::StringDiff>,
 }
 
-/// One change with its field diff (computed now if the background pass hasn't reached it yet).
 /// Marker sets whose markers changed: gameplay changes only unless `all`.
 #[tauri::command]
 async fn compare_markers(
@@ -843,6 +842,83 @@ async fn compare_global_markers(a: String, b: String) -> CmdResult<markerdiff::G
     .await
 }
 
+/// The saved watch lists (named patterns over file names).
+#[tauri::command]
+async fn watch_lists() -> CmdResult<Vec<reports::WatchList>> {
+    blocking(move || match paths::app_data_dir() {
+        Some(home) => reports::read_watch_lists(&home).map_err(anyhow_err),
+        None => Ok(Vec::new()),
+    })
+    .await
+}
+
+/// Adds or replaces a watch list, or removes it when `pattern` is missing. Returns the lists.
+#[tauri::command]
+async fn set_watch_list(
+    name: String,
+    pattern: Option<String>,
+) -> CmdResult<Vec<reports::WatchList>> {
+    blocking(move || {
+        let home = paths::app_data_dir().ok_or_else(|| {
+            "Can't find the app data folder (LOCALAPPDATA is not set).".to_owned()
+        })?;
+        reports::set_watch_list(&home, &name, pattern.as_deref()).map_err(anyhow_err)
+    })
+    .await
+}
+
+fn open_pair(a: &str, b: &str) -> CmdResult<(Connection, Connection, Connection)> {
+    let db = compare_db(a, b)?;
+    let dir = builds_dir()?;
+    Ok((
+        compare::open_read(&db).map_err(anyhow_err)?,
+        schema::open_read(&registry::db_path(&dir, checked_id(a)?)).map_err(anyhow_err)?,
+        schema::open_read(&registry::db_path(&dir, checked_id(b)?)).map_err(anyhow_err)?,
+    ))
+}
+
+/// The files of both builds matching a pattern, sorted by what happened to them.
+#[tauri::command]
+async fn compare_watch(
+    a: String,
+    b: String,
+    pattern: String,
+    art: Option<bool>,
+) -> CmdResult<reports::WatchReport> {
+    blocking(move || {
+        let (cmp, conn_a, conn_b) = open_pair(&a, &b)?;
+        reports::watch_report(&cmp, &conn_a, &conn_b, &pattern, art.unwrap_or(false))
+            .map_err(anyhow_err)
+    })
+    .await
+}
+
+/// One of the reference reports: unreferenced, newlyReferenced, refsChanged or newDangling.
+#[tauri::command]
+async fn compare_ref_report(
+    a: String,
+    b: String,
+    kind: String,
+    group: Option<String>,
+    art: Option<bool>,
+) -> CmdResult<reports::RefReport> {
+    blocking(move || {
+        let kind = reports::RefReportKind::parse(&kind)
+            .ok_or_else(|| format!("Unknown report '{kind}'."))?;
+        let (cmp, conn_a, conn_b) = open_pair(&a, &b)?;
+        reports::ref_report(
+            &cmp,
+            &conn_a,
+            &conn_b,
+            kind,
+            group.as_deref(),
+            art.unwrap_or(false),
+        )
+        .map_err(anyhow_err)
+    })
+    .await
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PatternQuery {
@@ -873,6 +949,7 @@ async fn compare_patterns(
     .await
 }
 
+/// One change with its field diff (computed now if the background pass hasn't reached it yet).
 #[tauri::command]
 async fn compare_file(a: String, b: String, id: i64) -> CmdResult<Option<FileCompare>> {
     blocking(move || {
@@ -1151,6 +1228,10 @@ pub fn run() {
             compare_markers,
             compare_marker_file,
             compare_global_markers,
+            watch_lists,
+            set_watch_list,
+            compare_watch,
+            compare_ref_report,
             compare_change_for,
             compare_jobs,
             start_compare_fields,

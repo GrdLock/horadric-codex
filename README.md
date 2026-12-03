@@ -197,6 +197,15 @@ markers moved, and changes to the conditions that switch a layer on. Markers are
 where, so renumbered marker IDs don't count. By default it shows gameplay changes only; turn on **Show lights,
 decals, effects and baked data** for everything. Opening a marker set shows the same marker summary above its
 field diff. The marker comparison runs right after the field diff and takes well under a minute.
+
+**Reports** holds your watch lists and four reference reports. A watch list is a name and a pattern (a regular
+expression matched against file names, ignoring case, such as `^S1[0-9]_|secret`). Picking one sorts the matching
+files into new, real changes, renamed, not diffed yet and removed. Create, edit and delete lists right there; they
+are kept in `watch-lists.json` in the app data folder, never in the export. The reference reports list new files
+that nothing references, old files that nothing referenced before and something references now, files whose
+references changed (targets added and removed), and references that newly point at a file the newer build doesn't
+export (missing, not exported, encrypted or replaced). Each takes a few seconds. Click a file to see its diff, or to
+open it when it's the same in both builds.
 Results are saved, so reopening a comparison is instant. Home also shows what changed in the selected build since
 another one.
 
@@ -324,6 +333,10 @@ hcodex compare "3.2.4 live" "3.3.0 live" --verdict real --group Quest
 hcodex compare "3.2.4 live" "3.3.0 live" --patterns --group Quest   # files grouped by what changed
 hcodex compare "3.2.4 live" "3.3.0 live" --markers                  # marker sets with gameplay changes
 hcodex compare "3.2.4 live" "3.3.0 live" --global-markers           # entrances added, removed, changed
+hcodex watch "New seasons" "^S1[0-9]_"                              # save a watch list (no arguments: list them)
+hcodex compare "3.2.4 live" "3.3.0 live" --watch "New seasons"      # matching files by what happened to them
+hcodex compare "3.2.4 live" "3.3.0 live" --report new-dangling      # also unreferenced, newly-referenced,
+                                                                    # refs-changed
 hcodex diff QST_Example --build "3.3.0 live" --vs "3.2.4 live"
 hcodex validate --build "3.3.0 live"                      # check references against d4data's list
 hcodex casc installs                                      # Diablo IV installs found on this PC

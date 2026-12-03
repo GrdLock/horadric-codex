@@ -10,6 +10,7 @@ const COMPARE_KEYS = new Set([
   'comparePatterns',
   'compareMarkers',
   'compareMarkerFile',
+  'compareWatch',
 ]);
 
 /** Refetches everything shown for a pair of builds. */

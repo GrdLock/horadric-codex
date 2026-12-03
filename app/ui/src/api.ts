@@ -940,6 +940,101 @@ export async function compareGlobalMarkers(a: string, b: string): Promise<GmRepo
   return invoke<GmReport>('compare_global_markers', { a, b });
 }
 
+// ---- Watch lists and reference reports (M5) ----
+
+/** A named regular expression over file names (case-insensitive), kept in the app data folder. */
+export interface WatchList {
+  name: string;
+  pattern: string;
+}
+
+/** A file in a report; `change` is its change id when it differs between the two builds. */
+export interface ReportFile {
+  group: string;
+  name: string;
+  sno: number;
+  change: number | null;
+}
+
+export interface GroupCount {
+  group: string;
+  files: number;
+}
+
+export interface WatchReport {
+  pattern: string;
+  matched: number;
+  groups: GroupCount[];
+  added: ReportFile[];
+  real: ReportFile[];
+  renamed: ReportFile[];
+  /** Modified, not diffed field by field yet. */
+  pending: ReportFile[];
+  format: number;
+  identical: number;
+  removed: ReportFile[];
+}
+
+export type RefReportKind = 'unreferenced' | 'newlyReferenced' | 'refsChanged' | 'newDangling';
+
+export interface ReportTarget {
+  sno: number;
+  group: string | null;
+  name: string | null;
+}
+
+export interface RefFile {
+  file: ReportFile;
+  referrers: number;
+  added: ReportTarget[];
+  removed: ReportTarget[];
+  addedTotal: number;
+  removedTotal: number;
+}
+
+export interface DanglingTarget {
+  target: ReportTarget;
+  status: RefStatus;
+  sources: ReportFile[];
+  sourcesTotal: number;
+}
+
+export interface RefReport {
+  kind: RefReportKind;
+  total: number;
+  groups: GroupCount[];
+  files: RefFile[];
+  dangling: DanglingTarget[];
+}
+
+export async function watchLists(): Promise<WatchList[]> {
+  requireTauri();
+  return invoke<WatchList[]>('watch_lists');
+}
+
+/** Adds or replaces a watch list, or removes it when `pattern` is null. Returns the lists. */
+export async function setWatchList(name: string, pattern: string | null): Promise<WatchList[]> {
+  requireTauri();
+  return invoke<WatchList[]>('set_watch_list', { name, pattern });
+}
+
+export async function compareWatch(a: string, b: string, pattern: string, art: boolean): Promise<WatchReport> {
+  requireTauri();
+  return invoke<WatchReport>('compare_watch', { a, b, pattern, art });
+}
+
+/** A reference report; `group` limits it to one group of the newer build (lists are capped at 2,000 entries). */
+export async function compareRefReport(
+  a: string,
+  b: string,
+  kind: RefReportKind,
+  art: boolean,
+  group?: string,
+): Promise<RefReport> {
+  requireTauri();
+  return invoke<RefReport>('compare_ref_report', { a, b, kind, art, group: group ?? null });
+}
+
 export async function compareFile(a: string, b: string, id: number): Promise<FileCompare | null> {
   requireTauri();
   return invoke<FileCompare | null>('compare_file', { a, b, id });

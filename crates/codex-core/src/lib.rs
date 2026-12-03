@@ -22,6 +22,7 @@ pub mod paths;
 pub mod patterns;
 pub mod placement;
 pub mod registry;
+pub mod reports;
 pub mod schema;
 pub mod search;
 pub mod tex;

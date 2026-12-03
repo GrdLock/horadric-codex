@@ -43,10 +43,11 @@ import { PageHeader } from './PageHeader';
 import { ChangeDetail } from './compare/ChangeDetail';
 import { PatternList } from './compare/PatternList';
 import { MarkersView } from './compare/MarkerChanges';
+import { ReportsView } from './compare/ReportsView';
 import { StatusBadge, VerdictBadge } from './compare/badges';
 import { useCompareJob } from './compare/useCompareJob';
 
-export const COMPARE_VIEWS = ['real', 'patterns', 'markers', 'added', 'removed', 'renamed', 'noise', 'pending', 'all'] as const;
+export const COMPARE_VIEWS = ['real', 'patterns', 'markers', 'reports', 'added', 'removed', 'renamed', 'noise', 'pending', 'all'] as const;
 export type CompareView = (typeof COMPARE_VIEWS)[number];
 
 export interface CompareSearch {
@@ -61,6 +62,8 @@ export interface CompareSearch {
   fields?: boolean;
   /** Markers view: every marker change, not only gameplay ones. */
   allMarkers?: boolean;
+  /** Reports view: a reference report kind, or `watch:<list name>`. */
+  report?: string;
 }
 
 export function validateCompareSearch(search: Record<string, unknown>): CompareSearch {
@@ -73,6 +76,7 @@ export function validateCompareSearch(search: Record<string, unknown>): CompareS
   if (search.art === true || search.art === 'true') out.art = true;
   if (search.fields === true || search.fields === 'true') out.fields = true;
   if (search.allMarkers === true || search.allMarkers === 'true') out.allMarkers = true;
+  if (typeof search.report === 'string' && search.report) out.report = search.report;
   const change = Number(search.change);
   if (search.change !== undefined && search.change !== '' && Number.isInteger(change)) out.change = change;
   return out;
@@ -148,6 +152,7 @@ const VIEW_LABEL: Record<CompareView, string> = {
   real: 'Real changes',
   patterns: 'Patterns',
   markers: 'Markers',
+  reports: 'Reports',
   added: 'Added',
   removed: 'Removed',
   renamed: 'Renamed',
@@ -160,6 +165,7 @@ const VIEW_QUERY: Record<CompareView, ChangeQuery> = {
   real: { verdict: 'real' },
   patterns: { verdict: 'real' },
   markers: { verdict: 'real' },
+  reports: {},
   added: { status: 'added' },
   removed: { status: 'removed' },
   renamed: { status: 'renamed' },
@@ -186,6 +192,7 @@ export function viewCount(c: CompareCounts, view: CompareView): number {
     case 'all':
       return c.added + c.removed + c.renamed + c.modified;
     case 'markers':
+    case 'reports':
       return 0;
   }
 }
@@ -226,7 +233,7 @@ const useStyles = makeStyles({
   },
   // pattern cards need room for their field rows
   bodyWide: { gridTemplateColumns: '220px minmax(360px, 1fr) minmax(0, 1fr)' },
-  // markers aren't listed per group
+  // markers and reports aren't listed per group
   bodyMarkers: { gridTemplateColumns: 'minmax(380px, 1fr) minmax(0, 1fr)' },
   column: {
     display: 'flex',
@@ -621,6 +628,7 @@ export function ComparePage() {
   }, [text]);
 
   const pairOk = Boolean(a && b && a !== b);
+  const grouped = view !== 'markers' && view !== 'reports';
   const { data: summary, isLoading, error } = useQuery({
     queryKey: ['compareSummary', a, b],
     queryFn: () => compareSummary(a!, b!),
@@ -670,10 +678,10 @@ export function ComparePage() {
           className={mergeClasses(
             styles.body,
             view === 'patterns' && styles.bodyWide,
-            view === 'markers' && styles.bodyMarkers,
+            !grouped && styles.bodyMarkers,
           )}
         >
-          {view !== 'markers' && (
+          {grouped && (
             <div className={styles.column}>
               <GroupList
                 groups={summary.groups}
@@ -693,7 +701,7 @@ export function ComparePage() {
                 onTabSelect={(_, d) => go({ view: d.value as CompareView, change: undefined })}
                 aria-label="Kind of change"
               >
-                {(['real', 'patterns', 'markers', 'added', 'removed', 'noise', 'all'] as CompareView[]).map((v) => (
+                {(['real', 'patterns', 'markers', 'reports', 'added', 'removed', 'noise', 'all'] as CompareView[]).map((v) => (
                   <Tab key={v} value={v}>
                     {VIEW_LABEL[v]}
                   </Tab>
@@ -722,7 +730,19 @@ export function ComparePage() {
                 />
               )}
             </div>
-            {view === 'markers' ? (
+            {view === 'reports' ? (
+              <ReportsView
+                a={a!}
+                b={b!}
+                report={search.report}
+                onReport={(report) => go({ report, change: undefined })}
+                art={art}
+                text={search.q}
+                selected={search.change}
+                onSelect={(id) => go({ change: id })}
+                onOpen={openEntity}
+              />
+            ) : view === 'markers' ? (
               <MarkersView
                 a={a!}
                 b={b!}
@@ -762,6 +782,8 @@ export function ComparePage() {
                 <Body1 className={styles.muted}>
                   {view === 'markers'
                     ? 'Pick a marker set to see all its marker changes and its field diff.'
+                    : view === 'reports'
+                      ? 'Pick a file to see what changed. Files that are the same in both builds open on their own page.'
                     : view === 'patterns'
                       ? 'Pick a file in a pattern to see what changed.'
                       : 'Pick a file to see what changed. J and K move through the list.'}

@@ -1,6 +1,6 @@
 //! Comparing two builds: the invented build in `fixtures/synthetic/build-a`, and a copy of it changed at test
 //! time (one file only re-hashed, a StringList edited, a marker renumbered, a texture removed, a world renamed
-//! and an item added).
+//! and an item added that references an SNO nothing exports).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,6 +10,7 @@ use codex_core::compare::{self, FieldPhase, Filter};
 use codex_core::index::{self, IndexRequest, Progress};
 use codex_core::markerdiff;
 use codex_core::patterns::{self, PatternFilter};
+use codex_core::reports::{self, RefReportKind};
 use codex_core::{registry, schema};
 use serde_json::{Value, json};
 
@@ -89,7 +90,15 @@ fn make_build_b(dir: &Path) {
             "__snoID__": 9099,
             "__type__": "ItemDefinition",
             "__typeHash__": 182,
-            "__synthetic__": true
+            "__synthetic__": true,
+            "snoActor": {
+                "__raw__": 9998,
+                "__group__": 1,
+                "__type__": "DT_SNO",
+                "__typeHash__": 1,
+                "groupName": "Actor",
+                "name": null
+            }
         }))
         .unwrap(),
     )
@@ -291,6 +300,63 @@ fn compares_two_builds() {
         .map(|c| (c.label.as_str(), c.old.is_some(), c.new.is_some()))
         .collect();
     assert_eq!(labels, vec![("Flavor", true, true), ("Lore", false, true)]);
+
+    // Watch lists sort the matching files by what happened to them.
+    let w =
+        reports::watch_report(&conn, &conn_a, &conn_b, "lantern|brand_new|icons", false).unwrap();
+    let names = |v: &[reports::FileRef]| v.iter().map(|f| f.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&w.added), vec!["Test_Brand_New"]);
+    assert_eq!(names(&w.real), vec!["Item_Test_Lantern"]);
+    // the re-hashed item is the same content; the removed texture is an art group, left out
+    assert_eq!((w.format, w.identical, w.removed.len()), (1, 0, 0));
+    let w = reports::watch_report(&conn, &conn_a, &conn_b, "icons", true).unwrap();
+    assert_eq!(names(&w.removed), vec!["Test_Icons"]);
+    assert!(reports::watch_report(&conn, &conn_a, &conn_b, "(", false).is_err());
+
+    // Reference reports: the new item is referenced by nothing and points at an SNO no build exports.
+    let r = reports::ref_report(
+        &conn,
+        &conn_a,
+        &conn_b,
+        RefReportKind::Unreferenced,
+        None,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        r.files
+            .iter()
+            .map(|f| f.file.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["Test_Brand_New"]
+    );
+    let r = reports::ref_report(
+        &conn,
+        &conn_a,
+        &conn_b,
+        RefReportKind::NewDangling,
+        None,
+        false,
+    )
+    .unwrap();
+    assert_eq!(r.total, 1);
+    let d = &r.dangling[0];
+    assert_eq!(
+        (d.target.sno, d.status, d.sources_total),
+        (9998, "missing", 1)
+    );
+    assert_eq!(d.sources[0].name, "Test_Brand_New");
+    // no modified file changed its references (the renamed world kept its content)
+    let r = reports::ref_report(
+        &conn,
+        &conn_a,
+        &conn_b,
+        RefReportKind::RefsChanged,
+        None,
+        true,
+    )
+    .unwrap();
+    assert_eq!(r.total, 0);
 
     // Running again finds nothing left to do, and re-pairing keeps the field diffs.
     drop(conn);
