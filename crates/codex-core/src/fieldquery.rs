@@ -369,6 +369,9 @@ fn walk<'a>(
             for (i, child) in a.iter().enumerate() {
                 let len = path.len();
                 path.push_str(&format!("[{i}]"));
+                if let Some(name) = crate::detective::row_name(child) {
+                    path.push_str(&format!(" ({name})"));
+                }
                 walk(child, keys, path, f);
                 path.truncate(len);
             }

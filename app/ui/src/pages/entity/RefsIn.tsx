@@ -1,13 +1,14 @@
 // "Referenced by": who points at this file, counted per kind and source group; each group loads its files
 // a page at a time (hubs have ~100,000 references).
 import { useState } from 'react';
-import { Body1, Button, Caption1, makeStyles, Spinner, tokens } from '@fluentui/react-components';
+import { Body1, Button, Caption1, makeStyles, Spinner, Tab, TabList, tokens } from '@fluentui/react-components';
 import { ChevronDownRegular, ChevronRightRegular } from '@fluentui/react-icons';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { entityIncoming, entityIncomingGroups, type InGroup } from '../../api';
 import { formatCount } from '../../format';
 import { groupColor } from '../../groups';
-import { RefChip } from './RefChip';
+import { RefChip, type OpenAt } from './RefChip';
+import { RowsIn } from './RowPanel';
 import { KIND_SECTION, Paths } from './RefsOut';
 
 const PAGE = 200;
@@ -44,7 +45,39 @@ const useStyles = makeStyles({
   line: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 },
 });
 
-export function RefsIn({ buildId, sno, onOpen }: { buildId: string; sno: number; onOpen: (sno: number) => void }) {
+export function RefsIn({
+  buildId,
+  sno,
+  onOpen,
+  table = false,
+  row,
+}: {
+  buildId: string;
+  sno: number;
+  onOpen: (sno: number, at?: OpenAt) => void;
+  /** A GameBalance table: offer the references grouped by row (the default). */
+  table?: boolean;
+  /** The row picked on the page, to start the row filter with. */
+  row?: string;
+}) {
+  const [byRow, setByRow] = useState(table);
+  if (!table) return <BySource buildId={buildId} sno={sno} onOpen={onOpen} />;
+  return (
+    <>
+      <TabList size="small" selectedValue={byRow ? 'row' : 'group'} onTabSelect={(_, d) => setByRow(d.value === 'row')}>
+        <Tab value="row">By row</Tab>
+        <Tab value="group">By source group</Tab>
+      </TabList>
+      {byRow ? (
+        <RowsIn buildId={buildId} sno={sno} initialFilter={row} onOpen={onOpen} />
+      ) : (
+        <BySource buildId={buildId} sno={sno} onOpen={onOpen} />
+      )}
+    </>
+  );
+}
+
+function BySource({ buildId, sno, onOpen }: { buildId: string; sno: number; onOpen: (sno: number) => void }) {
   const styles = useStyles();
   const { data, isLoading, error } = useQuery({
     queryKey: ['incomingGroups', buildId, sno],

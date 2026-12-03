@@ -181,6 +181,15 @@ enum Command {
         /// Include the JSON tree (without `__*` fields) down to this depth.
         #[arg(long)]
         json_depth: Option<u32>,
+        /// Show only this GameBalance row (by name), with the files that read it.
+        #[arg(long)]
+        row: Option<String>,
+        /// Show only this MarkerSet marker (by nID).
+        #[arg(long)]
+        marker: Option<i64>,
+        /// Show only the sub-tree at this path, e.g. `ptData.0.tEntries.3` or `.arPhases[2].arCallbackSets`.
+        #[arg(long)]
+        path: Option<String>,
     },
     /// List references to or from a file. Without --group, incoming references are counted per group.
     Refs {
@@ -559,7 +568,22 @@ struct GetResult {
     references: Vec<entity::OutRef>,
     #[serde(skip_serializing_if = "Option::is_none")]
     json: Option<Vec<codex_core::doc::Node>>,
+    /// Where `json` starts when --row, --marker or --path picked a sub-tree.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    at: Option<Vec<String>>,
+    /// The files that read the --row row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    readers: Option<Vec<entity::InRef>>,
     elapsed_ms: f64,
+}
+
+/// `ptData.0.tEntries.3`, `.ptData[0].tEntries[3]` or `ptData/0/tEntries/3` as pointer segments.
+fn path_segments(path: &str) -> Vec<String> {
+    path.split(['.', '/', '[', ']'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -747,21 +771,44 @@ fn run(cli: Cli) -> Result<String> {
             key,
             build,
             json_depth,
+            row,
+            marker,
+            path,
         } => {
             let (b, conn) = open_build(build.as_deref())?;
             let started = Instant::now();
             let sno = resolve_key(&conn, &key)?;
             let header = entity::header(&conn, sno)?
                 .with_context(|| format!("SNO {sno} is unknown to this build"))?;
+            let picks = row.is_some() || marker.is_some() || path.is_some();
+            let json_depth = json_depth.or(picks.then_some(2));
+            let mut at = None;
+            let mut readers = None;
             let (strings, references, json) = match &header.file {
                 Some(f) => {
                     let json = match json_depth {
                         Some(depth) => {
                             let bytes = src(&b)?.read(&f.relpath)?;
                             let doc = Doc::from_bytes(bytes)?;
+                            let pointer = if let Some(name) = &row {
+                                let p = doc
+                                    .find_row(name)?
+                                    .with_context(|| format!("no row named {name} in this file"))?;
+                                if let Some((gbid, gb_type)) = entity::row_key(&conn, f.id, name)? {
+                                    readers = Some(entity::row_readers(&conn, gbid, gb_type, 500)?);
+                                }
+                                p
+                            } else if let Some(nid) = marker {
+                                doc.find_marker(nid)?
+                                    .with_context(|| format!("no marker #{nid} in this file"))?
+                            } else if let Some(p) = &path {
+                                path_segments(p)
+                            } else {
+                                Vec::new()
+                            };
                             let mut nodes = doc
                                 .children(
-                                    &[],
+                                    &pointer,
                                     &ChildOptions {
                                         offset: 0,
                                         limit: 500,
@@ -772,6 +819,9 @@ fn run(cli: Cli) -> Result<String> {
                                 )?
                                 .nodes;
                             entity::resolve_links(&conn, Some(f.id), &mut nodes)?;
+                            if picks {
+                                at = Some(pointer);
+                            }
                             Some(nodes)
                         }
                         None => None,
@@ -789,6 +839,8 @@ fn run(cli: Cli) -> Result<String> {
                 strings,
                 references,
                 json,
+                at,
+                readers,
                 elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
             })?
         }

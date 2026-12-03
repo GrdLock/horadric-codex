@@ -320,6 +320,113 @@ impl Doc {
         )
     }
 
+    /// The pointer of the deepest node whose text contains byte `offset`.
+    fn pointer_at(&self, offset: usize) -> anyhow::Result<Vec<String>> {
+        let mut range = self.root_range();
+        let mut pointer = Vec::new();
+        loop {
+            let raw = &self.text[range.0..range.1];
+            let next = match level(raw)? {
+                Level::Object(entries) => entries.into_iter().find_map(|(k, v)| {
+                    let r = self.offset_of(v);
+                    (r.0 <= offset && offset < r.1).then_some((k, r))
+                }),
+                Level::Array(items) => items.into_iter().enumerate().find_map(|(i, v)| {
+                    let r = self.offset_of(v);
+                    (r.0 <= offset && offset < r.1).then_some((i.to_string(), r))
+                }),
+                Level::Scalar => None,
+            };
+            match next {
+                Some((key, r)) => {
+                    pointer.push(key);
+                    range = r;
+                }
+                None => return Ok(pointer),
+            }
+        }
+    }
+
+    /// Byte offsets where `"<key>"` is followed (after `:` and spaces) by text starting with `value`.
+    fn key_value_hits(&self, key: &str, value: &str) -> Vec<usize> {
+        let needle = format!("\"{key}\"");
+        self.text
+            .match_indices(needle.as_str())
+            .filter_map(|(i, _)| {
+                let rest = &self.text[i + needle.len()..];
+                let after_colon = rest.trim_start().strip_prefix(':')?.trim_start();
+                let at = self.text.len() - after_colon.len();
+                after_colon.starts_with(value).then_some(at)
+            })
+            .collect()
+    }
+
+    /// The pointer of the GameBalance row named `name` (the object holding `tHeader.szName`), exact match
+    /// first, then ignoring case.
+    pub fn find_row(&self, name: &str) -> anyhow::Result<Option<Vec<String>>> {
+        let quoted = serde_json::to_string(name)?;
+        let from_hit = |at: usize| -> anyhow::Result<Option<Vec<String>>> {
+            let mut p = self.pointer_at(at)?;
+            if p.len() >= 2 && p[p.len() - 1] == "szName" && p[p.len() - 2] == "tHeader" {
+                p.truncate(p.len() - 2);
+                return Ok(Some(p));
+            }
+            Ok(None)
+        };
+        for at in self.key_value_hits("szName", &quoted) {
+            let tail = &self.text[at + quoted.len()..];
+            if !tail.trim_start().starts_with([',', '}']) {
+                continue;
+            }
+            if let Some(p) = from_hit(at)? {
+                return Ok(Some(p));
+            }
+        }
+        let wanted = name.to_lowercase();
+        for at in self.key_value_hits("szName", "\"") {
+            let Some(end) = self.text[at + 1..].find('"') else {
+                continue;
+            };
+            if self.text[at + 1..at + 1 + end].to_lowercase() == wanted
+                && let Some(p) = from_hit(at)?
+            {
+                return Ok(Some(p));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The pointer of marker `nid` in a MarkerSet (`tMarkerSet[i]`), preferring the top level over
+    /// markers nested deeper.
+    pub fn find_marker(&self, nid: i64) -> anyhow::Result<Option<Vec<String>>> {
+        let value = nid.to_string();
+        let mut best: Option<Vec<String>> = None;
+        for at in self.key_value_hits("nID", &value) {
+            let next = self
+                .text
+                .as_bytes()
+                .get(at + value.len())
+                .copied()
+                .unwrap_or(b',');
+            if next.is_ascii_digit() || next == b'.' {
+                continue;
+            }
+            let mut p = self.pointer_at(at)?;
+            if p.len() < 3 || p[p.len() - 1] != "nID" || p[p.len() - 3] != "tMarkerSet" {
+                continue;
+            }
+            p.pop();
+            if best.as_ref().is_none_or(|b| p.len() < b.len()) {
+                let top = p.len() == 2;
+                best = Some(p);
+                if top {
+                    break;
+                }
+            }
+        }
+        Ok(best)
+    }
+
     fn line_starts(&self) -> &[usize] {
         self.line_starts.get_or_init(|| {
             let mut starts = vec![0];

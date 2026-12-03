@@ -7,7 +7,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { jsonChildren, type JsonNode } from '../../api';
 import { useBusyTask } from '../../busy/Busy';
 import { formatCount } from '../../format';
-import { RefChip } from './RefChip';
+import { openAtOf, RefChip, type OpenAt } from './RefChip';
 
 const PAGE = 500;
 const ROW_HEIGHT = 26;
@@ -40,6 +40,12 @@ const useStyles = makeStyles({
     ':hover': { backgroundColor: tokens.colorSubtleBackgroundHover },
   },
   active: { backgroundColor: tokens.colorSubtleBackgroundSelected },
+  focus: {
+    backgroundColor: tokens.colorBrandBackground2,
+    boxShadow: `inset 3px 0 0 ${tokens.colorBrandStroke1}`,
+    ':hover': { backgroundColor: tokens.colorBrandBackground2Hover },
+  },
+  focusInside: { boxShadow: `inset 3px 0 0 ${tokens.colorBrandStroke2}` },
   twisty: {
     width: '16px',
     height: '16px',
@@ -100,11 +106,14 @@ export function JsonTree({
   onOpen,
   onReady,
   name,
+  focus,
 }: {
   buildId: string;
   sno: number;
   clean: boolean;
-  onOpen: (sno: number) => void;
+  onOpen: (sno: number, at?: OpenAt) => void;
+  /** A node to open the tree at: its parents are expanded, it is scrolled to and highlighted. */
+  focus?: string[] | null;
   /** The file's name, for the busy overlay while a big file is read. */
   name?: string;
   /** Receives the expand/collapse controls once the tree exists. */
@@ -118,6 +127,8 @@ export function JsonTree({
   const [active, setActive] = useState(0);
   const [rootHidden, setRootHidden] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+  const [focusKey, setFocusKey] = useState<string | null>(null);
+  const scrollTo = useRef<string | null>(null);
 
   const load = useCallback(
     async (pointer: string[], offset = 0, depth = 1): Promise<string[]> => {
@@ -167,6 +178,53 @@ export function JsonTree({
     void load([]);
   }, [load]);
 
+  // Open the tree at `focus`: fetch each level until it holds the next key, then expand and scroll.
+  const focusPath = focus ? keyOf(focus) : null;
+  useEffect(() => {
+    setFocusKey(null);
+    if (!focus || focus.length === 0) return;
+    const gen = generation.current;
+    const ensure = async (parent: string[], want: string): Promise<boolean> => {
+      const k = keyOf(parent);
+      for (;;) {
+        const e = store.current.get(k);
+        const ready = e && !e.loading && !e.error;
+        if (ready && e.nodes.some((n) => n.key === want)) return true;
+        const loaded = ready ? e.nodes.length : 0;
+        if (ready && loaded >= e.total) return false;
+        const index = /^\d+$/.test(want) ? Number(want) : 0;
+        const limit = Math.min(5000, Math.max(PAGE, index + 21 - loaded));
+        const res = await jsonChildren(buildId, sno, parent, { offset: loaded, limit, clean });
+        if (gen !== generation.current) return false;
+        const before = loaded ? (e?.nodes ?? []) : [];
+        store.current.set(k, { total: res.total, hidden: res.hidden, nodes: [...before, ...res.nodes], loading: false });
+        if (parent.length === 0) setRootHidden(res.hidden);
+        if (res.nodes.length === 0) return false;
+      }
+    };
+    void (async () => {
+      try {
+        for (let i = 0; i < focus.length; i++) {
+          if (!(await ensure(focus.slice(0, i), focus[i]))) return;
+        }
+      } catch {
+        return;
+      }
+      if (gen !== generation.current) return;
+      const keys = focus.map((_, i) => keyOf(focus.slice(0, i + 1)));
+      const target = keyOf(focus);
+      // the node itself opens too, so its fields show
+      if (!store.current.has(target)) await load(focus);
+      if (gen !== generation.current) return;
+      setExpanded((prev) => new Set([...prev, ...keys]));
+      setFocusKey(target);
+      scrollTo.current = target;
+      bump();
+    })();
+    // focusPath stands for focus
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusPath, load, buildId, sno, clean]);
+
   const expandAll = useCallback(() => {
     void load([], 0, 64).then((opened) => setExpanded(new Set(opened)));
   }, [load]);
@@ -213,6 +271,16 @@ export function JsonTree({
     initialRect: { width: 800, height: 600 },
   });
 
+  useEffect(() => {
+    const k = scrollTo.current;
+    if (!k) return;
+    const i = rows.findIndex((r) => r.key === k);
+    if (i < 0) return;
+    scrollTo.current = null;
+    setActive(i);
+    virtualizer.scrollToIndex(i, { align: 'start' });
+  }, [rows, virtualizer]);
+
   const toggle = (row: Extract<Row, { type: 'node' }>, open?: boolean) => {
     if (!isContainer(row.node)) return;
     const isOpen = expanded.has(row.key);
@@ -231,8 +299,12 @@ export function JsonTree({
     if (!row) return;
     if (row.type === 'more') void load(row.parent, row.loaded);
     else if (row.type === 'node') {
-      if (row.node.link?.sno != null) onOpen(row.node.link.sno);
-      else toggle(row);
+      const link = row.node.link;
+      if (link?.sno != null) {
+        const at = openAtOf(link);
+        if (at) onOpen(link.sno, at);
+        else onOpen(link.sno);
+      } else toggle(row);
     }
   };
 
@@ -295,7 +367,12 @@ export function JsonTree({
             };
             const common = {
               id: `jt-${item.index}`,
-              className: mergeClasses(styles.row, item.index === active && styles.active),
+              className: mergeClasses(
+                styles.row,
+                item.index === active && styles.active,
+                focusKey !== null && row.key === focusKey && styles.focus,
+                focusKey !== null && row.key !== focusKey && row.key.startsWith(`${focusKey}\u0001`) && styles.focusInside,
+              ),
               style,
               onMouseDown: () => setActive(item.index),
             };
@@ -352,7 +429,7 @@ export function JsonTree({
   );
 }
 
-function Value({ node, onOpen }: { node: JsonNode; onOpen: (sno: number) => void }) {
+function Value({ node, onOpen }: { node: JsonNode; onOpen: (sno: number, at?: OpenAt) => void }) {
   const styles = useStyles();
   if (node.link) {
     const l = node.link;
@@ -366,6 +443,7 @@ function Value({ node, onOpen }: { node: JsonNode; onOpen: (sno: number) => void
           display={l.display}
           status={l.status}
           detail={l.detail}
+          value={l.value}
           onOpen={onOpen}
         />
         {node.kind === 'number' && <span className={styles.muted}>&nbsp;{node.text}</span>}

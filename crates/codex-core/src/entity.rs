@@ -752,6 +752,66 @@ pub fn incoming(
     Ok(out)
 }
 
+/// One row of a GameBalance table and how many files read it by GBID.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RowIn {
+    pub name: String,
+    pub gbid: i64,
+    pub gb_type: i64,
+    pub files: i64,
+    pub refs: i64,
+}
+
+/// Every row of the GameBalance table `file_id`, in file order, with its reader counts.
+pub fn incoming_rows(conn: &Connection, file_id: i64) -> Result<Vec<RowIn>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT b.name, b.gbid, b.gb_type, count(DISTINCT r.src), count(r.src)
+         FROM gb_row b LEFT JOIN gbid_ref r ON r.gbid = b.gbid AND r.gb_type = b.gb_type
+         WHERE b.file = ?1 GROUP BY b.ordinal, b.gbid ORDER BY b.ordinal",
+    )?;
+    let rows = stmt.query_map([file_id], |r| {
+        Ok(RowIn {
+            name: r.get(0)?,
+            gbid: r.get(1)?,
+            gb_type: r.get(2)?,
+            files: r.get(3)?,
+            refs: r.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The row named `name` (exact, then ignoring case) in GameBalance table `file_id`: (gbid, gb type).
+pub fn row_key(conn: &Connection, file_id: i64, name: &str) -> Result<Option<(i64, i64)>> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT gbid, gb_type FROM gb_row WHERE file = ?1 AND name = ?2 COLLATE NOCASE
+             ORDER BY name = ?2 DESC LIMIT 1",
+        )?
+        .query_row(params![file_id, name], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?)
+}
+
+/// Files that read one GameBalance row by GBID, with the fields that do.
+pub fn row_readers(conn: &Connection, gbid: i64, gb_type: i64, limit: usize) -> Result<Vec<InRef>> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT {BRIEF_COLS}, group_concat(DISTINCT p.path), count(*)
+         FROM gbid_ref r JOIN file f ON f.id = r.src JOIN grp g ON g.id = f.grp JOIN path p ON p.id = r.path
+         WHERE r.gbid = ?1 AND r.gb_type = ?2 GROUP BY r.src ORDER BY g.name, f.name COLLATE NOCASE LIMIT ?3"
+    ))?;
+    let rows = stmt.query_map(params![gbid, gb_type, limit as i64], |r| {
+        Ok(InRef {
+            kind: RefKind::Gbid,
+            source: brief(r, 0)?,
+            paths: split_paths(r.get(5)?),
+            count: r.get(6)?,
+            detail: None,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Files whose `szString` fields hold exactly `value` (e.g. every quest using one server message).
 pub fn files_with_string(conn: &Connection, value: &str, limit: usize) -> Result<Vec<InRef>> {
     let mut stmt = conn.prepare_cached(&format!(

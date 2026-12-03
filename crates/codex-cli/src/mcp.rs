@@ -151,7 +151,8 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "get",
         description: "One file: header (group, name, display name, SNO, icon), its StringList text and \
-            everything it references, with each target's status (ok, encrypted, replaced, notExported, missing).",
+            everything it references, with each target's status (ok, encrypted, replaced, notExported, missing). \
+            row, marker or path return just that sub-tree of the JSON (row also lists the files reading the row).",
         command: &["get"],
         args: &[
             KEY,
@@ -161,6 +162,24 @@ const TOOLS: &[Tool] = &[
                 Kind::Int,
                 "--json-depth",
                 "Also include the file's JSON (without __* fields) down to this depth.",
+            ),
+            opt(
+                "row",
+                Kind::Str,
+                "--row",
+                "A GameBalance row name: return that row's fields and the files that read it.",
+            ),
+            opt(
+                "marker",
+                Kind::Int,
+                "--marker",
+                "A MarkerSet marker nID: return that marker.",
+            ),
+            opt(
+                "path",
+                Kind::Str,
+                "--path",
+                "A JSON path such as ptData.0.tEntries.3: return that sub-tree.",
             ),
         ],
     },

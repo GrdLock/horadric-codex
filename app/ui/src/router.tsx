@@ -46,6 +46,10 @@ const entityRoute = createRoute({
     if (ENTITY_TABS.includes(search.tab as EntityTab)) out.tab = search.tab as EntityTab;
     // the search that opened this file directly, so the page can offer the other results
     if (typeof search.found === 'string' && search.found) out.found = search.found;
+    // a GameBalance row or a MarkerSet marker to open the fields at
+    if ((typeof search.row === 'string' || typeof search.row === 'number') && String(search.row)) out.row = String(search.row);
+    const marker = Number(search.marker);
+    if (search.marker !== undefined && search.marker !== '' && Number.isInteger(marker)) out.marker = marker;
     return out;
   },
   component: EntityPage,

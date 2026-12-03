@@ -596,6 +596,32 @@ export async function jsonChildren(
   return invoke<JsonChildren>('json_children', { buildId, sno, pointer, ...opts });
 }
 
+/** The pointer of a GameBalance row (by name) or a MarkerSet marker (by nID) in a file, or null. */
+export async function jsonFind(buildId: string, sno: number, at: { row?: string; marker?: number }): Promise<string[] | null> {
+  requireTauri();
+  return invoke<string[] | null>('json_find', { buildId, sno, row: at.row ?? null, marker: at.marker ?? null });
+}
+
+/** One row of a GameBalance table and how many files read it. */
+export interface RowIn {
+  name: string;
+  gbid: number;
+  gbType: number;
+  files: number;
+  refs: number;
+}
+
+export async function entityRows(buildId: string, sno: number): Promise<RowIn[]> {
+  requireTauri();
+  return invoke<RowIn[]>('entity_rows', { buildId, sno });
+}
+
+/** The files that read one row of a GameBalance table. */
+export async function rowReaders(buildId: string, sno: number, row: string, limit = 500): Promise<InRef[]> {
+  requireTauri();
+  return invoke<InRef[]>('row_readers', { buildId, sno, row, limit });
+}
+
 export async function jsonLines(buildId: string, sno: number, start: number, count: number): Promise<RawLines> {
   requireTauri();
   return invoke<RawLines>('json_lines', { buildId, sno, start, count });

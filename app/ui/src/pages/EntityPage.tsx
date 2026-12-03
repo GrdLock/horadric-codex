@@ -1,7 +1,7 @@
 // One file: header, then tabs for its fields, what it references, what references it, its strings, its logic
 // (conditions, quest flow, entrances), the raw text and a reference graph. The tab is part of the URL so
 // back/forward and links keep it.
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Body1,
   Button,
@@ -33,7 +33,7 @@ import {
 } from '@fluentui/react-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { entityHeader, type EntityHeader } from '../api';
+import { entityHeader, jsonFind, type EntityHeader } from '../api';
 import { formatBytes, formatCount } from '../format';
 import { groupColor, STATUS_TEXT } from '../groups';
 import { plainText } from '../markup';
@@ -43,7 +43,8 @@ import { LOGIC_TAB_LABEL, LogicView } from './entity/LogicView';
 import { PlacementsView } from './entity/PlacementsView';
 import { placeLink, sceneOnMap } from '../map/links';
 import { RawView } from './entity/RawView';
-import { RefChip } from './entity/RefChip';
+import { RefChip, type OpenAt } from './entity/RefChip';
+import { RowPanel } from './entity/RowPanel';
 import { RefsIn } from './entity/RefsIn';
 import { RefsOut } from './entity/RefsOut';
 import { StringsView } from './entity/StringsView';
@@ -64,6 +65,10 @@ export interface EntitySearch {
   tab?: EntityTab;
   /** The search that opened this file directly (it named exactly this file). */
   found?: string;
+  /** A GameBalance row to open the fields at (`#row=Name`). */
+  row?: string;
+  /** A MarkerSet marker nID to open the fields at. */
+  marker?: number;
 }
 
 const TAB_LABEL: Record<EntityTab, string> = {
@@ -174,27 +179,48 @@ export function EntityPage() {
   const tab: EntityTab =
     search.tab && ENTITY_TABS.includes(search.tab) && (!header || available(search.tab)) ? search.tab : defaultTab;
 
+  // a picked row or marker stays while you switch tabs (Referenced by filters to it)
+  const at: OpenAt = useMemo(
+    () => ({
+      ...(search.row !== undefined ? { row: search.row } : {}),
+      ...(search.marker !== undefined ? { marker: search.marker } : {}),
+    }),
+    [search.row, search.marker],
+  );
   const setTab = useCallback(
-    (next: EntityTab) =>
+    (next: EntityTab, keep: OpenAt = {}) =>
       void navigate({
         to: '/entity/$build/$sno',
         params: { build: buildId, sno: String(sno) },
-        search: next === defaultTab ? {} : { tab: next },
+        search: next === defaultTab ? { ...keep } : { tab: next, ...keep },
         replace: true,
       }),
     [navigate, buildId, sno, defaultTab],
   );
 
-  /** Following a reference keeps the reference tabs open, so you can hop from file to file. */
+  /** Following a reference keeps the reference tabs open, so you can hop from file to file. A row or marker
+   *  reference opens the target's fields at that row or marker. */
   const open = useCallback(
-    (target: number) =>
+    (target: number, to?: OpenAt) =>
       void navigate({
         to: '/entity/$build/$sno',
         params: { build: buildId, sno: String(target) },
-        search: tab === 'refs' || tab === 'in' ? { tab } : {},
+        search:
+          to && (to.row !== undefined || to.marker !== undefined)
+            ? { tab: 'fields', ...to }
+            : tab === 'refs' || tab === 'in'
+              ? { tab }
+              : {},
       }),
     [navigate, buildId, tab],
   );
+
+  const wantsSpot = search.row !== undefined || search.marker !== undefined;
+  const spot = useQuery({
+    queryKey: ['jsonFind', buildId, sno, search.row ?? null, search.marker ?? null],
+    queryFn: () => jsonFind(buildId, sno, { row: search.row, marker: search.marker }),
+    enabled: Boolean(buildId) && Number.isFinite(sno) && wantsSpot && tab === 'fields',
+  });
 
   const buildLabel = useBuildLabel(buildId);
   const ref = header
@@ -220,7 +246,7 @@ export function EntityPage() {
       const next = TAB_KEYS[key];
       if (next && (next === 'logic' ? logicKind !== null : hasFile || WITHOUT_FILE.has(next))) {
         event.preventDefault();
-        setTab(next);
+        setTab(next, at);
       } else if (key === 'p' && ref) {
         event.preventDefault();
         togglePin(ref);
@@ -228,7 +254,7 @@ export function EntityPage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setTab, ref, hasFile, logicKind]);
+  }, [setTab, ref, hasFile, logicKind, at]);
 
   if (!Number.isFinite(sno)) return <Body1>That isn't an SNO id.</Body1>;
   if (isLoading) return <Spinner size="small" label="Opening…" />;
@@ -273,18 +299,36 @@ export function EntityPage() {
             <Button size="small" appearance="subtle" icon={<ArrowCollapseAllRegular />} onClick={() => treeRef.current?.collapseAll()} />
           </Tooltip>
         </div>
+        {search.row !== undefined && (
+          <RowPanel
+            buildId={buildId}
+            sno={sno}
+            row={search.row}
+            pointer={spot.data ?? null}
+            finding={spot.isLoading}
+            onOpen={open}
+            onClear={() => setTab(tab)}
+          />
+        )}
+        {search.marker !== undefined && !spot.isLoading && spot.data === null && (
+          <MessageBar intent="warning">
+            <MessageBarBody>This file has no marker #{search.marker}.</MessageBarBody>
+          </MessageBar>
+        )}
         <JsonTree
           buildId={buildId}
           sno={sno}
           clean={clean}
           onOpen={open}
           onReady={onTreeReady}
+          focus={spot.data ?? null}
           name={header.file ? `${header.file.group}/${header.file.name}` : undefined}
         />
       </>
     );
   } else if (tab === 'refs' && file) body = <RefsOut buildId={buildId} sno={sno} onOpen={open} />;
-  else if (tab === 'in') body = <RefsIn buildId={buildId} sno={sno} onOpen={open} />;
+  else if (tab === 'in')
+    body = <RefsIn buildId={buildId} sno={sno} onOpen={open} table={group === 'GameBalance'} row={search.row} />;
   else if (tab === 'strings' && file) body = <StringsView buildId={buildId} sno={sno} selfId={file.id} onOpen={open} />;
   else if (tab === 'logic' && logicKind) body = <LogicView buildId={buildId} sno={sno} name={titleOf(header)} onOpen={open} />;
   else if (tab === 'places') body = <PlacementsView buildId={buildId} sno={sno} onOpen={open} />;
@@ -427,7 +471,7 @@ export function EntityPage() {
                 appearance="transparent"
                 aria-label="Dismiss"
                 icon={<DismissRegular />}
-                onClick={() => setTab(tab)}
+                onClick={() => setTab(tab, at)}
               />
             }
           >
@@ -438,7 +482,7 @@ export function EntityPage() {
         </MessageBar>
       )}
       <StatusNotice header={header} />
-      <TabList size="small" selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as EntityTab)} aria-label="Views">
+      <TabList size="small" selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as EntityTab, at)} aria-label="Views">
         {tabs.map((t) => (
           <Tab key={t} value={t}>
             {t === 'logic' && logicKind ? LOGIC_TAB_LABEL[logicKind] : TAB_LABEL[t]}

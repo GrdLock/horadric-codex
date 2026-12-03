@@ -414,3 +414,45 @@ fn icons_and_texture_info() {
     let frame = texview::frame_of_handle(&conn, 7777).unwrap().unwrap();
     assert_eq!(frame.texture, 9005);
 }
+
+#[test]
+fn rows_and_markers_are_found() {
+    let (_tmp, conn) = indexed();
+    let cache = DocCache::new(16 << 20);
+    let balance = entity::file_by_sno(&conn, 9004).unwrap().unwrap();
+    let doc = cache
+        .open(&Source::folder(fixture()), &balance.relpath)
+        .unwrap();
+    let ptr = |p: &[&str]| p.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        doc.find_row("Beta_Row").unwrap(),
+        Some(ptr(&["ptData", "0", "tEntries", "1"]))
+    );
+    assert_eq!(
+        doc.find_row("alpha_row").unwrap(),
+        Some(ptr(&["ptData", "0", "tEntries", "0"]))
+    );
+    assert_eq!(doc.find_row("Gamma_Row").unwrap(), None);
+
+    let rows = entity::incoming_rows(&conn, balance.id).unwrap();
+    let names: Vec<_> = rows.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["Alpha_Row", "Beta_Row"]);
+    assert!(rows.iter().all(|r| r.files >= 1));
+    let (gbid, gb_type) = entity::row_key(&conn, balance.id, "beta_row")
+        .unwrap()
+        .unwrap();
+    let readers = entity::row_readers(&conn, gbid, gb_type, 10).unwrap();
+    assert!(readers.iter().any(|r| r.source.group == "Item"));
+    assert!(
+        entity::row_key(&conn, balance.id, "Gamma_Row")
+            .unwrap()
+            .is_none()
+    );
+
+    let set = entity::file_by_sno(&conn, 9003).unwrap().unwrap();
+    let doc = cache
+        .open(&Source::folder(fixture()), &set.relpath)
+        .unwrap();
+    assert_eq!(doc.find_marker(2).unwrap(), Some(ptr(&["tMarkerSet", "0"])));
+    assert_eq!(doc.find_marker(20).unwrap(), None);
+}

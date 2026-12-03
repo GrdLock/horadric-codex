@@ -736,6 +736,62 @@ async fn json_lines(
     .await
 }
 
+/// The pointer of a GameBalance row (by name) or a MarkerSet marker (by nID) inside a file.
+#[tauri::command]
+async fn json_find(
+    docs: State<'_, Arc<DocCache>>,
+    build_id: String,
+    sno: i64,
+    row: Option<String>,
+    marker: Option<i64>,
+) -> CmdResult<Option<Vec<String>>> {
+    let docs = docs.inner().clone();
+    blocking(move || {
+        let (conn, root) = open_build(&build_id)?;
+        let file = file_of(&conn, sno)?;
+        let doc = docs.open(&root, &file.relpath).map_err(anyhow_err)?;
+        let found = match (row, marker) {
+            (Some(name), _) => doc.find_row(&name),
+            (None, Some(nid)) => doc.find_marker(nid),
+            (None, None) => Ok(None),
+        };
+        found.map_err(anyhow_err)
+    })
+    .await
+}
+
+/// Every row of a GameBalance table with its reader counts.
+#[tauri::command]
+async fn entity_rows(build_id: String, sno: i64) -> CmdResult<Vec<entity::RowIn>> {
+    blocking(move || {
+        let (conn, _) = open_build(&build_id)?;
+        let file = file_of(&conn, sno)?;
+        entity::incoming_rows(&conn, file.id).map_err(anyhow_err)
+    })
+    .await
+}
+
+/// The files that read one row of a GameBalance table.
+#[tauri::command]
+async fn row_readers(
+    build_id: String,
+    sno: i64,
+    row: String,
+    limit: Option<usize>,
+) -> CmdResult<Vec<entity::InRef>> {
+    blocking(move || {
+        let (conn, _) = open_build(&build_id)?;
+        let file = file_of(&conn, sno)?;
+        let Some((gbid, gb_type)) = entity::row_key(&conn, file.id, &row).map_err(anyhow_err)?
+        else {
+            return Ok(Vec::new());
+        };
+        entity::row_readers(&conn, gbid, gb_type, limit.unwrap_or(500).clamp(1, 5000))
+            .map_err(anyhow_err)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn graph_slice(
     build_id: String,
@@ -1794,6 +1850,9 @@ pub fn run() {
             group_counts,
             json_children,
             json_lines,
+            json_find,
+            entity_rows,
+            row_readers,
             graph_slice,
             graph_path,
             entity_placements,

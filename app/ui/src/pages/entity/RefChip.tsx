@@ -49,7 +49,23 @@ export interface RefChipProps {
   display: string | null;
   status: RefStatus | null;
   detail?: string | null;
-  onOpen?: (sno: number) => void;
+  /** Marker chips: the marker's nID (the chip opens the MarkerSet at it). */
+  value?: number | null;
+  /** `at` names the row (GameBalance chips) or marker (marker chips) to open the target at. */
+  onOpen?: (sno: number, at?: OpenAt) => void;
+}
+
+/** Where a reference points inside its target file. */
+export interface OpenAt {
+  row?: string;
+  marker?: number;
+}
+
+/** The spot inside the target a chip points at: a GameBalance row or a marker. */
+export function openAtOf(p: Pick<RefChipProps, 'kind' | 'name' | 'value'>): OpenAt | undefined {
+  if (p.kind === 'gbid' && p.name) return { row: p.name };
+  if (p.kind === 'marker' && typeof p.value === 'number') return { marker: p.value };
+  return undefined;
 }
 
 const KIND_TEXT: Record<RefKind, string> = {
@@ -73,6 +89,7 @@ export function chipLabel(p: Pick<RefChipProps, 'kind' | 'sno' | 'name' | 'displ
 export function RefChip(props: RefChipProps) {
   const styles = useStyles();
   const { kind, sno, group, name, display, status, detail, onOpen } = props;
+  const at = openAtOf(props);
   const ghost = status !== null && status !== 'ok';
   const label = chipLabel(props);
   let sub = group ?? '';
@@ -93,7 +110,10 @@ export function RefChip(props: RefChipProps) {
   const clickable = sno !== null && onOpen !== undefined;
   const open = (event: MouseEvent) => {
     event.stopPropagation();
-    if (clickable) onOpen(sno);
+    if (clickable) {
+      if (at) onOpen(sno, at);
+      else onOpen(sno);
+    }
   };
   const content = (
     <>

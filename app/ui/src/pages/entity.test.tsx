@@ -20,6 +20,8 @@ vi.mock('../api', async (importOriginal) => {
     groupCounts: vi.fn(),
     resolveEntity: vi.fn(),
     entityPlacements: vi.fn(),
+    jsonFind: vi.fn(),
+    rowReaders: vi.fn(),
   };
 });
 
@@ -254,5 +256,39 @@ describe('graph page', () => {
     expect(await screen.findByText('Graph of 1001')).toBeInTheDocument();
     expect(router.state.location.search).toEqual({ build: 'test-build', sno: 1001 });
     expect(await screen.findByRole('heading', { name: 'Glow Lantern' })).toBeInTheDocument();
+  });
+});
+
+describe('rows and markers', () => {
+  test('a row link opens the fields at the row with its readers', async () => {
+    vi.mocked(api.jsonFind).mockResolvedValue(['arTags']);
+    vi.mocked(api.rowReaders).mockResolvedValue([
+      {
+        kind: 'gbid',
+        source: { id: 5, sno: 1005, group: 'Quest', name: 'Test_Quest', display: 'Find the Lantern' },
+        paths: ['.gbidReward'],
+        count: 1,
+        detail: null,
+      },
+    ]);
+    renderAt('/entity/test-build/1001?row=Beta_Row');
+    const panel = await screen.findByRole('region', { name: 'Row Beta_Row' });
+    expect(await within(panel).findByText('glow')).toBeInTheDocument();
+    expect(await within(panel).findByRole('button', { name: /Find the Lantern/ })).toBeInTheDocument();
+    expect(api.jsonFind).toHaveBeenCalledWith('test-build', 1001, { row: 'Beta_Row', marker: undefined });
+    // the tree opens the row too
+    const tree = screen.getByRole('tree', { name: 'Fields' });
+    expect(await within(tree).findByText('"hum"')).toBeInTheDocument();
+    expect(within(tree).getByText('arTags').closest('[role="treeitem"]')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  test('a missing row or marker says so', async () => {
+    vi.mocked(api.jsonFind).mockResolvedValue(null);
+    vi.mocked(api.rowReaders).mockResolvedValue([]);
+    renderAt('/entity/test-build/1001?row=Nope_Row');
+    expect(await screen.findByText('This file has no row named “Nope_Row”.')).toBeInTheDocument();
+    cleanup();
+    renderAt('/entity/test-build/1001?marker=7');
+    expect(await screen.findByText('This file has no marker #7.')).toBeInTheDocument();
   });
 });

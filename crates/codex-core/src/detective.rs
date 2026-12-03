@@ -194,6 +194,14 @@ pub struct ValueHits {
     pub files: Vec<ValueFile>,
 }
 
+/// The `tHeader.szName` of a GameBalance row.
+pub(crate) fn row_name(v: &Value) -> Option<&str> {
+    v.get("tHeader")?
+        .get("szName")?
+        .as_str()
+        .filter(|s| !s.is_empty())
+}
+
 fn find_paths(
     v: &Value,
     want: Wanted,
@@ -226,6 +234,10 @@ fn find_paths(
             for (i, child) in a.iter().enumerate() {
                 let len = path.len();
                 path.push_str(&format!("[{i}]"));
+                // GameBalance rows are named after their header: `.tEntries[17] (Row_Name)`
+                if let Some(name) = row_name(child) {
+                    path.push_str(&format!(" ({name})"));
+                }
                 find_paths(child, want, path, out, found);
                 path.truncate(len);
             }
@@ -603,6 +615,17 @@ mod tests {
         let (mut out, mut found) = (Vec::new(), 0);
         find_paths(&v, w, &mut String::new(), &mut out, &mut found);
         assert_eq!(out, vec![".x"]);
+        let w = Wanted::parse("600").unwrap();
+        let v: Value = serde_json::from_str(
+            r#"{"ptData": [{"tEntries": [{"tHeader": {"szName": "Kill_Counter"}, "nResetDuration": 600}]}]}"#,
+        )
+        .unwrap();
+        let (mut out, mut found) = (Vec::new(), 0);
+        find_paths(&v, w, &mut String::new(), &mut out, &mut found);
+        assert_eq!(
+            out,
+            vec![".ptData[0].tEntries[0] (Kill_Counter).nResetDuration"]
+        );
         assert!(Wanted::parse("abc").is_none());
         assert_eq!(Wanted::parse("0x10"), Some(Wanted::Int(16)));
     }
