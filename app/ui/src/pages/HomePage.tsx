@@ -27,6 +27,16 @@ import { ChangesSince } from './home/ChangesSince';
 
 const useStyles = makeStyles({
   toolbar: { display: 'flex', gap: '8px', marginBottom: '16px' },
+  // a one-line note under the builds, not a card of its own the size of a build
+  readOnly: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '6px',
+    marginTop: '12px',
+    maxWidth: '1200px',
+    color: tokens.colorNeutralForeground3,
+  },
+  readOnlyIcon: { fontSize: '16px', flexShrink: 0, color: tokens.colorBrandForeground1 },
   grid: {
     display: 'grid',
     gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))',
@@ -155,20 +165,13 @@ export function HomePage() {
             </div>
           </Card>
         )}
-        <Card className={styles.card}>
-          <CardHeader
-            image={<ShieldCheckmarkRegular className={styles.icon} />}
-            header={<Subtitle2>Read-only by design</Subtitle2>}
-          />
-          <Body1 className={styles.body}>
-            Horadric Codex only reads your JSON folders and game install. It never changes them and makes no network
-            calls.
-          </Body1>
-          <Caption1 className={styles.body}>
-            Indexes and caches are stored in{' '}
-            <span className={styles.path}>{appDataDir ?? '%LOCALAPPDATA%\\HoradricCodex'}</span>
-          </Caption1>
-        </Card>
+      </div>
+      <div className={styles.readOnly}>
+        <ShieldCheckmarkRegular className={styles.readOnlyIcon} aria-hidden />
+        <Caption1>
+          Read-only: your JSON folders and game install are never changed, and the app makes no network calls. Indexes
+          and caches are stored in <span className={styles.path}>{appDataDir ?? '%LOCALAPPDATA%\\HoradricCodex'}</span>.
+        </Caption1>
       </div>
       {selected && <ChangesSince build={selected} />}
       {(pinned.some((e) => known.has(e.build)) || recent.some((e) => known.has(e.build))) && (
