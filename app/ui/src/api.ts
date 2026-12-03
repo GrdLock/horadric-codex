@@ -876,12 +876,40 @@ export interface MarkerPortal {
   gates?: MarkerGates | null;
 }
 
+/** A key / sigil list (KeyedDungeonTypes row) whose arDungeons include the world. */
+export interface KeyList {
+  row: string;
+  table: FileBrief;
+  dungeons: number;
+  sigil: RefTarget | null;
+  /** Conditions reading the row, e.g. DungeonStatus_IsKeyActive_*. */
+  conditions: FileBrief[];
+}
+
+export interface DungeonBadge {
+  label: string;
+  /** What it was read from. */
+  why: string;
+}
+
+/** A world's dungeon type: its DungeonArchetypes row, the key lists naming it, and badges. */
+export interface DungeonType {
+  archetype: JsonLink | null;
+  rowPointer: string[] | null;
+  seasonal: boolean | null;
+  mapIconCondition: RefTarget | null;
+  keyLists: KeyList[];
+  enabledBy: RefTarget[];
+  badges: DungeonBadge[];
+}
+
 export interface Entrances {
   portals: PortalIn[];
   arrivals: Arrival[];
   markerPortals: MarkerPortal[];
   referencedBy: InRef[];
   notes: string[];
+  dungeon?: DungeonType | null;
 }
 
 export interface InlineCondition {

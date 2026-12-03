@@ -12,6 +12,7 @@ import { mapWorlds } from '../../../map/api';
 import { markerPortalOnMap, portalOnMap, worldOnMap } from '../../../map/links';
 import type { MapSearch } from '../../MapPage';
 import { ConditionChip } from './ConditionTree';
+import { DungeonCard } from './DungeonCard';
 import { MarkerGatesView } from '../MarkerGates';
 import { RefChip } from '../RefChip';
 import { LinkChip, TargetChip, useLogic } from './Sentence';
@@ -104,7 +105,11 @@ export function EntrancesView({ data, world }: { data: Entrances; world?: number
   const { onOpen, buildId } = useLogic();
   const navigate = useNavigate();
   const nothing =
-    data.portals.length === 0 && data.arrivals.length === 0 && data.markerPortals.length === 0 && data.referencedBy.length === 0;
+    data.portals.length === 0 &&
+    data.arrivals.length === 0 &&
+    data.markerPortals.length === 0 &&
+    data.referencedBy.length === 0 &&
+    !data.dungeon;
   return (
     <div className={styles.wrap}>
       {world !== undefined && (
@@ -118,6 +123,7 @@ export function EntrancesView({ data, world }: { data: Entrances; world?: number
           through a server script or a dungeon entrance that isn&apos;t in global_markers.
         </Body1>
       )}
+      {data.dungeon && <DungeonCard dungeon={data.dungeon} />}
       {data.portals.length > 0 && (
         <section>
           <div className={styles.head}>

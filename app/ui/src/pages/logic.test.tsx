@@ -19,6 +19,16 @@ vi.mock('../api', async (importOriginal) => {
     entityLogic: vi.fn(),
     conditionTrees: vi.fn(),
     entityPlacements: vi.fn(),
+    jsonChildren: vi.fn(async () => ({
+      pointer: ['ptData', '0', 'tEntries', '4'],
+      total: 2,
+      offset: 0,
+      hidden: 0,
+      nodes: [
+        { key: 'tHeader', kind: 'object', count: 2 },
+        { key: 'bIsSeasonal', kind: 'number', text: '1' },
+      ],
+    })),
     filesWithString: vi.fn(async () => [
       {
         kind: 'string' as const,
@@ -353,6 +363,43 @@ describe('logic tab', () => {
     expect(screen.getByText(/at -10\.5, 20\.0, 1\.0/)).toBeInTheDocument();
     expect(screen.getByText("the world's default start")).toBeInTheDocument();
     expect(screen.getByText('Quests and conditions that name it')).toBeInTheDocument();
+  });
+
+  test('a world shows its dungeon type, key lists and badges', async () => {
+    const archetype: JsonLink = { ...link(2008, 'GameBalance', 'Test_Archetypes'), kind: 'gbid', name: 'TestDungeon', value: 77, gbType: 90 };
+    const keys = { id: 2010, sno: 2010, group: 'GameBalance', name: 'Test_Keys', display: null };
+    const reader = { id: 2011, sno: 2011, group: 'Condition', name: 'DungeonStatus_IsKeyActive_Test', display: null };
+    vi.mocked(api.entityLogic).mockResolvedValue({
+      ...WORLD,
+      dungeon: {
+        archetype,
+        rowPointer: ['ptData', '0', 'tEntries', '4'],
+        seasonal: true,
+        mapIconCondition: target(2012, 'Condition', 'Test_Cond_MapIcon'),
+        keyLists: [{ row: 'Test_KeyList', table: keys, dungeons: 9, sigil: target(2013, 'Item', 'Test_Sigil'), conditions: [reader] }],
+        enabledBy: [],
+        badges: [{ label: 'Season-gated', why: 'bIsSeasonal is 1' }],
+      },
+    } as LogicView);
+    renderAt('/entity/test-build/2003?tab=logic');
+    const card = await screen.findByRole('region', { name: 'Dungeon type' });
+    expect(within(card).getByText('Season-gated')).toBeInTheDocument();
+    expect(within(card).getByText('bIsSeasonal 1 (seasonal)')).toBeInTheDocument();
+    expect(await within(card).findByText('bIsSeasonal')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: /Test_Cond_MapIcon/ })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: /Test_KeyList/ })).toBeInTheDocument();
+    expect(within(card).getByText('9 dungeons')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: /Test_Sigil/ })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: /DungeonStatus_IsKeyActive_Test/ })).toBeInTheDocument();
+    expect(api.jsonChildren).toHaveBeenCalledWith('test-build', 2008, ['ptData', '0', 'tEntries', '4'], expect.anything());
+    cleanup();
+
+    vi.mocked(api.entityLogic).mockResolvedValue({
+      ...WORLD,
+      dungeon: { archetype, rowPointer: null, seasonal: false, mapIconCondition: null, keyLists: [], enabledBy: [], badges: [] },
+    } as LogicView);
+    renderAt('/entity/test-build/2003?tab=logic');
+    expect(await screen.findByText(/No key or sigil list .* includes this world/)).toBeInTheDocument();
   });
 
   test('"How do I get in?" opens the world and shows where each portal stands', async () => {

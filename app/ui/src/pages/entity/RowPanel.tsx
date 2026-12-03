@@ -141,6 +141,31 @@ export function RowReaders({ buildId, sno, row, onOpen }: { buildId: string; sno
   );
 }
 
+/** A row's fields, compact (its header left out). */
+export function RowFields({ buildId, sno, pointer, onOpen }: { buildId: string; sno: number; pointer: string[]; onOpen: Open }) {
+  const styles = useStyles();
+  const fields = useQuery({
+    queryKey: ['rowFields', buildId, sno, pointer],
+    queryFn: () => jsonChildren(buildId, sno, pointer, { limit: 200, clean: true }),
+  });
+  if (fields.isLoading) return <Spinner size="extra-tiny" />;
+  if (fields.error) return <Caption1>{String(fields.error)}</Caption1>;
+  const shown = (fields.data?.nodes ?? []).filter((n) => n.key !== 'tHeader');
+  if (shown.length === 0) return null;
+  return (
+    <div className={styles.fields}>
+      {shown.map((n) => (
+        <div key={n.key} style={{ display: 'contents' }}>
+          <span className={styles.key}>{n.key}</span>
+          <span className={styles.value}>
+            <FieldValue node={n} onOpen={onOpen} />
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** The panel above the Fields tree when a row is picked (`#row=Name`). */
 export function RowPanel({
   buildId,
@@ -161,12 +186,6 @@ export function RowPanel({
   onClear: () => void;
 }) {
   const styles = useStyles();
-  const fields = useQuery({
-    queryKey: ['rowFields', buildId, sno, pointer],
-    queryFn: () => jsonChildren(buildId, sno, pointer ?? [], { limit: 200, clean: true }),
-    enabled: pointer !== null,
-  });
-  const shown = (fields.data?.nodes ?? []).filter((n) => n.key !== 'tHeader');
   return (
     <section className={styles.panel} aria-label={`Row ${row}`}>
       <div className={styles.head}>
@@ -183,19 +202,7 @@ export function RowPanel({
         <Body1 className={styles.muted}>This file has no row named “{row}”.</Body1>
       ) : (
         <>
-          {fields.isLoading && <Spinner size="extra-tiny" />}
-          {shown.length > 0 && (
-            <div className={styles.fields}>
-              {shown.map((n) => (
-                <div key={n.key} style={{ display: 'contents' }}>
-                  <span className={styles.key}>{n.key}</span>
-                  <span className={styles.value}>
-                    <FieldValue node={n} onOpen={onOpen} />
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
+          <RowFields buildId={buildId} sno={sno} pointer={pointer} onOpen={onOpen} />
           <Caption1 className={styles.muted}>Read by</Caption1>
           <RowReaders buildId={buildId} sno={sno} row={row} onOpen={onOpen} />
         </>

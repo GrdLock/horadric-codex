@@ -384,6 +384,9 @@ pub struct Entrances {
     pub portals: Vec<PortalIn>,
     pub arrivals: Vec<Arrival>,
     pub marker_portals: Vec<MarkerPortal>,
+    /// The world's dungeon type, key lists and badges.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dungeon: Option<Box<crate::dungeontype::DungeonType>>,
     /// Quests and conditions that name the world.
     pub referenced_by: Vec<InRef>,
     pub notes: Vec<String>,
@@ -1481,6 +1484,7 @@ pub fn entrances(
         portals: Vec::new(),
         arrivals: Vec::new(),
         marker_portals: Vec::new(),
+        dungeon: None,
         referenced_by: Vec::new(),
         notes: Vec::new(),
     };
@@ -1596,6 +1600,19 @@ pub fn entrances(
                 }
             }
         }
+    }
+
+    let gates: Vec<(&str, i64)> = out
+        .portals
+        .iter()
+        .flat_map(|p| p.conditions.iter())
+        .filter_map(|(role, t)| t.sno.map(|s| (*role, s)))
+        .collect();
+    match crate::dungeontype::dungeon_type(ctx.conn, root, world, &gates) {
+        Ok(d) => out.dungeon = d.map(Box::new),
+        Err(e) => out
+            .notes
+            .push(format!("Couldn't read the dungeon type: {e:#}")),
     }
 
     for group in ["Quest", "Condition"] {

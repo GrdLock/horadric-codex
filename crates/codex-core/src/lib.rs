@@ -8,6 +8,7 @@ pub mod d4data;
 pub mod detective;
 pub mod doc;
 pub mod dungeon;
+pub mod dungeontype;
 pub mod entity;
 pub mod enums;
 pub mod extract;
