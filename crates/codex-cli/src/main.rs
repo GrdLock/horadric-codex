@@ -21,8 +21,8 @@ use codex_core::graph::{self, Direction, GraphRequest, PathRequest};
 use codex_core::placement::PlacementCache;
 use codex_core::source::Source;
 use codex_core::{
-    detective, index, install, layout, logic, map, markerdiff, paths, registry, reports, schema,
-    search, snapshot,
+    detective, fieldquery, index, install, layout, logic, map, markerdiff, paths, registry,
+    reports, schema, search, snapshot,
 };
 use serde::Serialize;
 
@@ -80,6 +80,27 @@ enum Command {
         /// Only files of these groups (comma-separated).
         #[arg(long, value_delimiter = ',')]
         group: Vec<String>,
+    },
+    /// Field query: files of a group whose field matches, e.g. "Recipe.bRecipeIsHidden = 1",
+    /// "Item.arSeasons contains Season/Season 15", "Condition.eWorldTier >= 13". The path may be partial; `[]` and
+    /// indexes don't count and `*` is any one key. Operators: = != < <= > >= contains ~ (text contains), or none
+    /// (the field exists). --since OLDER keeps fields that changed from that build (needs the compare's field
+    /// pass). --list GROUP lists a group's fields from a sample of its files instead.
+    Fields {
+        query: Option<String>,
+        #[arg(long)]
+        build: Option<String>,
+        /// Only fields that changed since this (older) build.
+        #[arg(long)]
+        since: Option<String>,
+        /// List the fields of this group (path, files holding it, kind, examples).
+        #[arg(long)]
+        list: Option<String>,
+        /// Files sampled for --list.
+        #[arg(long, default_value_t = 400)]
+        sample: usize,
+        #[arg(long, default_value_t = 200)]
+        limit: usize,
     },
     /// SNO ids next to one (exported or not): the closest thing the export has to "created around the same
     /// time". KEY is an SNO id, Group/Name or a name. --vs marks ids the older build doesn't know.
@@ -664,6 +685,54 @@ fn run(cli: Cli) -> Result<String> {
                 groups: group,
             };
             serde_json::to_string_pretty(&search::search_with(&conn, &query, &opts)?)?
+        }
+        Command::Fields {
+            query,
+            build,
+            since,
+            list,
+            sample,
+            limit,
+        } => {
+            let dir = builds_dir()?;
+            let b = pick_build(&dir, build.as_deref())?;
+            let conn = schema::open_read(&registry::db_path(&dir, &b.id))?;
+            if let Some(group) = list {
+                serde_json::to_string_pretty(&fieldquery::group_fields(
+                    &conn,
+                    &registry::source(&dir, &b),
+                    &group,
+                    sample.clamp(1, 5000),
+                )?)?
+            } else {
+                let text = query.context(
+                    "give a query, e.g. \"Recipe.bRecipeIsHidden = 1\", or --list GROUP",
+                )?;
+                let q = fieldquery::FieldQuery::parse(&text)?;
+                match since {
+                    Some(older) => {
+                        let a = registry::find(&dir, &older)?;
+                        let cmp_dir =
+                            compare::compare_dir().context("can't find the app data folder")?;
+                        let db = compare::ensure(&dir, &cmp_dir, &a.id, &b.id)?;
+                        let cmp = compare::open_read(&db)?;
+                        serde_json::to_string_pretty(&fieldquery::run_changed(
+                            &cmp, &conn, &q, limit,
+                        )?)?
+                    }
+                    None => {
+                        let cancel = std::sync::atomic::AtomicBool::new(false);
+                        serde_json::to_string_pretty(&fieldquery::run(
+                            &conn,
+                            &registry::source(&dir, &b),
+                            &q,
+                            limit,
+                            &cancel,
+                            &|_, _| {},
+                        )?)?
+                    }
+                }
+            }
         }
         Command::Validate { build } => {
             let dir = builds_dir()?;

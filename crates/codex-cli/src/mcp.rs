@@ -368,6 +368,41 @@ const TOOLS: &[Tool] = &[
         ],
     },
     Tool {
+        name: "fields",
+        description: "Field query: files of a group whose field matches, e.g. `Recipe.bRecipeIsHidden = 1`, \
+            `Item.tRequirementsToBeActive.arSeasons contains Season/Season 15`, `Condition.eWorldTier >= 13`. The \
+            path after the group may be partial (matched at the end of each field path); array indexes don't count \
+            and `*` is any one key. Operators: = != < <= > >= contains ~ (text contains), or none (field exists). \
+            References match by SNO id, Group/Name or name. Reads the group's files (seconds for big groups). \
+            With since, only fields that changed from that older build (needs the compare's field pass). With \
+            list, the group's fields (path, files holding it in a sample, kind, examples) instead.",
+        command: &["fields"],
+        args: &[
+            Arg {
+                name: "query",
+                kind: Kind::Str,
+                flag: None,
+                required: false,
+                default: None,
+                description: "The query (leave out with list).",
+            },
+            BUILD,
+            opt(
+                "since",
+                Kind::Str,
+                "--since",
+                "Older build: only fields changed since it.",
+            ),
+            opt(
+                "list",
+                Kind::Str,
+                "--list",
+                "A group whose fields to list instead of querying.",
+            ),
+            opt_or("limit", Kind::Int, "--limit", "100", "Files to return."),
+        ],
+    },
+    Tool {
         name: "compare",
         description: "Compare two builds (a older, b newer): a summary per group, or with list or a filter \
             the changed files. patterns, markers, global_markers, watch and report need the field pass, which \

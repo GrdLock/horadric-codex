@@ -13,6 +13,7 @@ use codex_core::detective;
 use codex_core::doc::{self, ChildOptions, DocCache};
 use codex_core::entity::{self, RefKind};
 use codex_core::enums::{self, EnumTable};
+use codex_core::fieldquery::{self, FieldQuery};
 use codex_core::graph;
 use codex_core::logic;
 use codex_core::placement::{self, PlacementCache};
@@ -590,6 +591,70 @@ async fn entity_strings(build_id: String, sno: i64) -> CmdResult<Vec<entity::Str
         let (conn, _) = open_build(&build_id)?;
         let file = file_of(&conn, sno)?;
         entity::strings(&conn, file.id).map_err(anyhow_err)
+    })
+    .await
+}
+
+const FIELD_EVENT: &str = "field-query";
+/// Set to stop the running field query (one runs at a time from the search page).
+static FIELD_CANCEL: AtomicBool = AtomicBool::new(false);
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FieldEvent {
+    done: usize,
+    total: usize,
+}
+
+/// A field query (`Recipe.bRecipeIsHidden = 1`) over one build; with `since`, over the field diffs of the compare
+/// from that older build.
+#[tauri::command]
+async fn field_query(
+    app: AppHandle,
+    build_id: String,
+    query: String,
+    since: Option<String>,
+    limit: Option<usize>,
+) -> CmdResult<fieldquery::FieldHits> {
+    blocking(move || {
+        let q = FieldQuery::parse(&query).map_err(anyhow_err)?;
+        let (conn, src) = open_build(&build_id)?;
+        let limit = limit.unwrap_or(1000).clamp(1, 20_000);
+        if let Some(older) = since {
+            let db = compare_db(&older, &build_id)?;
+            let cmp = compare::open_read(&db).map_err(anyhow_err)?;
+            return fieldquery::run_changed(&cmp, &conn, &q, limit).map_err(anyhow_err);
+        }
+        FIELD_CANCEL.store(false, Ordering::Relaxed);
+        let last = Mutex::new(std::time::Instant::now());
+        let progress = |done: usize, total: usize| {
+            let mut t = last.lock().unwrap_or_else(|e| e.into_inner());
+            if t.elapsed() >= std::time::Duration::from_millis(150) || done == total {
+                *t = std::time::Instant::now();
+                let _ = app.emit(FIELD_EVENT, FieldEvent { done, total });
+            }
+        };
+        fieldquery::run(&conn, &src, &q, limit, &FIELD_CANCEL, &progress).map_err(anyhow_err)
+    })
+    .await
+}
+
+#[tauri::command]
+fn field_query_cancel() {
+    FIELD_CANCEL.store(true, Ordering::Relaxed);
+}
+
+/// The fields of a group from a sample of its files, for the query builder.
+#[tauri::command]
+async fn group_fields(
+    build_id: String,
+    group: String,
+    sample: Option<usize>,
+) -> CmdResult<fieldquery::GroupFields> {
+    blocking(move || {
+        let (conn, src) = open_build(&build_id)?;
+        fieldquery::group_fields(&conn, &src, &group, sample.unwrap_or(400).clamp(1, 5000))
+            .map_err(anyhow_err)
     })
     .await
 }
@@ -1722,6 +1787,9 @@ pub fn run() {
             entity_incoming,
             entity_strings,
             files_with_string,
+            field_query,
+            field_query_cancel,
+            group_fields,
             group_counts,
             json_children,
             json_lines,
