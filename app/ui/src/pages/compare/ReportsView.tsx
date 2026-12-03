@@ -36,6 +36,7 @@ import {
 import { formatCount } from '../../format';
 import { groupColor, STATUS_TEXT } from '../../groups';
 import { GroupChips } from '../GroupChips';
+import { useUndoToast } from '../../shell/undo';
 
 const REF_KINDS: { kind: RefReportKind; label: string; about: string }[] = [
   {
@@ -482,10 +483,15 @@ export function ReportsView({
     if (f.change !== null) onSelect(f.change);
     else onOpen(b, f.sno);
   };
+  const undoable = useUndoToast();
   const remove = async (l: WatchList) => {
     const left = await setWatchList(l.name, null);
     client.setQueryData(['watchLists'], left);
     onReport(left.length > 0 ? `${WATCH_PREFIX}${left[0].name}` : 'unreferenced');
+    undoable(`Deleted the watch list “${l.name}”`, async () => {
+      client.setQueryData(['watchLists'], await setWatchList(l.name, l.pattern));
+      onReport(`${WATCH_PREFIX}${l.name}`);
+    });
   };
 
   return (

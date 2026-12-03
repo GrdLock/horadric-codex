@@ -22,6 +22,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { enumTable, setEnumName, type EnumName, type EnumValue } from '../../api';
 import { useBuilds } from '../../builds';
 import { inTauri } from '../../tauri';
+import { useUndoToast } from '../../shell/undo';
 
 const useStyles = makeStyles({
   wrap: { display: 'flex', flexDirection: 'column', gap: '10px' },
@@ -61,6 +62,12 @@ function Row({ enumKey, v, onSave }: { enumKey: string; v: EnumValue; onSave: (v
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(v.current.name);
   const guess = v.current.source === 'seed' && v.current.confidence !== 'high';
+  const undoable = useUndoToast();
+  const reset = async () => {
+    const mine = v.current.name;
+    await onSave(v.value, null);
+    undoable(`Removed your name “${mine}” for ${v.value}`, () => onSave(v.value, mine));
+  };
   const save = async () => {
     await onSave(v.value, text.trim() || null);
     setEditing(false);
@@ -121,7 +128,7 @@ function Row({ enumKey, v, onSave }: { enumKey: string; v: EnumValue; onSave: (v
         )}
         {v.current.source === 'user' && (
           <Tooltip content={v.base ? `Back to “${v.base.name}”` : 'Remove your name'} relationship="label">
-            <Button size="small" appearance="subtle" icon={<ArrowResetRegular />} onClick={() => void onSave(v.value, null)} />
+            <Button size="small" appearance="subtle" icon={<ArrowResetRegular />} onClick={() => void reset()} />
           </Tooltip>
         )}
       </td>

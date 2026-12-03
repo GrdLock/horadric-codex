@@ -46,6 +46,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { PageHeader } from './PageHeader';
 import { APP_TOASTER } from '../shell/toast';
+import { useUndoToast } from '../shell/undo';
 import {
   notebookDelete,
   notebookExport,
@@ -275,7 +276,21 @@ export function NotebooksPage() {
       return { ...nb, blocks };
     });
 
-  const removeBlock = (blockId: string) => change((nb) => ({ ...nb, blocks: nb.blocks.filter((b) => b.id !== blockId) }));
+  const undoable = useUndoToast();
+  const removeBlock = (blockId: string) => {
+    const at = draft?.blocks.findIndex((b) => b.id === blockId) ?? -1;
+    const block = at >= 0 ? draft!.blocks[at] : undefined;
+    change((nb) => ({ ...nb, blocks: nb.blocks.filter((b) => b.id !== blockId) }));
+    if (block)
+      undoable('Removed a block', () =>
+        change((nb) => {
+          if (nb.blocks.some((b) => b.id === block.id)) return nb;
+          const blocks = [...nb.blocks];
+          blocks.splice(Math.min(at, blocks.length), 0, block);
+          return { ...nb, blocks };
+        }),
+      );
+  };
 
   const addBlock = (block: Block) => change((nb) => ({ ...nb, blocks: [...nb.blocks, block] }));
 

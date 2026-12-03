@@ -83,6 +83,10 @@ describe('notebooks page', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Edit' }));
     fireEvent.click(within(screen.getByRole('region', { name: 'Note 2' })).getByRole('button', { name: 'Remove' }));
     expect(screen.queryByRole('region', { name: 'Note 2' })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByText('Undo'));
+    expect(await screen.findByRole('region', { name: 'Note 2' })).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('region', { name: 'Note 2' })).getByRole('button', { name: 'Remove' }));
+    expect(screen.queryByRole('region', { name: 'Note 2' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Add a note' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'word '.repeat(80) } });

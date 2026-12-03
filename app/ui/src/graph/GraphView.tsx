@@ -68,6 +68,7 @@ import { formatCount } from '../format';
 import { GHOST_COLOR, groupColor, STATUS_TEXT } from '../groups';
 import { useThemeMode } from '../theme';
 import { useBusyTask } from '../busy/Busy';
+import { useUndoToast } from '../shell/undo';
 import { DEFAULT_CURVE, EdgeCurveProgram, NodeOrbProgram, type CurveData, type OrbData } from './programs';
 import {
   blend,
@@ -912,12 +913,21 @@ export function GraphView({
     }
   };
 
+  const undoable = useUndoToast();
   const forgetLayout = async () => {
     try {
+      const saved = queryClient.getQueryData<unknown>(['graphLayout', buildId, rootSno]) ?? null;
       await graphLayoutDelete(buildId, rootSno);
       queryClient.setQueryData(['graphLayout', buildId, rootSno], null);
       setRestored(false);
       setNotice('Forgot the saved layout.');
+      if (saved)
+        undoable('Forgot the saved layout', async () => {
+          await graphLayoutSave(buildId, rootSno, saved);
+          queryClient.setQueryData(['graphLayout', buildId, rootSno], saved);
+          setRestored(true);
+          setNotice('Saved layout restored.');
+        });
     } catch (e) {
       setNotice(String(e));
     }
