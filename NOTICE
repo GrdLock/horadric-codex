@@ -19,4 +19,9 @@ Third-party work this project builds on:
 - d4data (https://github.com/DiabloTools/d4data), the JSON export format the app reads. Its files are not
   included; users supply their own exports.
 
+- d4data's parse.js (https://github.com/DiabloTools/d4data), MIT License, Copyright (c) 2023 blizzhackers.
+  crates/codex-core/src/fromgame/ is a Rust port of it, so that "Build from your install" writes the same JSON.
+  The definitions it needs (definitions.json, attributeList.json) are read from the user's own d4data folder and
+  are not included.
+
 Other dependencies are listed in Cargo.lock and package-lock.json, each under its own license.

@@ -17,6 +17,7 @@ import {
   ArrowDownloadRegular,
   DatabaseRegular,
   FolderAddRegular,
+  GamesRegular,
   ShieldCheckmarkRegular,
 } from '@fluentui/react-icons';
 import { useQuery } from '@tanstack/react-query';
@@ -35,6 +36,9 @@ import { ChangesSince } from './home/ChangesSince';
 import { d4dataClones, insideClone, progressText } from '../d4data/api';
 import { D4dataDialog, type D4dataMode } from '../d4data/D4dataDialog';
 import { useD4dataJob } from '../d4data/watch';
+import { FromGameDialog } from '../fromgame/FromGameDialog';
+import { progressText as fromGameProgress } from '../fromgame/api';
+import { useFromGameJob } from '../fromgame/watch';
 
 const useStyles = makeStyles({
   toolbar: { display: 'flex', gap: '8px', marginBottom: '16px', alignItems: 'center', flexWrap: 'wrap' },
@@ -131,6 +135,15 @@ function GetD4dataButton({ onClick, appearance }: { onClick: () => void; appeara
   );
 }
 
+function FromGameButton({ onClick }: { onClick: () => void }) {
+  if (!inTauri()) return null;
+  return (
+    <Button appearance="secondary" icon={<GamesRegular />} onClick={onClick}>
+      Build from your install…
+    </Button>
+  );
+}
+
 export function HomePage() {
   const styles = useStyles();
   const { builds, selected } = useBuilds();
@@ -147,6 +160,8 @@ export function HomePage() {
   const [addFolder, setAddFolder] = useState<string | null>(null);
   const [d4data, setD4data] = useState<D4dataMode | null>(null);
   const job = useD4dataJob();
+  const [fromGame, setFromGame] = useState(false);
+  const extractJob = useFromGameJob();
   const { data: clones = [] } = useQuery({ queryKey: ['d4dataClones'], queryFn: d4dataClones, enabled: inTauri() });
   const cloneOf = (root: string) => clones.find((c) => insideClone(root, c.folder))?.folder ?? null;
   // clones the app made that no build reads from yet (e.g. the download finished while Home wasn't open)
@@ -180,9 +195,10 @@ export function HomePage() {
         <div className={styles.toolbar}>
           <AddButton appearance="secondary" onClick={() => addBuild(null)} />
           <GetD4dataButton appearance="secondary" onClick={() => setD4data({ kind: 'get' })} />
+          <FromGameButton onClick={() => setFromGame(true)} />
         </div>
       )}
-      {(job || unindexed.length > 0) && (
+      {(job || extractJob || unindexed.length > 0) && (
         <div className={styles.notices}>
           {job && (
             <MessageBar intent="info">
@@ -195,6 +211,19 @@ export function HomePage() {
                   size="small"
                   onClick={() => setD4data(job.kind === 'clone' ? { kind: 'get' } : { kind: 'update', folder: job.folder })}
                 >
+                  Show
+                </Button>
+              </MessageBarActions>
+            </MessageBar>
+          )}
+          {extractJob && (
+            <MessageBar intent="info">
+              <MessageBarBody>
+                Building JSON from your install (keep Diablo IV closed):{' '}
+                {extractJob.progress ? fromGameProgress(extractJob.progress) : 'opening the install…'}
+              </MessageBarBody>
+              <MessageBarActions>
+                <Button size="small" onClick={() => setFromGame(true)}>
                   Show
                 </Button>
               </MessageBarActions>
@@ -237,6 +266,7 @@ export function HomePage() {
             <div className={styles.cardActions}>
               <AddButton appearance="primary" onClick={() => addBuild(null)} />
               <GetD4dataButton appearance="secondary" onClick={() => setD4data({ kind: 'get' })} />
+              <FromGameButton onClick={() => setFromGame(true)} />
             </div>
           </Card>
         )}
@@ -296,6 +326,15 @@ export function HomePage() {
         mode={d4data ?? { kind: 'get' }}
         onOpenChange={(open) => {
           if (!open) setD4data(null);
+        }}
+        onAddBuild={(folder) => addBuild(folder)}
+      />
+      <FromGameDialog
+        open={fromGame}
+        onOpenChange={setFromGame}
+        onGetD4data={() => {
+          setFromGame(false);
+          setD4data({ kind: 'get' });
         }}
         onAddBuild={(folder) => addBuild(folder)}
       />

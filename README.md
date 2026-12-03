@@ -112,6 +112,17 @@ app's **Update d4data…** only changes clones the app made itself).
 Either way, the `json` folder inside (with `base`, `enUS_Text` and `enUS_Speech` in it) is what Horadric Codex
 reads.
 
+**From your own install** (for a patch d4data hasn't published yet, or a PTR): on Home, choose **Build from your
+install…**. The app first shows a short disclaimer that you have to accept: decoding your own game files sits in a
+legal gray area, all game data is Blizzard's property (with a link to
+[Blizzard's End User License Agreement](https://www.blizzard.com/legal/2c72a35c-bf1b-4ae6-99ec-80624e1b429c)), and
+d4data is the recommended route. It's shown again whenever its wording changes. Then pick the install, a d4data folder
+whose `definitions.json` and `attributeList.json` match the install's patch (the app warns when they don't), and a new
+or empty output folder. Keep Diablo IV closed while it runs; the app won't start while the game is running. The app
+reads the install's files the same read-only way the map does and decodes them like d4data's `parse.js`. Encrypted
+files are skipped, never decrypted. A full run writes the same ~878,000 files as d4data in about 13 minutes (much of
+that is antivirus scanning of the new files), and then offers to add the `json` folder as a build.
+
 Want to compare patches? Keep a copy of the `json` folder before you update, for example `json_3.2.4`. Each copy
 can be indexed as its own build.
 
@@ -378,7 +389,12 @@ Press **?** in the app for the full list. The most useful:
   **Get d4data…** and **Update d4data…**, which run Git for Windows against `github.com/DiabloTools/d4data` only
   after you confirm. A clone goes only into a new or empty folder you pick (or a new `d4data` folder inside it), never
   into your install or an existing export folder, and the app updates only clones it made itself (it lists them in
-  `%LOCALAPPDATA%\HoradricCodex\d4data-clones.json`).
+  `%LOCALAPPDATA%\HoradricCodex\d4data-clones.json`). The disclaimer's EULA link opens in your own browser.
+- **Build from your install…** writes JSON only into a new or empty folder you pick (or a new `export-<version>`
+  folder inside it), never into the install, a d4data folder or an existing export, and only after you've accepted
+  its disclaimer (your acceptance and its date are kept in `%LOCALAPPDATA%\HoradricCodex\disclaimers.json`). It
+  refuses to start while Diablo IV is running, only reads the install, and never decrypts anything. **Stop** removes
+  the files that run wrote.
 
 ## Build it yourself
 

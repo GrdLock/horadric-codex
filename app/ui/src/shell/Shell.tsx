@@ -24,6 +24,7 @@ import { useThemeMode } from '../theme';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { APP_TOASTER } from './toast';
 import { D4dataWatcher } from '../d4data/watch';
+import { FromGameWatcher } from '../fromgame/watch';
 import { isSearchable, useBuilds } from '../builds';
 import { BusyHost, useBusyTask, type BusyTask } from '../busy/Busy';
 import { cancelIndex, type IndexProgress } from '../api';
@@ -306,6 +307,7 @@ export function Shell() {
 
       <FirstIndexGate pathname={pathname} />
       <D4dataWatcher />
+      <FromGameWatcher />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <Toaster toasterId={APP_TOASTER} position="bottom-end" pauseOnHover />
     </div>

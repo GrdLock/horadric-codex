@@ -584,12 +584,14 @@ impl<'a> Tvfs<'a> {
 
 // ---- the storage ----------------------------------------------------------------------------------------
 
-/// Which payload table to read: `payload` (full data) or `paylow` (the low mips of a texture).
+/// Which per-SNO table to read: `payload` (full data), `paylow` (the low mips of a texture) or `meta` (the
+/// serialized definition that d4data turns into JSON).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PayloadKind {
     Payload,
     Paylow,
+    Meta,
 }
 
 impl PayloadKind {
@@ -597,6 +599,7 @@ impl PayloadKind {
         match s.to_ascii_lowercase().as_str() {
             "payload" => Some(PayloadKind::Payload),
             "paylow" => Some(PayloadKind::Paylow),
+            "meta" => Some(PayloadKind::Meta),
             _ => None,
         }
     }
@@ -616,6 +619,7 @@ pub struct CascStats {
     pub root_files: usize,
     pub payloads: usize,
     pub paylows: usize,
+    pub metas: usize,
     pub open_ms: u128,
 }
 
@@ -641,6 +645,9 @@ pub struct Casc {
     spans: Vec<Span>,
     payload: HashMap<u32, (u32, u16)>,
     paylow: HashMap<u32, (u32, u16)>,
+    meta: HashMap<u32, (u32, u16)>,
+    /// Files at the top of the `base` mount (`CoreTOC.dat`, the combined `StringList-…dat` packs…).
+    files: HashMap<String, (u32, u16)>,
 }
 
 impl Casc {
@@ -682,6 +689,7 @@ impl Casc {
                 root_files: 0,
                 payloads: 0,
                 paylows: 0,
+                metas: 0,
                 open_ms: 0,
             },
             index,
@@ -689,6 +697,8 @@ impl Casc {
             spans: Vec::new(),
             payload: HashMap::new(),
             paylow: HashMap::new(),
+            meta: HashMap::new(),
+            files: HashMap::new(),
         };
 
         // the root table lists the mounts (files whose single span is another vfs-N table)
@@ -716,6 +726,7 @@ impl Casc {
         casc.stats.root_files = root_files;
         casc.stats.payloads = casc.payload.len();
         casc.stats.paylows = casc.paylow.len();
+        casc.stats.metas = casc.meta.len();
         casc.stats.open_ms = t0.elapsed().as_millis();
         log::info!(
             target: "casc",
@@ -740,6 +751,8 @@ impl Casc {
         let spans = &mut self.spans;
         let payload = &mut self.payload;
         let paylow = &mut self.paylow;
+        let meta = &mut self.meta;
+        let files = &mut self.files;
         let mut counts: HashMap<Vec<u8>, usize> = HashMap::new();
         Tvfs::new(table)?.walk(&mut |path, file_spans| {
             let (folder, rest) = match path.iter().position(|&c| c == b'\\') {
@@ -752,9 +765,19 @@ impl Casc {
                     counts.insert(folder.to_vec(), 1);
                 }
             }
+            if folder == b"(files)" {
+                let start = u32::try_from(spans.len()).map_err(|_| corrupt("too many spans"))?;
+                spans.extend_from_slice(file_spans);
+                files.insert(
+                    String::from_utf8_lossy(rest).into_owned(),
+                    (start, file_spans.len() as u16),
+                );
+                return Ok(());
+            }
             let target = match folder {
                 b"payload" => Some(&mut *payload),
                 b"paylow" => Some(&mut *paylow),
+                b"meta" => Some(&mut *meta),
                 _ => None,
             };
             if let Some(map) = target
@@ -791,6 +814,7 @@ impl Casc {
         let map = match kind {
             PayloadKind::Payload => &self.payload,
             PayloadKind::Paylow => &self.paylow,
+            PayloadKind::Meta => &self.meta,
         };
         map.get(&sno)
             .map(|&(start, n)| &self.spans[start as usize..start as usize + usize::from(n)])
@@ -831,6 +855,37 @@ impl Casc {
                 })
                 .collect()
         })
+    }
+
+    /// The SNOs listed in a per-SNO table, in no particular order.
+    pub fn snos(&self, kind: PayloadKind) -> Vec<u32> {
+        let map = match kind {
+            PayloadKind::Payload => &self.payload,
+            PayloadKind::Paylow => &self.paylow,
+            PayloadKind::Meta => &self.meta,
+        };
+        map.keys().copied().collect()
+    }
+
+    /// Names of the files at the top of the `base` mount.
+    pub fn file_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.files.keys().cloned().collect();
+        names.sort();
+        names
+    }
+
+    /// Reads a file at the top of the `base` mount, e.g. `CoreTOC.dat`.
+    pub fn read_file(&self, name: &str) -> Result<Vec<u8>, CascError> {
+        let &(start, n) = self.files.get(name).ok_or(CascError::Missing)?;
+        let spans = &self.spans[start as usize..start as usize + usize::from(n)];
+        if let [one] = spans {
+            return self.read_ekey(&one.ekey);
+        }
+        let mut out = Vec::with_capacity(spans.iter().map(|s| s.size as usize).sum());
+        for span in spans {
+            out.extend_from_slice(&self.read_ekey(&span.ekey)?);
+        }
+        Ok(out)
     }
 
     /// False when the install has been patched to another build since it was opened.
@@ -1021,7 +1076,8 @@ mod tests {
         v
     }
 
-    /// The `base` mount: payload\9001 (two spans), payload\9002 (encrypted), paylow\9001, meta\x.
+    /// The `base` mount: payload\9001 (two spans), payload\9002 (encrypted), paylow\9001, meta\7 and a
+    /// top-level CoreTOC.dat.
     fn base_table() -> Vec<u8> {
         // payload and a folder node whose files start with a separator byte
         let mut folder = vec![0];
@@ -1040,7 +1096,10 @@ mod tests {
         // a separator byte after a name, then another name: still one separator
         pt.extend(name("meta"));
         pt.push(0);
-        pt.extend(name("x"));
+        pt.extend(name("7"));
+        pt.extend(node(39));
+        // a file at the top of the mount
+        pt.extend(name("CoreTOC.dat"));
         pt.extend(node(39));
         // spans are 9 bytes each (with 1-byte cft offsets); cft entries are 13 bytes
         let mut vfs = vfs_entry(&[(5, 0), (3, 13)]); // at 0, 19 bytes
@@ -1064,7 +1123,13 @@ mod tests {
         let paths: Vec<&str> = got.iter().map(|(p, _)| p.as_str()).collect();
         assert_eq!(
             paths,
-            ["payload\\9001", "payload\\9002", "paylow\\9001", "meta\\x"]
+            [
+                "payload\\9001",
+                "payload\\9002",
+                "paylow\\9001",
+                "meta\\7",
+                "CoreTOC.dat"
+            ]
         );
         assert_eq!(
             got[0].1,
@@ -1153,6 +1218,14 @@ mod tests {
         assert_eq!(casc.stats.archives, 1);
         assert_eq!(casc.read(PayloadKind::Payload, 9001).unwrap(), b"helloabc");
         assert_eq!(casc.read(PayloadKind::Paylow, 9001).unwrap(), b"lo");
+        assert_eq!(casc.read(PayloadKind::Meta, 7).unwrap(), b"lo");
+        assert_eq!(casc.snos(PayloadKind::Meta), [7]);
+        assert_eq!(casc.file_names(), ["CoreTOC.dat"]);
+        assert_eq!(casc.read_file("CoreTOC.dat").unwrap(), b"lo");
+        assert!(matches!(
+            casc.read_file("nope.dat"),
+            Err(CascError::Missing)
+        ));
         match casc.read(PayloadKind::Payload, 9002) {
             Err(CascError::Encrypted { key }) => assert_eq!(key, "0123456789abcdef"),
             other => panic!("expected encrypted, got {other:?}"),

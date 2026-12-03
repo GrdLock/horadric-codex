@@ -67,7 +67,7 @@ fn git() -> CmdResult<PathBuf> {
 }
 
 /// Folders a clone must never go into: every build's export folder and the folder holding it, and game installs.
-fn protected() -> CmdResult<Vec<PathBuf>> {
+pub(crate) fn protected() -> CmdResult<Vec<PathBuf>> {
     let mut out = Vec::new();
     for b in registry::list(&builds_dir()?) {
         for p in [&b.folder, &b.root] {

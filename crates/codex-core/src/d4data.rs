@@ -405,20 +405,32 @@ fn data_folder_kind(dir: &Path) -> Option<&'static str> {
 /// Where a clone into `picked` would go, refusing folders that hold other things or that must stay untouched.
 /// `protected` lists export folders (and their parents) and game installs.
 pub fn clone_target(picked: &Path, protected: &[PathBuf]) -> Result<CloneTarget> {
+    output_target(picked, protected, "d4data", NEEDED_BYTES)
+}
+
+/// Where the app may write new files for the user (a d4data clone, or JSON built from the install): `picked` when
+/// it's new or empty, otherwise a new `sub` folder inside it. Never inside `protected` folders (export folders and
+/// their parents, game installs), a git repository, a JSON export or a game install.
+pub fn output_target(
+    picked: &Path,
+    protected: &[PathBuf],
+    sub: &str,
+    needed_bytes: u64,
+) -> Result<CloneTarget> {
     if !picked.is_absolute() {
         bail!("pick a full folder path");
     }
     let target = if !picked.exists() || is_empty_dir(picked) {
         picked.to_path_buf()
     } else if picked.is_dir() {
-        let sub = picked.join("d4data");
-        if sub.exists() && !is_empty_dir(&sub) {
+        let inner = picked.join(sub);
+        if inner.exists() && !is_empty_dir(&inner) {
             bail!(
-                "{} isn't empty and already has a d4data folder. Pick a new or empty folder.",
+                "{} isn't empty and already has a {sub} folder. Pick a new or empty folder.",
                 picked.display()
             );
         }
-        sub
+        inner
     } else {
         bail!("{} is a file, not a folder", picked.display());
     };
@@ -447,7 +459,7 @@ pub fn clone_target(picked: &Path, protected: &[PathBuf]) -> Result<CloneTarget>
     Ok(CloneTarget {
         folder: target.display().to_string(),
         free_bytes: free_bytes(&probe),
-        needed_bytes: NEEDED_BYTES,
+        needed_bytes,
     })
 }
 

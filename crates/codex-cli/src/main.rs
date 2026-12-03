@@ -353,6 +353,27 @@ enum Command {
         #[command(subcommand)]
         command: MapCommand,
     },
+    /// Build d4data-format JSON from your own install (read only; encrypted files are skipped, never decrypted).
+    /// Extracting data from game files sits in a legal gray area: proceed at your own risk, keep Diablo IV closed,
+    /// and prefer the community d4data repository. All game data is the property of Blizzard Entertainment.
+    /// The first run prints the full disclaimer and needs --accept-risk.
+    Extract {
+        /// Accept the disclaimer (printed when it hasn't been accepted yet, or when its text changed).
+        #[arg(long)]
+        accept_risk: bool,
+        /// The d4data folder whose definitions.json and attributeList.json match the install's patch.
+        #[arg(long)]
+        defs: PathBuf,
+        /// A new or empty folder for the output (JSON goes to <out>/json).
+        #[arg(long)]
+        out: PathBuf,
+        /// The game install (default: the first one found).
+        #[arg(long)]
+        install: Option<PathBuf>,
+        /// Only these meta folders and packs, comma-separated (e.g. `Quest,StringList`), for tests.
+        #[arg(long)]
+        only: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1026,6 +1047,13 @@ fn run(cli: Cli) -> Result<String> {
         Command::Casc { command } => run_casc(command)?,
         Command::Mcp { .. } => bail!("`hcodex mcp` runs as a server, not as a tool"),
         Command::Map { command } => run_map(command)?,
+        Command::Extract {
+            accept_risk,
+            defs,
+            out,
+            install,
+            only,
+        } => run_extract(accept_risk, defs, out, install, only)?,
         Command::Diff {
             key,
             build,
@@ -1132,10 +1160,7 @@ fn run_snapshot(build_dir: &Path) -> Result<snapshot::Summary> {
     {
         let cancel = cancel.clone();
         ctrlc::set_handler(move || {
-            eprintln!(
-                "
-hcodex: stopping after the current chunk; run again to continue…"
-            );
+            eprintln!("\nhcodex: stopping after the current chunk; run again to continue…");
             cancel.store(true, Ordering::Relaxed);
         })?;
     }
@@ -1377,6 +1402,60 @@ mod tests {
         assert_eq!(out[0].hash, 4_062_401);
         assert_eq!(out[0].hex, "0x003dfcc1");
     }
+}
+
+fn run_extract(
+    accept_risk: bool,
+    defs: PathBuf,
+    out: PathBuf,
+    install: Option<PathBuf>,
+    only: Option<String>,
+) -> Result<String> {
+    use codex_core::fromgame::{self, Outcome, disclaimer};
+    let home = paths::app_data_dir().context("can't find the app data folder")?;
+    if disclaimer::accepted(&home) != Some(disclaimer::VERSION) {
+        eprintln!("{}", disclaimer::TEXT);
+        if !accept_risk {
+            bail!("read the disclaimer above; to accept it, run again with --accept-risk");
+        }
+        disclaimer::accept(&home, disclaimer::VERSION)?;
+        eprintln!("hcodex: disclaimer accepted\n");
+    }
+    let install = match install {
+        Some(p) => p,
+        None => install::detect()
+            .into_iter()
+            .find(install::InstallInfo::usable)
+            .map(|i| PathBuf::from(i.path))
+            .context("no Diablo IV install found; pass --install <folder>")?,
+    };
+    let out = std::path::absolute(&out)?;
+    let opts = fromgame::Options {
+        install,
+        defs,
+        out,
+        only: only.map(|o| o.split(',').map(|s| s.trim().to_owned()).collect()),
+    };
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let cancel = cancel.clone();
+        ctrlc::set_handler(move || {
+            eprintln!("\nhcodex: cancelling; removing what was written…");
+            cancel.store(true, Ordering::Relaxed);
+        })?;
+    }
+    let last = std::sync::Mutex::new(Instant::now() - Duration::from_secs(10));
+    let report = |p: fromgame::Progress| {
+        let Ok(mut last) = last.lock() else { return };
+        if last.elapsed() >= Duration::from_secs(2) {
+            *last = Instant::now();
+            eprintln!("hcodex: {} {}/{}", p.phase, p.done, p.total);
+        }
+    };
+    Ok(match fromgame::extract(&opts, &cancel, &report)? {
+        Outcome::Done(summary) => serde_json::to_string_pretty(&summary)?,
+        Outcome::Cancelled => bail!("cancelled; the files this run wrote were removed"),
+    })
 }
 
 fn open_install(path: Option<PathBuf>) -> Result<Casc> {

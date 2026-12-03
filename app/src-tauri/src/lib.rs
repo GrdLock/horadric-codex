@@ -27,6 +27,7 @@ use tauri::window::{Effect, EffectsBuilder};
 use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewWindow};
 
 mod activity;
+mod fromgame;
 mod getdata;
 mod map;
 
@@ -1686,6 +1687,7 @@ pub fn run() {
         .manage(Jobs::default())
         .manage(SnapJobs::default())
         .manage(getdata::GitJob::default())
+        .manage(fromgame::ExtractJob::default())
         .manage(CompareJobs::default())
         // Recently opened export files (their text only), so paging through a big file stays fast.
         .manage(Arc::new(DocCache::new(512 * 1024 * 1024)))
@@ -1766,6 +1768,16 @@ pub fn run() {
             getdata::d4data_cancel,
             getdata::d4data_clone,
             getdata::d4data_update,
+            fromgame::fromgame_disclaimer,
+            fromgame::fromgame_accept,
+            fromgame::fromgame_open_eula,
+            fromgame::fromgame_check,
+            fromgame::fromgame_installs,
+            fromgame::fromgame_defs_candidates,
+            fromgame::fromgame_target,
+            fromgame::fromgame_job,
+            fromgame::fromgame_cancel,
+            fromgame::fromgame_start,
             map::map_installs,
             map::map_set_install,
             map::map_worlds,
