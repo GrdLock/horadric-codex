@@ -1,7 +1,9 @@
 //! `hcodex`: command-line access to Horadric Codex indexes.
 //!
 //! Every command prints JSON on stdout so Claude sessions and scripts can use it; progress and errors go
-//! to stderr. `hcodex mcp` (an MCP stdio server exposing the same commands) arrives in milestone M7.
+//! to stderr. `hcodex mcp` serves the read-only commands to Claude and other MCP clients over stdio.
+
+mod mcp;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,7 +17,7 @@ use codex_core::compare::{self, FieldProgress, Filter};
 use codex_core::doc::{ChildOptions, Doc};
 use codex_core::entity::{self, RefKind};
 use codex_core::enums::{self, EnumTable};
-use codex_core::graph::{self, Direction, GraphRequest};
+use codex_core::graph::{self, Direction, GraphRequest, PathRequest};
 use codex_core::placement::PlacementCache;
 use codex_core::source::Source;
 use codex_core::{
@@ -193,6 +195,28 @@ enum Command {
         #[arg(long, default_value_t = 300)]
         hub_limit: i64,
     },
+    /// A shortest reference chain between two files (or SNO ids).
+    Path {
+        from: String,
+        to: String,
+        #[arg(long)]
+        build: Option<String>,
+        /// out (from references its way to to), in (the reverse) or both (links either way round).
+        #[arg(long, default_value = "out")]
+        direction: String,
+        /// Include art groups (textures, materials, appearances, ...).
+        #[arg(long)]
+        art: bool,
+        /// Don't walk through nodes with more references than this (0: no limit).
+        #[arg(long, default_value_t = 1000)]
+        hub_limit: i64,
+        /// Files or SNO ids the chain must not pass through (comma-separated).
+        #[arg(long, value_delimiter = ',')]
+        avoid: Vec<String>,
+        /// Longest chain, in links (1-12).
+        #[arg(long, default_value_t = 8)]
+        max_links: u32,
+    },
     /// Where a file is placed: MarkerSets that place it (with marker positions) and global markers.
     Placements {
         key: String,
@@ -202,6 +226,9 @@ enum Command {
         limit: i64,
         #[arg(long, default_value_t = 0)]
         offset: i64,
+        /// Add the plain-English text of every condition that gates the global markers listed.
+        #[arg(long)]
+        explain: bool,
     },
     /// Readable logic. A Condition reads as a tree of plain-English tests, a Quest as its phases and what each
     /// waits for, a World as "how do I get in?" (portals, arrival points, quests); any other file lists the
@@ -308,6 +335,13 @@ enum Command {
         /// Include rows the noise rules filter out.
         #[arg(long)]
         noise: bool,
+    },
+    /// Serve the read-only commands to Claude (or any MCP client) over stdio: `claude mcp add horadric-codex --
+    /// hcodex mcp`. Every tool runs the command of the same name, so answers match the CLI.
+    Mcp {
+        /// Build used when a tool call names none.
+        #[arg(long)]
+        build: Option<String>,
     },
     /// Read-only look at a Diablo IV install's storage (CASC). Prints only; never writes files.
     Casc {
@@ -477,6 +511,13 @@ struct HashResult {
 
 fn main() {
     let cli = Cli::parse();
+    if let Command::Mcp { build } = cli.command {
+        if let Err(err) = mcp::serve(build) {
+            eprintln!("hcodex mcp: {err:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
     match run(cli) {
         Ok(json) => println!("{json}"),
         Err(err) => {
@@ -644,12 +685,7 @@ fn run(cli: Cli) -> Result<String> {
         } => {
             let (_, conn) = open_build(build.as_deref())?;
             let root = resolve_key(&conn, &key)?;
-            let direction = match direction.as_str() {
-                "out" => Direction::Out,
-                "in" => Direction::In,
-                "both" => Direction::Both,
-                other => bail!("--direction must be out, in or both (got '{other}')"),
-            };
+            let direction = parse_direction(&direction)?;
             serde_json::to_string_pretty(&graph::slice(
                 &conn,
                 &GraphRequest {
@@ -661,6 +697,35 @@ fn run(cli: Cli) -> Result<String> {
                     hide_art: !art,
                     hub_limit,
                     ..GraphRequest::default()
+                },
+            )?)?
+        }
+        Command::Path {
+            from,
+            to,
+            build,
+            direction,
+            art,
+            hub_limit,
+            avoid,
+            max_links,
+        } => {
+            let (_, conn) = open_build(build.as_deref())?;
+            let avoid = avoid
+                .iter()
+                .map(|k| resolve_any(&conn, k))
+                .collect::<Result<Vec<_>>>()?;
+            serde_json::to_string_pretty(&graph::path(
+                &conn,
+                &PathRequest {
+                    from: resolve_any(&conn, &from)?,
+                    to: resolve_any(&conn, &to)?,
+                    direction: parse_direction(&direction)?,
+                    hide_art: !art,
+                    hub_limit,
+                    avoid,
+                    max_links,
+                    ..PathRequest::default()
                 },
             )?)?
         }
@@ -754,17 +819,29 @@ fn run(cli: Cli) -> Result<String> {
             build,
             limit,
             offset,
+            explain,
         } => {
             let (b, conn) = open_build(build.as_deref())?;
             let sno = resolve_key(&conn, &key)?;
-            serde_json::to_string_pretty(&codex_core::placement::placements(
+            let root = src(&b)?;
+            let cache = PlacementCache::new();
+            let placements = codex_core::placement::placements(
                 &conn,
-                &src(&b)?,
-                &codex_core::placement::PlacementCache::new(),
+                &root,
+                &cache,
                 sno,
                 offset.max(0),
                 limit.clamp(1, 1000),
-            )?)?
+            )?;
+            if explain {
+                let conditions = explain_conditions(&conn, &root, &cache, &placements)?;
+                serde_json::to_string_pretty(&ExplainedPlacements {
+                    placements,
+                    conditions,
+                })?
+            } else {
+                serde_json::to_string_pretty(&placements)?
+            }
         }
         Command::Logic { key, build, text } => {
             let (b, conn) = open_build(build.as_deref())?;
@@ -947,6 +1024,7 @@ fn run(cli: Cli) -> Result<String> {
             }
         }
         Command::Casc { command } => run_casc(command)?,
+        Command::Mcp { .. } => bail!("`hcodex mcp` runs as a server, not as a tool"),
         Command::Map { command } => run_map(command)?,
         Command::Diff {
             key,
@@ -1097,8 +1175,95 @@ fn open_build(
     Ok((b, conn))
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExplainedPlacements {
+    #[serde(flatten)]
+    placements: codex_core::placement::Placements,
+    /// Every condition named by the global markers listed, in plain English.
+    conditions: Vec<ConditionText>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ConditionText {
+    sno: i64,
+    name: Option<String>,
+    /// How the markers use it: campaign (enables the marker), visibility, gizmo.
+    roles: Vec<&'static str>,
+    /// Markers (their `index` in the global list) gated by it.
+    markers: Vec<usize>,
+    text: Option<String>,
+    /// Why there is no text (the condition isn't exported, or couldn't be read).
+    note: Option<String>,
+}
+
+fn explain_conditions(
+    conn: &codex_core::rusqlite::Connection,
+    root: &Source,
+    cache: &PlacementCache,
+    placements: &codex_core::placement::Placements,
+) -> Result<Vec<ConditionText>> {
+    let mut out: Vec<ConditionText> = Vec::new();
+    let home = paths::app_data_dir();
+    for g in &placements.global {
+        let named = g
+            .condition
+            .iter()
+            .map(|t| ("campaign", t))
+            .chain(g.conditions.iter().map(|(role, t)| (*role, t)));
+        for (role, target) in named {
+            let Some(sno) = target.sno else { continue };
+            if let Some(c) = out.iter_mut().find(|c| c.sno == sno) {
+                if !c.roles.contains(&role) {
+                    c.roles.push(role);
+                }
+                if !c.markers.contains(&g.index) {
+                    c.markers.push(g.index);
+                }
+                continue;
+            }
+            let (text, note) = if target.status != "ok" {
+                (None, Some(format!("the condition is {}", target.status)))
+            } else {
+                match logic::logic_for(conn, root, home.as_deref(), cache, sno) {
+                    Ok(Some(view)) => (Some(logic::plain_view(&view)), None),
+                    Ok(None) => (None, Some("no readable logic".to_owned())),
+                    Err(e) => (None, Some(format!("{e:#}"))),
+                }
+            };
+            out.push(ConditionText {
+                sno,
+                name: target.name.clone(),
+                roles: vec![role],
+                markers: vec![g.index],
+                text,
+                note,
+            });
+        }
+    }
+    Ok(out)
+}
+
 fn resolve_key(conn: &codex_core::rusqlite::Connection, key: &str) -> Result<i64> {
     entity::resolve(conn, key)?.with_context(|| format!("no file matches '{key}'"))
+}
+
+/// A file key, or any SNO id (it needn't have a file: chains can end at missing targets).
+fn resolve_any(conn: &codex_core::rusqlite::Connection, key: &str) -> Result<i64> {
+    match key.trim().parse::<i64>() {
+        Ok(n) => Ok(n),
+        Err(_) => resolve_key(conn, key),
+    }
+}
+
+fn parse_direction(direction: &str) -> Result<Direction> {
+    Ok(match direction {
+        "out" => Direction::Out,
+        "in" => Direction::In,
+        "both" => Direction::Both,
+        other => bail!("--direction must be out, in or both (got '{other}')"),
+    })
 }
 
 fn parse_kind(kind: &str) -> Result<RefKind> {

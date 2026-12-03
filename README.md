@@ -30,7 +30,9 @@ the [Getting started](#getting-started) section walks you through it. If you hav
   label hashes and raw numbers.
 - **Open any file** as a readable tree in which every reference is a clickable link, and see what references it in
   return, grouped by type and by the field that holds the reference.
-- **Explore a reference graph** that grows outward from a file, filtered by depth, direction and group.
+- **Explore a reference graph** that grows outward from a file, filtered by depth, direction and group, and find
+  the shortest chain of references between any two files.
+- **Ask Claude**: `hcodex mcp` lets Claude Code and other MCP clients query your indexes with the same tools.
 - **Read logic in plain English**:
   - conditions as a tree of tests ("Player's world tier ≥ Torment X");
   - quests as a flow chart of phases with what each one waits for;
@@ -373,7 +375,8 @@ hcodex search "humming lantern" --build "3.3.0 live"
 hcodex get Quest/QST_Example --build "3.3.0 live"         # header, strings and references
 hcodex refs Actor/Example --in --build "3.3.0 live"       # who references it, per group
 hcodex graph QST_Example --depth 2 --build "3.3.0 live"
-hcodex placements Actor/Example --build "3.3.0 live"
+hcodex path Quest/QST_Example LevelArea/Example --build "3.3.0 live"   # shortest reference chain
+hcodex placements Actor/Example --explain --build "3.3.0 live"     # with the gating conditions in English
 hcodex cond Some_Condition --text --build "3.3.0 live"    # also: quest, entrances (aliases of logic)
 hcodex enums                                              # enum names in use; enum-set to rename one
 hcodex hash Alpha_Row                                     # the ×33 hash used for GBIDs and labels
@@ -401,6 +404,20 @@ hcodex map formats --candidates --build "3.3.0 live"               # how well ea
 
 `hcodex --help` and `hcodex <command> --help` describe every option. Set `HORADRIC_CODEX_HOME` to use a different
 data folder, for example to keep test indexes apart from your real ones.
+
+### Use it from Claude (MCP)
+
+`hcodex mcp` serves the read-only commands (search, get, refs, graph, path, placements, logic, compare, diff, near,
+values, dangling, orphans, hash, enums) to Claude Code or any other MCP client over stdio. Each tool runs the
+command of the same name, so the answers match the CLI. Nothing is indexed, written or sent anywhere.
+
+```powershell
+claude mcp add horadric-codex -- "$PWD\target\release\hcodex.exe" mcp --build "3.3.0 live"
+elease\hcodex.exe" mcp --build "3.3.0 live"
+```
+
+`--build` picks the build a question uses when it doesn't name one. Then ask things like "what references
+Actor/Example, and under which conditions is it placed in the world?"
 
 ### Project layout
 

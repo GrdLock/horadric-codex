@@ -673,6 +673,15 @@ async fn graph_slice(
     .await
 }
 
+#[tauri::command]
+async fn graph_path(build_id: String, request: graph::PathRequest) -> CmdResult<graph::PathResult> {
+    blocking(move || {
+        let (conn, _) = open_build(&build_id)?;
+        graph::path(&conn, &request).map_err(anyhow_err)
+    })
+    .await
+}
+
 /// True when `path` is inside an export folder of a registered build (those are read-only inputs).
 fn inside_build_folder(path: &Path) -> bool {
     let Ok(dir) = builds_dir() else {
@@ -1484,6 +1493,7 @@ pub fn run() {
             json_children,
             json_lines,
             graph_slice,
+            graph_path,
             entity_placements,
             entity_logic,
             condition_trees,

@@ -313,6 +313,63 @@ fn graph_slices() {
 }
 
 #[test]
+fn reference_paths() {
+    use codex_core::graph::{PathOutcome, PathRequest};
+
+    let (_tmp, conn) = indexed();
+    let find = |from: i64, to: i64, direction: Direction, avoid: Vec<i64>| {
+        graph::path(
+            &conn,
+            &PathRequest {
+                from,
+                to,
+                direction,
+                avoid,
+                ..PathRequest::default()
+            },
+        )
+        .unwrap()
+    };
+
+    // The quest giver reaches the balance table through the quest (an SNO link, then a GBID link).
+    let out = find(9002, 9004, Direction::Out, vec![]);
+    assert_eq!(out.outcome, PathOutcome::Found);
+    assert_eq!(out.path, [9002, 9001, 9004]);
+    let depths: Vec<_> = out.slice.nodes.iter().map(|n| (n.sno, n.depth)).collect();
+    assert_eq!(depths, [(9002, 0), (9001, 1), (9004, 2)]);
+    let link = |a: i64, b: i64| out.slice.edges.iter().find(|e| e.src == a && e.dst == b);
+    assert_eq!(link(9001, 9004).unwrap().kind, RefKind::Gbid);
+    assert!(link(9002, 9001).is_some());
+
+    // Nothing in the balance table points back, but the other way round works with `In`.
+    assert_eq!(
+        find(9004, 9002, Direction::Out, vec![]).outcome,
+        PathOutcome::NoPath
+    );
+    assert_eq!(
+        find(9004, 9002, Direction::In, vec![]).path,
+        [9004, 9001, 9002]
+    );
+
+    // Missing targets can end a chain; avoiding the only middle leaves nothing.
+    assert_eq!(
+        find(9002, 9999, Direction::Out, vec![]).path,
+        [9002, 9001, 9999]
+    );
+    assert_eq!(
+        find(9002, 9004, Direction::Out, vec![9001]).outcome,
+        PathOutcome::NoPath
+    );
+
+    // `Both` follows links either way round: the item and the giver share the balance table.
+    let both = find(9006, 9002, Direction::Both, vec![]);
+    assert_eq!(both.path.first(), Some(&9006));
+    assert_eq!(both.path.last(), Some(&9002));
+    assert_eq!(both.path.len(), 4, "{:?}", both.path);
+    assert_eq!(find(9001, 9001, Direction::Out, vec![]).path, [9001]);
+}
+
+#[test]
 fn icons_and_texture_info() {
     use codex_core::assets::{Assets, SharedPayloads};
     use codex_core::texview;

@@ -420,6 +420,34 @@ export interface GraphSlice {
   elapsedMs: number;
 }
 
+export interface PathRequest {
+  from: number;
+  to: number;
+  /** out: `from` references its way to `to`; in: the reverse; both: links either way round. */
+  direction: GraphDirection;
+  hideArt: boolean;
+  hubLimit: number;
+  kinds: RefKind[];
+  /** SNOs the chain must not pass through. */
+  avoid: number[];
+  maxLinks: number;
+}
+
+export type PathOutcome = 'found' | 'noPath' | 'limit';
+
+export interface PathResult {
+  from: number;
+  to: number;
+  outcome: PathOutcome;
+  /** SNOs from `from` to `to`; empty unless found. */
+  path: number[];
+  /** The chain's nodes in order (depth = position) and the links between them. */
+  slice: GraphSlice;
+  visited: number;
+  hubsSkipped: number;
+  elapsedMs: number;
+}
+
 export async function resolveEntity(buildId: string, key: string): Promise<number | null> {
   requireTauri();
   return invoke<number | null>('resolve_entity', { buildId, key });
@@ -485,6 +513,12 @@ export async function jsonLines(buildId: string, sno: number, start: number, cou
 export async function graphSlice(buildId: string, request: GraphRequest): Promise<GraphSlice> {
   requireTauri();
   return invoke<GraphSlice>('graph_slice', { buildId, request });
+}
+
+/** A shortest reference chain between two SNOs. */
+export async function graphPath(buildId: string, request: PathRequest): Promise<PathResult> {
+  requireTauri();
+  return invoke<PathResult>('graph_path', { buildId, request });
 }
 
 /** Asks where to save a PNG and writes it there. Returns the path, or null when cancelled. */
