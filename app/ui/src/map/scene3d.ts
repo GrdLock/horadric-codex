@@ -2,7 +2,7 @@
 // rings for markers that have no model, labels, camera presets and picking. No React here: Map3D.tsx creates
 // it and load3d.ts feeds it data as it arrives.
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { PivotControls } from './camera3d';
 import type { Area, Instances, LoadedModel, ModelPart } from './api';
 import { cameraViews, medianZ, nearDistance, sectionColour, splitLod, type CameraView, type V3 } from './lod';
 import { labelSearchText, tagColour } from './view2d';
@@ -70,7 +70,7 @@ export class AreaScene {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
-  readonly controls: OrbitControls;
+  readonly controls: PivotControls;
   private groups = new Map<string, THREE.Group>();
   private sets: InstanceSet[] = [];
   private geos = new Map<number, { parts: { geo: THREE.BufferGeometry; part: ModelPart }[]; model: LoadedModel }>();
@@ -115,9 +115,15 @@ export class AreaScene {
     this.scene.fog = new THREE.Fog(sky, drawDistance * 0.3, drawDistance);
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.3, drawDistance * 1.5);
     this.camera.up.set(0, 0, 1);
-    this.controls = new OrbitControls(this.camera, canvas);
-    this.controls.enableDamping = true;
-    this.controls.addEventListener('change', () => (this.dirty = true));
+    this.controls = new PivotControls(
+      this.camera,
+      canvas,
+      (x, y) => {
+        const hit = this.pick(x, y);
+        return hit ? new THREE.Vector3(...hit.point) : null;
+      },
+      () => (this.dirty = true),
+    );
     const hemi = new THREE.HemisphereLight(
       area.interior ? 0xf2e6d0 : 0xfff3dd,
       area.interior ? 0x4a4038 : 0x6a5840,
@@ -668,7 +674,6 @@ export class AreaScene {
   // ---- the loop ----
 
   private frame(t: number) {
-    this.controls.update();
     if (t - this.lastRelod > 200) {
       this.lastRelod = t;
       this.relod(this.stale ? 'new' : 'camera');
