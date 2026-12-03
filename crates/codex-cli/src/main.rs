@@ -443,6 +443,21 @@ enum MapCommand {
         #[arg(long)]
         build: Option<String>,
     },
+    /// A generated world's inferred interior tiles, own marker sets and entrances, each with its evidence.
+    Dungeon {
+        /// SNO id, Group/Name or name of a World.
+        key: String,
+        #[arg(long)]
+        build: Option<String>,
+    },
+    /// Every world: drawn from scene chunks, linked to tiles, or neither; plus the layer marker sets no world
+    /// reaches (summary; --full lists every world and set).
+    Coverage {
+        #[arg(long)]
+        build: Option<String>,
+        #[arg(long)]
+        full: bool,
+    },
     /// A world's tiles, minimaps and global markers (summary; --full prints everything).
     World {
         key: String,
@@ -1894,6 +1909,57 @@ fn run_map(command: MapCommand) -> Result<String> {
                 sno,
             )?;
             serde_json::to_string_pretty(&loc)?
+        }
+        MapCommand::Dungeon { key, build } => {
+            let dir = builds_dir()?;
+            let b = pick_build(&dir, build.as_deref())?;
+            let conn = schema::open_read(&registry::db_path(&dir, &b.id))?;
+            let root = src(&b)?;
+            let sno = match key.parse::<i64>() {
+                Ok(n) => n,
+                Err(_) => resolve_key(&conn, &key)?,
+            };
+            let cache = PlacementCache::new();
+            let globals = codex_core::placement::global_markers_of(&conn, &root, &cache)?;
+            let rules =
+                codex_core::dungeon::LinkRules::load(codex_core::paths::app_data_dir().as_deref())?;
+            let index = codex_core::dungeon::LinkIndex::build(&conn, rules)?;
+            let view = index.dungeon(
+                &conn,
+                &root,
+                globals.as_deref().map(Vec::as_slice),
+                sno,
+                true,
+            )?;
+            serde_json::to_string_pretty(&view)?
+        }
+        MapCommand::Coverage { build, full } => {
+            let dir = builds_dir()?;
+            let b = pick_build(&dir, build.as_deref())?;
+            let conn = schema::open_read(&registry::db_path(&dir, &b.id))?;
+            let root = src(&b)?;
+            let cache = PlacementCache::new();
+            let globals = codex_core::placement::global_markers_of(&conn, &root, &cache)?;
+            let rules =
+                codex_core::dungeon::LinkRules::load(codex_core::paths::app_data_dir().as_deref())?;
+            let index = codex_core::dungeon::LinkIndex::build(&conn, rules)?;
+            let cov = index.coverage(&conn, &root, globals.as_deref().map(Vec::as_slice))?;
+            if full {
+                serde_json::to_string_pretty(&cov)?
+            } else {
+                let mut by_rule: std::collections::BTreeMap<&str, usize> = Default::default();
+                for w in &cov.worlds {
+                    for r in &w.rules {
+                        *by_rule.entry(r).or_default() += 1;
+                    }
+                }
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "worlds": cov.worlds.len(),
+                    "counts": cov.counts,
+                    "worldsByRule": by_rule,
+                    "unreachedLayersSample": cov.unreached_layers.iter().take(10).collect::<Vec<_>>(),
+                }))?
+            }
         }
         MapCommand::World { key, build, full } => {
             let dir = builds_dir()?;

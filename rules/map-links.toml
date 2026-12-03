@@ -1,0 +1,39 @@
+# How the map links a generated world (eLayoutType 2, no scene chunks) to the tiles and marker sets the client has.
+# The server assembles these worlds from tilesets that aren't exported, so every link here is inferred from names
+# and references. Each rule says how sure it is: exact, prefix or inferred.
+#
+# A copy at <app data>/map-links.toml replaces this file (same keys).
+
+# Name tokens that don't make a family on their own: a world called "<token>_Something" doesn't share a family
+# with every other "<token>_*" layer. Regular expressions, matched against the whole first token.
+generic_families = [
+  "S\\d+",      # season prefixes
+  "X\\d+R?",    # expansion prefixes
+  "OWC", "DGN", "QST", "PIT", "TWR", "DOV", "DPO", "CAP", "EGD", "BSK", "PVP", "MERC", "ORPHAN",
+  "World", "Warplans", "Cellar", "Data", "Theme", "DRLG",
+]
+
+# A family links only when it has at most this many layer names (one like "SMR_Ritual" for "SMR_World"); larger
+# families ("CSD_*") are shared by many worlds and say nothing about any one of them.
+family_max_layers = 3
+
+# Tile layers that every tile has; never a world's own layer.
+standard_layers = [
+  "Merged", "Game", "Lighting", "Terrain", "Shared", "Props", "VFX", "Water", "Audio", "Cameras", "Checkpoint",
+  "Public",
+]
+
+# Prefab marker sets named "<Region>_<Kind>_…" inside a world's own marker sets point at the tileset family
+# "<Kind>_<Region>_…" (or "<Region>_<Kind>_…"). Only these kinds count, so a stray prefab doesn't pull in a
+# whole biome.
+tileset_kinds = ["Cellar", "Cave", "Crypt", "Halls", "Dungeon", "Sewer", "Temple", "Tomb", "Mine", "Fort"]
+
+# A world's own marker sets: its name exactly, or its name followed by one of these separators.
+content_separators = ["_"]
+
+# Layers that vary a tileset's tiles (lighting, themes, spawns); the server turns them on while building a dungeon,
+# so the coverage report lists them apart. Matched against the start of the layer name.
+variant_layer_prefixes = [
+  "Theme_", "Lighting_", "Population", "Data_", "Server", "DRLG_", "PushNetwork", "Merged", "No Spawn Volume",
+  "Road", "Quest_", "Weather",
+]
