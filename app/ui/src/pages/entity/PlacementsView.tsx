@@ -11,6 +11,7 @@ import { entityPlacements, type RefTarget, type Vec3 } from '../../api';
 import { formatCount } from '../../format';
 import { ConditionChip } from './logic/ConditionTree';
 import { LogicContext } from './logic/Sentence';
+import { MarkerGatesView } from './MarkerGates';
 import { RefChip, type OpenAt } from './RefChip';
 
 const PAGE = 50;
@@ -41,12 +42,14 @@ const useStyles = makeStyles({
   marker: {
     display: 'flex',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: '2px',
     fontFamily: tokens.fontFamilyMonospace,
     fontSize: tokens.fontSizeBase200,
     color: tokens.colorNeutralForeground2,
   },
   error: { color: tokens.colorPaletteRedForeground1 },
+  gates: { flexBasis: '100%', paddingLeft: '16px', paddingBottom: '4px', fontFamily: tokens.fontFamilyBase },
 });
 
 export function formatPos(p: Vec3 | null): string {
@@ -225,6 +228,11 @@ export function PlacementsView({
                     {m.kind ? ` · ${m.kind}` : ''}
                     {s.worldCoords && s.world !== null && (
                       <ShowOnMap buildId={buildId} world={s.world} pos={m.pos} zone={s.markerSet.name} />
+                    )}
+                    {m.gates && (
+                      <span className={styles.gates}>
+                        <MarkerGatesView gates={m.gates} setSno={s.markerSet.sno} setName={s.markerSet.name} onOpen={onOpen} />
+                      </span>
                     )}
                   </span>
                 ))}

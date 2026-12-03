@@ -22,6 +22,7 @@ vi.mock('../api', async (importOriginal) => {
     entityPlacements: vi.fn(),
     jsonFind: vi.fn(),
     rowReaders: vi.fn(),
+    markerGates: vi.fn(),
   };
 });
 
@@ -291,5 +292,38 @@ describe('rows and markers', () => {
     cleanup();
     renderAt('/entity/test-build/1001?marker=7');
     expect(await screen.findByText('This file has no marker #7.')).toBeInTheDocument();
+  });
+});
+
+describe('marker gates', () => {
+  test('a marker link shows its conditions and the markers linking to it', async () => {
+    const cond = (sno: number, name: string) => ({ sno, group: 'Condition', name, display: null, status: 'ok' as const });
+    vi.mocked(api.jsonFind).mockResolvedValue(['arTags']);
+    vi.mocked(api.markerGates).mockResolvedValue({
+      conditions: [['visibility', cond(11, 'Test_PortalOpen')]],
+      lock: null,
+      linksTo: [],
+      linkedFrom: [
+        {
+          nid: 7,
+          actor: { sno: 12, group: 'Actor', name: 'Test_Sheep', display: null, status: 'ok' },
+          conditions: [['gizmo', cond(13, 'Test_Activate')]],
+          lock: { count: 1, item: null, consumed: false },
+          depth: 1,
+        },
+      ],
+      setCondition: null,
+      layer: 'Test_Layer',
+    });
+    renderAt('/entity/test-build/1001?marker=8');
+    const panel = await screen.findByRole('region', { name: 'Marker #8' });
+    expect(await within(panel).findByText('visible when')).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: /Test_PortalOpen/ })).toBeInTheDocument();
+    expect(within(panel).getByText('linked from')).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: /Test_Sheep/ })).toBeInTheDocument();
+    expect(within(panel).getByText('usable when')).toBeInTheDocument();
+    expect(within(panel).getByText(/locked \(1 item needed\)/)).toBeInTheDocument();
+    expect(within(panel).getByText('layer Test_Layer')).toBeInTheDocument();
+    expect(api.markerGates).toHaveBeenCalledWith('test-build', 1001, 8);
   });
 });

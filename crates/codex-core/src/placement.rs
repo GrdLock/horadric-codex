@@ -10,6 +10,7 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::doc::Link;
 use crate::entity::{RefKind, Target, target_of};
@@ -42,6 +43,9 @@ pub struct MarkerPlacement {
     /// Type of the marker's data, e.g. `MarkerActorData`.
     pub kind: Option<String>,
     pub pos: Vec3,
+    /// Its conditions, lock and linked markers, when it has any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gates: Option<MarkerGates>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -384,6 +388,7 @@ pub fn markers_placing(bytes: &[u8], sno_id: i64) -> Result<Vec<MarkerPlacement>
                 y: 0.0,
                 z: 0.0,
             }),
+            gates: None,
         })
         .collect())
 }
@@ -496,6 +501,229 @@ pub fn describe_markers(
         }
     }
     Ok(())
+}
+
+/// A marker's lock (`LockingGizmoData`): how many of which item it needs.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LockInfo {
+    pub count: i64,
+    pub item: Option<Target>,
+    pub consumed: bool,
+}
+
+/// A marker of the same set that links to this one (`ptMarkerLinks`), with its own gates.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkedMarker {
+    pub nid: i64,
+    pub actor: Option<Target>,
+    pub conditions: Vec<(String, Target)>,
+    pub lock: Option<LockInfo>,
+    /// 1 = links straight to the marker, 2 = links to a marker that does, ...
+    pub depth: u32,
+}
+
+/// What gates a marker: its conditions by role (gizmo, visibility, ...), its lock, the markers it links
+/// to and the ones linking to it, and the set's own enable condition and layer label.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarkerGates {
+    pub conditions: Vec<(String, Target)>,
+    pub lock: Option<LockInfo>,
+    pub links_to: Vec<i64>,
+    pub linked_from: Vec<LinkedMarker>,
+    /// `snoCampaignEnableCondition` of the MarkerSet (the whole layer).
+    pub set_condition: Option<Target>,
+    /// `nLabel` of the MarkerSet, e.g. `SMR_Ritual`.
+    pub layer: Option<String>,
+}
+
+impl MarkerGates {
+    pub fn is_empty(&self) -> bool {
+        self.conditions.is_empty()
+            && self.lock.is_none()
+            && self.links_to.is_empty()
+            && self.linked_from.is_empty()
+            && self.set_condition.is_none()
+    }
+}
+
+/// How deep `linked_from` follows links back.
+const LINK_DEPTH: u32 = 4;
+
+fn json_sno(v: &Value) -> Option<i64> {
+    match v.get("__type__").and_then(Value::as_str) {
+        Some("DT_SNO" | "DT_SNO_NAME") => {
+            v.get("__raw__").and_then(Value::as_i64).filter(|&s| s > 0)
+        }
+        _ => None,
+    }
+}
+
+/// The role a condition field plays: `snoGizmoCondition` is gizmo, `snoPhasingVisibilityCondition` visibility.
+fn condition_role(key: &str) -> String {
+    match key {
+        "snoGizmoCondition" => "gizmo".into(),
+        "snoPhasingVisibilityCondition" | "snoVisibilityCondition" => "visibility".into(),
+        "snoCampaignEnableCondition" => "enable".into(),
+        other => {
+            let t = other.strip_prefix("sno").unwrap_or(other);
+            let t = t.strip_suffix("Condition").unwrap_or(t);
+            if t.is_empty() {
+                "condition".into()
+            } else {
+                t.to_string()
+            }
+        }
+    }
+}
+
+/// Condition references inside a marker's data (not its prefab internals), by role.
+fn raw_conditions(marker: &Value) -> Vec<(String, i64)> {
+    fn walk(v: &Value, key: &str, out: &mut Vec<(String, i64)>) {
+        match v {
+            Value::Object(m) => {
+                if let Some(sno) = json_sno(v) {
+                    let condition = m.get("groupName").and_then(Value::as_str) == Some("Condition")
+                        || key.ends_with("Condition");
+                    let role = condition_role(key);
+                    if condition && !out.iter().any(|(r, s)| *r == role && *s == sno) {
+                        out.push((role, sno));
+                    }
+                    return;
+                }
+                for (k, c) in m {
+                    if k == "tPrefabData" || k.starts_with("__") {
+                        continue;
+                    }
+                    walk(c, k, out);
+                }
+            }
+            Value::Array(a) => a.iter().for_each(|c| walk(c, key, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(base) = marker.get("ptBase") {
+        walk(base, "ptBase", &mut out);
+    }
+    out
+}
+
+/// The first `LockingGizmoData` in a marker: (item count, item, consumed).
+fn raw_lock(marker: &Value) -> Option<(i64, Option<i64>, bool)> {
+    fn find(v: &Value) -> Option<&Value> {
+        match v {
+            Value::Object(m) => {
+                if m.get("__type__").and_then(Value::as_str) == Some("LockingGizmoData") {
+                    return Some(v);
+                }
+                m.iter()
+                    .filter(|(k, _)| *k != "tPrefabData")
+                    .find_map(|(_, c)| find(c))
+            }
+            Value::Array(a) => a.iter().find_map(find),
+            _ => None,
+        }
+    }
+    let lock = find(marker.get("ptBase")?)?;
+    let n = |k: &str| lock.get(k).and_then(Value::as_i64);
+    Some((
+        n("nGizmoLockItemCountRequiredToOperate").unwrap_or(0),
+        lock.get("snoGizmoLockItemRequiredToOperate")
+            .and_then(json_sno),
+        n("fGizmoLockItemConsumedOnOperation").unwrap_or(0) != 0,
+    ))
+}
+
+fn raw_links(marker: &Value) -> Vec<i64> {
+    marker
+        .get("ptMarkerLinks")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|l| l.get("nMarkerID").and_then(Value::as_i64))
+        .collect()
+}
+
+/// The gates of marker `nid` in a parsed MarkerSet (`None` when the set has no such marker).
+pub fn marker_gates(conn: &Connection, set: &Value, nid: i64) -> Result<Option<MarkerGates>> {
+    let markers: Vec<&Value> = set
+        .get("tMarkerSet")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .collect();
+    let id = |m: &Value| m.get("nID").and_then(Value::as_i64);
+    let Some(marker) = markers.iter().find(|m| id(m) == Some(nid)) else {
+        return Ok(None);
+    };
+    let targets = |list: Vec<(String, i64)>| -> Result<Vec<(String, Target)>> {
+        let mut out = Vec::new();
+        for (role, sno) in list {
+            if let Some(t) = target_of(conn, sno)? {
+                out.push((role, t));
+            }
+        }
+        Ok(out)
+    };
+    let lock = |m: &Value| -> Result<Option<LockInfo>> {
+        Ok(match raw_lock(m) {
+            Some((count, item, consumed)) => Some(LockInfo {
+                count,
+                item: match item {
+                    Some(i) => target_of(conn, i)?,
+                    None => None,
+                },
+                consumed,
+            }),
+            None => None,
+        })
+    };
+    let mut gates = MarkerGates {
+        conditions: targets(raw_conditions(marker))?,
+        lock: lock(marker)?,
+        links_to: raw_links(marker),
+        ..MarkerGates::default()
+    };
+    // markers linking here, then the ones linking to those
+    let mut wanted = vec![nid];
+    let mut seen = vec![nid];
+    for depth in 1..=LINK_DEPTH {
+        let mut next = Vec::new();
+        for m in &markers {
+            let Some(mid) = id(m) else { continue };
+            if seen.contains(&mid) || !raw_links(m).iter().any(|l| wanted.contains(l)) {
+                continue;
+            }
+            seen.push(mid);
+            next.push(mid);
+            gates.linked_from.push(LinkedMarker {
+                nid: mid,
+                actor: match m.get("snoname").and_then(json_sno) {
+                    Some(a) => target_of(conn, a)?,
+                    None => None,
+                },
+                conditions: targets(raw_conditions(m))?,
+                lock: lock(m)?,
+                depth,
+            });
+        }
+        if next.is_empty() {
+            break;
+        }
+        wanted = next;
+    }
+    if let Some(c) = set.get("snoCampaignEnableCondition").and_then(json_sno) {
+        gates.set_condition = target_of(conn, c)?;
+    }
+    gates.layer = set
+        .get("nLabel")
+        .and_then(|l| l.get("name"))
+        .and_then(Value::as_str)
+        .map(String::from);
+    Ok(Some(gates))
 }
 
 /// A parsed `global_markers` with the path, size and timestamp it was read from.
@@ -636,9 +864,17 @@ pub fn placements(
             .collect::<rusqlite::Result<Vec<_>>>()?;
         for (set, relpath) in rows {
             let world_coords = is_world_set(conn, set.sno)?;
-            let read = src
-                .read(&relpath)
-                .and_then(|bytes| markers_placing(&bytes, sno_id));
+            let read = src.read(&relpath).and_then(|bytes| {
+                let mut markers = markers_placing(&bytes, sno_id)?;
+                if !markers.is_empty() {
+                    let body = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+                    let doc: Value = serde_json::from_slice(body)?;
+                    for m in &mut markers {
+                        m.gates = marker_gates(conn, &doc, m.nid)?.filter(|g| !g.is_empty());
+                    }
+                }
+                Ok(markers)
+            });
             let (markers, error) = match read {
                 Ok(m) => (m, None),
                 Err(e) => (Vec::new(), Some(format!("{e:#}"))),

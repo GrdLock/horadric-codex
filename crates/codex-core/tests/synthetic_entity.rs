@@ -8,7 +8,7 @@ use codex_core::entity::{self, RefKind};
 use codex_core::graph::{self, Direction, GraphRequest};
 use codex_core::index::{self, IndexRequest, Progress};
 use codex_core::source::Source;
-use codex_core::{registry, schema};
+use codex_core::{placement, registry, schema};
 use rusqlite::Connection;
 
 fn fixture() -> PathBuf {
@@ -455,4 +455,53 @@ fn rows_and_markers_are_found() {
         .unwrap();
     assert_eq!(doc.find_marker(2).unwrap(), Some(ptr(&["tMarkerSet", "0"])));
     assert_eq!(doc.find_marker(20).unwrap(), None);
+}
+
+#[test]
+fn marker_gates_follow_links_back() {
+    let (_tmp, conn) = indexed();
+    let set: serde_json::Value = serde_json::from_str(
+        r#"{"__synthetic__": true, "nLabel": {"__type__": "DT_GBID", "name": "Test_Layer"},
+            "snoCampaignEnableCondition": {"__type__": "DT_SNO", "__raw__": 9001, "groupName": "Quest", "name": "QST_Test_Alpha"},
+            "tMarkerSet": [
+              {"nID": 6, "ptMarkerLinks": [{"nMarkerID": 7}], "ptBase": []},
+              {"nID": 7, "snoname": {"__type__": "DT_SNO_NAME", "__raw__": 9011, "groupName": "Item", "name": "Test_Lantern"},
+               "ptMarkerLinks": [{"nMarkerID": 8}],
+               "ptBase": [{"__type__": "MarkerActorData",
+                 "ptServerData": [{"snoPhasingVisibilityCondition": {"__type__": "DT_SNO", "__raw__": 9100, "groupName": "Condition", "name": "Test_Secret"}}],
+                 "ptActorGizmoData": [{"ptLockData": [{"__type__": "LockingGizmoData", "nGizmoLockItemCountRequiredToOperate": 1,
+                    "snoGizmoLockItemRequiredToOperate": null, "fGizmoLockItemConsumedOnOperation": 1}],
+                   "ptGizmoConditionData": [{"snoGizmoCondition": {"__type__": "DT_SNO", "__raw__": 9100, "groupName": "Condition", "name": "Test_Secret"}}]}]}]},
+              {"nID": 8, "ptMarkerLinks": [], "ptBase": [{"__type__": "MarkerActorData",
+                 "ptServerData": [{"snoPhasingVisibilityCondition": null}],
+                 "tPrefabData": {"snoGizmoCondition": {"__type__": "DT_SNO", "__raw__": 9100, "groupName": "Condition"}}}]}
+            ]}"#,
+    )
+    .unwrap();
+    let gates = placement::marker_gates(&conn, &set, 8).unwrap().unwrap();
+    assert!(
+        gates.conditions.is_empty(),
+        "prefab internals and nulls don't count"
+    );
+    assert_eq!(gates.layer.as_deref(), Some("Test_Layer"));
+    assert_eq!(gates.set_condition.as_ref().and_then(|t| t.sno), Some(9001));
+    let from: Vec<_> = gates.linked_from.iter().map(|m| (m.nid, m.depth)).collect();
+    assert_eq!(from, [(7, 1), (6, 2)]);
+    let sheep = &gates.linked_from[0];
+    let roles: Vec<_> = sheep
+        .conditions
+        .iter()
+        .map(|(r, t)| (r.as_str(), t.sno))
+        .collect();
+    assert_eq!(roles, [("visibility", Some(9100)), ("gizmo", Some(9100))]);
+    let lock = sheep.lock.as_ref().unwrap();
+    assert_eq!(
+        (lock.count, lock.item.is_none(), lock.consumed),
+        (1, true, true)
+    );
+    assert_eq!(sheep.actor.as_ref().and_then(|a| a.sno), Some(9011));
+
+    let seven = placement::marker_gates(&conn, &set, 7).unwrap().unwrap();
+    assert_eq!(seven.links_to, [8]);
+    assert!(placement::marker_gates(&conn, &set, 99).unwrap().is_none());
 }

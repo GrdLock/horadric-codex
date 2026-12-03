@@ -12,6 +12,7 @@ import { mapWorlds } from '../../../map/api';
 import { markerPortalOnMap, portalOnMap, worldOnMap } from '../../../map/links';
 import type { MapSearch } from '../../MapPage';
 import { ConditionChip } from './ConditionTree';
+import { MarkerGatesView } from '../MarkerGates';
 import { RefChip } from '../RefChip';
 import { LinkChip, TargetChip, useLogic } from './Sentence';
 
@@ -19,6 +20,7 @@ const useStyles = makeStyles({
   wrap: { display: 'flex', flexDirection: 'column', gap: '22px' },
   head: { display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '10px', marginBottom: '6px' },
   muted: { color: tokens.colorNeutralForeground3 },
+  gates: { gridColumn: '1 / -1', paddingLeft: '16px', paddingBottom: '6px' },
   portal: {
     display: 'grid',
     gridTemplateColumns: 'max-content minmax(0, 1fr)',
@@ -262,6 +264,11 @@ export function EntrancesView({ data, world }: { data: Entrances; world?: number
                     </Tooltip>
                   )}
                 </span>
+                {m.gates && (
+                  <span className={styles.gates}>
+                    <MarkerGatesView gates={m.gates} setSno={m.markerSet.sno} setName={m.markerSet.name} onOpen={onOpen} />
+                  </span>
+                )}
               </Fragment>
             ))}
           </div>

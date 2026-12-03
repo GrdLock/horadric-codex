@@ -45,6 +45,7 @@ import { placeLink, sceneOnMap } from '../map/links';
 import { RawView } from './entity/RawView';
 import { RefChip, type OpenAt } from './entity/RefChip';
 import { RowPanel } from './entity/RowPanel';
+import { MarkerPanel } from './entity/MarkerGates';
 import { RefsIn } from './entity/RefsIn';
 import { RefsOut } from './entity/RefsOut';
 import { StringsView } from './entity/StringsView';
@@ -314,6 +315,9 @@ export function EntityPage() {
           <MessageBar intent="warning">
             <MessageBarBody>This file has no marker #{search.marker}.</MessageBarBody>
           </MessageBar>
+        )}
+        {search.marker !== undefined && spot.data && (
+          <MarkerPanel buildId={buildId} sno={sno} nid={search.marker} onOpen={open} onClear={() => setTab(tab)} />
         )}
         <JsonTree
           buildId={buildId}

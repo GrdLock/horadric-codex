@@ -574,6 +574,9 @@ struct GetResult {
     /// The files that read the --row row.
     #[serde(skip_serializing_if = "Option::is_none")]
     readers: Option<Vec<entity::InRef>>,
+    /// The --marker marker's conditions, lock and linked markers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gates: Option<codex_core::placement::MarkerGates>,
     elapsed_ms: f64,
 }
 
@@ -784,6 +787,7 @@ fn run(cli: Cli) -> Result<String> {
             let json_depth = json_depth.or(picks.then_some(2));
             let mut at = None;
             let mut readers = None;
+            let mut gates = None;
             let (strings, references, json) = match &header.file {
                 Some(f) => {
                     let json = match json_depth {
@@ -799,6 +803,8 @@ fn run(cli: Cli) -> Result<String> {
                                 }
                                 p
                             } else if let Some(nid) = marker {
+                                let value: serde_json::Value = serde_json::from_str(doc.text())?;
+                                gates = codex_core::placement::marker_gates(&conn, &value, nid)?;
                                 doc.find_marker(nid)?
                                     .with_context(|| format!("no marker #{nid} in this file"))?
                             } else if let Some(p) = &path {
@@ -846,6 +852,7 @@ fn run(cli: Cli) -> Result<String> {
                 json,
                 at,
                 readers,
+                gates,
                 elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
             })?
         }

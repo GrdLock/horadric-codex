@@ -684,6 +684,40 @@ export interface MarkerPlacement {
   hash: number;
   kind: string | null;
   pos: Vec3;
+  /** Its conditions, lock and linked markers, when it has any. */
+  gates?: MarkerGates | null;
+}
+
+/** A marker's lock: how many of which item it needs. */
+export interface LockInfo {
+  count: number;
+  item: RefTarget | null;
+  consumed: boolean;
+}
+
+/** A marker of the same set that links to this one, with its own gates. */
+export interface LinkedMarker {
+  nid: number;
+  actor: RefTarget | null;
+  conditions: [string, RefTarget][];
+  lock: LockInfo | null;
+  /** 1 = links straight to the marker, 2 = links to one that does, … */
+  depth: number;
+}
+
+/** What gates a marker: conditions by role, lock, links, and the set's own condition and layer label. */
+export interface MarkerGates {
+  conditions: [string, RefTarget][];
+  lock: LockInfo | null;
+  linksTo: number[];
+  linkedFrom: LinkedMarker[];
+  setCondition: RefTarget | null;
+  layer: string | null;
+}
+
+export async function markerGates(buildId: string, sno: number, nid: number): Promise<MarkerGates | null> {
+  requireTauri();
+  return invoke<MarkerGates | null>('marker_gates', { buildId, sno, nid });
 }
 
 export interface SetPlacements {
@@ -838,6 +872,8 @@ export interface MarkerPortal {
   worldCoords: boolean;
   /** The world of those coordinates, when known. */
   world?: number | null;
+  /** Its conditions, lock and the markers linking to it. */
+  gates?: MarkerGates | null;
 }
 
 export interface Entrances {

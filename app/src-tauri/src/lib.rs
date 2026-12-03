@@ -763,6 +763,26 @@ async fn json_find(
     .await
 }
 
+/// What gates one marker of a MarkerSet: conditions, lock, linked markers, the set's condition.
+#[tauri::command]
+async fn marker_gates(
+    docs: State<'_, Arc<DocCache>>,
+    build_id: String,
+    sno: i64,
+    nid: i64,
+) -> CmdResult<Option<placement::MarkerGates>> {
+    let docs = docs.inner().clone();
+    blocking(move || {
+        let (conn, root) = open_build(&build_id)?;
+        let file = file_of(&conn, sno)?;
+        let doc = docs.open(&root, &file.relpath).map_err(anyhow_err)?;
+        let value: serde_json::Value =
+            serde_json::from_str(doc.text()).map_err(|e| anyhow_err(e.into()))?;
+        placement::marker_gates(&conn, &value, nid).map_err(anyhow_err)
+    })
+    .await
+}
+
 /// Every row of a GameBalance table with its reader counts.
 #[tauri::command]
 async fn entity_rows(build_id: String, sno: i64) -> CmdResult<Vec<entity::RowIn>> {
@@ -1854,6 +1874,7 @@ pub fn run() {
             json_children,
             json_lines,
             json_find,
+            marker_gates,
             entity_rows,
             row_readers,
             graph_slice,

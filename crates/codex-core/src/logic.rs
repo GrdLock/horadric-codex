@@ -373,6 +373,9 @@ pub struct MarkerPortal {
     pub world_coords: bool,
     /// The world those coordinates are in, when known.
     pub world: Option<i64>,
+    /// Its conditions, lock and the markers linking to it (e.g. the gizmo that opens a hidden portal).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gates: Option<placement::MarkerGates>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1578,6 +1581,8 @@ pub fn entrances(
             Ok(doc) => {
                 for (nid, actor, kind, pos) in markers_naming(&doc, world) {
                     let actor = ctx.target(actor);
+                    let gates =
+                        placement::marker_gates(ctx.conn, &doc, nid)?.filter(|g| !g.is_empty());
                     out.marker_portals.push(MarkerPortal {
                         marker_set: set.clone(),
                         nid,
@@ -1586,6 +1591,7 @@ pub fn entrances(
                         pos,
                         world_coords,
                         world: set_world,
+                        gates,
                     });
                 }
             }
