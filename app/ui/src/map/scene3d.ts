@@ -99,6 +99,8 @@ export class AreaScene {
   private stats: SceneStats = { instances: 0, near: 0, far: 0, placeholders: 0 };
   views: CameraView[] = [];
   onStats: ((s: SceneStats) => void) | null = null;
+  /** A label pill was clicked (index into `area.labels`). */
+  onLabelClick: ((label: number) => void) | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -626,14 +628,35 @@ export class AreaScene {
       if (v.z > 1) continue;
       let el = this.labelPool[used];
       if (!el) {
-        el = document.createElement('div');
-        el.style.cssText =
+        const pill = document.createElement('div');
+        pill.style.cssText =
           'position:absolute;transform:translate(-50%,-130%);padding:1px 6px;border-radius:4px;font-size:11px;white-space:nowrap;pointer-events:none;border:1px solid;';
+        // a click on a pill picks its label, like clicking its anchor in the scene
+        pill.addEventListener('click', (e) => {
+          const i = Number(pill.dataset.label);
+          if (i >= 0) {
+            e.stopPropagation();
+            this.onLabelClick?.(i);
+          }
+        });
+        // the wheel still moves the camera over a pill
+        pill.addEventListener(
+          'wheel',
+          (e) => {
+            e.preventDefault();
+            this.renderer.domElement.dispatchEvent(new WheelEvent('wheel', e));
+          },
+          { passive: false },
+        );
+        el = pill;
         root.appendChild(el);
         this.labelPool.push(el);
       }
       const hit = item === this.pin?.label || (this.query !== '' && item.search.includes(this.query));
       el.textContent = item.text;
+      el.dataset.label = String(item.index);
+      el.style.pointerEvents = item.index >= 0 ? 'auto' : 'none';
+      el.style.cursor = item.index >= 0 ? 'pointer' : '';
       el.style.background = hit ? 'rgba(60, 46, 10, 0.9)' : item.zone ? 'rgba(14, 22, 40, 0.85)' : 'rgba(10, 30, 28, 0.85)';
       el.style.color = hit ? '#ffe7a8' : item.zone ? '#9cc8ff' : '#7ff5dc';
       el.style.borderColor = hit ? '#d9b26a' : item.zone ? '#3a5a8a' : '#2f8f7c';

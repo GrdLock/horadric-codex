@@ -112,6 +112,7 @@ export default function Map3D(props: Map3DProps) {
       clearTimeout(statsTimer);
       statsTimer = setTimeout(() => alive && setStats(s), 250);
     };
+    scene.onLabelClick = (i) => latest.current.onPick(pickedFromLabel(latest.current.area, i));
     setProgress(null);
     setStats(null);
     setError(null);
