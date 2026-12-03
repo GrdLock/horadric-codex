@@ -103,7 +103,7 @@ function Highlighted({ oldText, newText, side }: { oldText: string; newText: str
   );
 }
 
-function TextChanges({ changes, unchanged, title }: { changes: LabelChange[]; unchanged: number; title: string }) {
+export function TextChanges({ changes, unchanged, title }: { changes: LabelChange[]; unchanged: number; title: string }) {
   const styles = useStyles();
   return (
     <section>
@@ -156,6 +156,44 @@ function TextChanges({ changes, unchanged, title }: { changes: LabelChange[]; un
   );
 }
 
+/** Field diff rows, old | new per path with the changed words highlighted. */
+export function DiffRowList({ rows }: { rows: DiffRow[] }) {
+  const styles = useStyles();
+  return (
+    <div className={styles.fieldRows}>
+      {rows.map((r, i) => (
+        <div key={i} className={mergeClasses(styles.fieldRow, r.noise ? styles.noiseRow : undefined)}>
+          <div className={styles.fieldHead}>
+            <Badge
+              size="small"
+              appearance="tint"
+              color={r.kind === 'add' ? 'success' : r.kind === 'del' ? 'danger' : r.kind === 'type' ? 'warning' : 'informative'}
+            >
+              {KIND_LABEL[r.kind]}
+            </Badge>
+            <span className={styles.mono}>{r.path || '(root)'}</span>
+            {r.noise && <Caption1 className={styles.muted}>noise: {r.noise}</Caption1>}
+          </div>
+          {r.kind === 'add' || r.kind === 'del' ? (
+            <div className={mergeClasses(styles.value, styles.mono, r.kind === 'add' ? styles.valueAdd : styles.valueDel)}>
+              {r.kind === 'add' ? r.new : r.old}
+            </div>
+          ) : (
+            <div className={styles.values}>
+              <div className={mergeClasses(styles.value, styles.mono)} title="Before">
+                {r.kind === 'chg' ? <Highlighted oldText={r.old} newText={r.new} side="old" /> : r.old}
+              </div>
+              <div className={mergeClasses(styles.value, styles.mono)} title="After">
+                {r.kind === 'chg' ? <Highlighted oldText={r.old} newText={r.new} side="new" /> : r.new}
+              </div>
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function FieldChanges({ change, rows, title }: { change: Change; rows: DiffRow[]; title: string }) {
   const styles = useStyles();
   const noiseCount = rows.filter((r) => r.noise).length;
@@ -198,37 +236,7 @@ function FieldChanges({ change, rows, title }: { change: Change; rows: DiffRow[]
             : 'Every change in this file matches a noise rule. Turn on "Show noise" to see them.'}
         </Body1>
       ) : (
-        <div className={styles.fieldRows}>
-          {shown.map((r, i) => (
-            <div key={i} className={mergeClasses(styles.fieldRow, r.noise ? styles.noiseRow : undefined)}>
-              <div className={styles.fieldHead}>
-                <Badge
-                  size="small"
-                  appearance="tint"
-                  color={r.kind === 'add' ? 'success' : r.kind === 'del' ? 'danger' : r.kind === 'type' ? 'warning' : 'informative'}
-                >
-                  {KIND_LABEL[r.kind]}
-                </Badge>
-                <span className={styles.mono}>{r.path || '(root)'}</span>
-                {r.noise && <Caption1 className={styles.muted}>noise: {r.noise}</Caption1>}
-              </div>
-              {r.kind === 'add' || r.kind === 'del' ? (
-                <div className={mergeClasses(styles.value, styles.mono, r.kind === 'add' ? styles.valueAdd : styles.valueDel)}>
-                  {r.kind === 'add' ? r.new : r.old}
-                </div>
-              ) : (
-                <div className={styles.values}>
-                  <div className={mergeClasses(styles.value, styles.mono)} title="Before">
-                    {r.kind === 'chg' ? <Highlighted oldText={r.old} newText={r.new} side="old" /> : r.old}
-                  </div>
-                  <div className={mergeClasses(styles.value, styles.mono)} title="After">
-                    {r.kind === 'chg' ? <Highlighted oldText={r.old} newText={r.new} side="new" /> : r.new}
-                  </div>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
+        <DiffRowList rows={shown} />
       )}
     </section>
   );

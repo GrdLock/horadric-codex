@@ -1077,6 +1077,56 @@ export interface StringDiff {
   changes: LabelChange[];
 }
 
+export type HistoryState = 'file' | 'encrypted' | 'notExported' | 'absent';
+export type HistoryStatus =
+  | 'added'
+  | 'removed'
+  | 'changed'
+  | 'noise'
+  | 'formatOnly'
+  | 'same'
+  | 'renamed'
+  | 'encrypted'
+  | 'unlocked'
+  | 'none';
+
+export interface HistoryPresence {
+  build: string;
+  label: string;
+  version: string | null;
+  state: HistoryState;
+  sno: number | null;
+  group: string | null;
+  name: string | null;
+  key: string | null;
+  snapshotOnly: boolean;
+}
+
+export interface HistoryStep {
+  from: string;
+  to: string;
+  status: HistoryStatus;
+  renamedFrom: string | null;
+  rows: DiffRow[];
+  total: number;
+  noise: number;
+  truncated: boolean;
+  strings: StringDiff | null;
+  error: string | null;
+}
+
+/** One file across every indexed build, oldest first. */
+export interface FileHistory {
+  sno: number;
+  builds: HistoryPresence[];
+  steps: HistoryStep[];
+}
+
+export async function entityHistory(sno: number): Promise<FileHistory> {
+  requireTauri();
+  return invoke<FileHistory>('entity_history', { sno });
+}
+
 export interface FileCompare {
   change: Change;
   rows: DiffRow[];

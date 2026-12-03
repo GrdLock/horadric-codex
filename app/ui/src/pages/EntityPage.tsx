@@ -39,6 +39,7 @@ import { groupColor, STATUS_TEXT } from '../groups';
 import { plainText } from '../markup';
 import { addRecent, togglePin, useIsPinned } from '../recent';
 import { EXPAND_ALL_MAX_BYTES, JsonTree, type JsonTreeHandle } from './entity/JsonTree';
+import { HistoryView } from './entity/HistoryView';
 import { LOGIC_TAB_LABEL, LogicView } from './entity/LogicView';
 import { PlacementsView } from './entity/PlacementsView';
 import { placeLink, sceneOnMap } from '../map/links';
@@ -59,7 +60,7 @@ import { nameOf } from '../names';
 // sigma needs WebGL; load it only when the graph tab opens (and never in jsdom tests).
 const GraphView = lazy(() => import('../graph/GraphView'));
 
-export const ENTITY_TABS = ['fields', 'refs', 'in', 'strings', 'logic', 'places', 'raw', 'graph'] as const;
+export const ENTITY_TABS = ['fields', 'refs', 'in', 'strings', 'logic', 'places', 'history', 'raw', 'graph'] as const;
 export type EntityTab = (typeof ENTITY_TABS)[number];
 
 export interface EntitySearch {
@@ -79,6 +80,7 @@ const TAB_LABEL: Record<EntityTab, string> = {
   strings: 'Strings',
   logic: 'Logic',
   places: 'Placements',
+  history: 'History',
   raw: 'Raw',
   graph: 'Graph',
 };
@@ -91,12 +93,13 @@ export const TAB_KEYS: Record<string, EntityTab> = {
   s: 'strings',
   c: 'logic',
   l: 'places',
+  h: 'history',
   r: 'raw',
   g: 'graph',
 };
 
 /** Tabs that work for files whose contents aren't in the export (encrypted, not exported, missing). */
-const WITHOUT_FILE = new Set<EntityTab>(['in', 'places', 'graph']);
+const WITHOUT_FILE = new Set<EntityTab>(['in', 'places', 'history', 'graph']);
 
 const useStyles = makeStyles({
   page: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, gap: '12px' },
@@ -336,6 +339,8 @@ export function EntityPage() {
   else if (tab === 'strings' && file) body = <StringsView buildId={buildId} sno={sno} selfId={file.id} onOpen={open} />;
   else if (tab === 'logic' && logicKind) body = <LogicView buildId={buildId} sno={sno} name={titleOf(header)} onOpen={open} />;
   else if (tab === 'places') body = <PlacementsView buildId={buildId} sno={sno} onOpen={open} />;
+  else if (tab === 'history')
+    body = <HistoryView buildId={buildId} sno={sno} name={group && name ? `${group}/${name}` : `SNO ${sno}`} />;
   else if (tab === 'raw' && file) body = <RawView buildId={buildId} sno={sno} name={group && name ? `${group}/${name}` : `SNO ${sno}`} />;
   else if (tab === 'graph')
     body = (

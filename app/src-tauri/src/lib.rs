@@ -562,6 +562,16 @@ async fn entity_outgoing(build_id: String, sno: i64) -> CmdResult<Vec<entity::Ou
     .await
 }
 
+/// One file across every indexed build (oldest first), with the field rows of each change.
+#[tauri::command]
+async fn entity_history(sno: i64) -> CmdResult<codex_core::history::History> {
+    blocking(move || {
+        let dir = builds_dir()?;
+        codex_core::history::history(&dir, sno).map_err(anyhow_err)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn entity_incoming_groups(build_id: String, sno: i64) -> CmdResult<Vec<entity::InGroup>> {
     blocking(move || {
@@ -1863,6 +1873,7 @@ pub fn run() {
             resolve_entity,
             entity_header,
             entity_outgoing,
+            entity_history,
             entity_incoming_groups,
             entity_incoming,
             entity_strings,

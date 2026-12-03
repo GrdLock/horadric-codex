@@ -360,6 +360,17 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         offset: i64,
     },
+    /// One file across every indexed build, oldest first: where it exists (file, encrypted, not exported,
+    /// absent) and what changed between neighbouring builds (added, changed, noise, renamed, removed,
+    /// encrypted, unlocked) with the field rows. KEY is resolved in --build (default: the newest build).
+    History {
+        key: String,
+        #[arg(long)]
+        build: Option<String>,
+        /// Include rows the noise rules filter out.
+        #[arg(long)]
+        noise: bool,
+    },
     /// What changed in one file between two builds, field by field. KEY is an SNO id, Group/Name or a name.
     Diff {
         key: String,
@@ -1255,6 +1266,25 @@ fn run(cli: Cli) -> Result<String> {
             install,
             only,
         } => run_extract(accept_risk, defs, out, install, only)?,
+        Command::History { key, build, noise } => {
+            let dir = builds_dir()?;
+            let b = match build.as_deref() {
+                Some(k) => registry::find(&dir, k)?,
+                None => codex_core::history::ordered(registry::list(&dir))
+                    .pop()
+                    .context("no builds indexed yet")?,
+            };
+            let conn = schema::open_read(&registry::db_path(&dir, &b.id))?;
+            let sno = resolve_any(&conn, &key)?;
+            drop(conn);
+            let mut h = codex_core::history::history(&dir, sno)?;
+            if !noise {
+                for s in &mut h.steps {
+                    s.rows.retain(|r| r.noise.is_none());
+                }
+            }
+            serde_json::to_string_pretty(&h)?
+        }
         Command::Diff {
             key,
             build,

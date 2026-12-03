@@ -23,6 +23,7 @@ vi.mock('../api', async (importOriginal) => {
     jsonFind: vi.fn(),
     rowReaders: vi.fn(),
     markerGates: vi.fn(),
+    entityHistory: vi.fn(),
   };
 });
 
@@ -179,12 +180,65 @@ describe('entity page', () => {
     renderAt('/entity/test-build/1999');
     expect(await screen.findByRole('heading', { name: 'Test_Secret' })).toBeInTheDocument();
     expect(screen.getByText(/encrypted in this build \(key ABCDEF0123456789\)/)).toBeInTheDocument();
-    expect(screen.getAllByRole('tab')).toHaveLength(3);
+    expect(screen.getAllByRole('tab')).toHaveLength(4);
     expect(screen.getByRole('tab', { name: 'Referenced by' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: 'Placements' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'History' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Graph' })).toBeInTheDocument();
     expect(await screen.findByText('Nothing in this build references this file.')).toBeInTheDocument();
     expect(api.jsonChildren).not.toHaveBeenCalled();
+  });
+
+  test('the History tab shows each build and the real changes between them', async () => {
+    const presence = (build: string, label: string, state: 'file' | 'absent' | 'encrypted') => ({
+      build,
+      label,
+      version: null,
+      state,
+      sno: state === 'file' ? 1001 : null,
+      group: state === 'file' ? 'Item' : null,
+      name: state === 'file' ? 'Test_Lantern_01' : null,
+      key: null,
+      snapshotOnly: false,
+    });
+    const step = (from: string, to: string, extra: Partial<api.HistoryStep>): api.HistoryStep => ({
+      from,
+      to,
+      status: 'none',
+      renamedFrom: null,
+      rows: [],
+      total: 0,
+      noise: 0,
+      truncated: false,
+      strings: null,
+      error: null,
+      ...extra,
+    });
+    vi.mocked(api.entityHistory).mockResolvedValue({
+      sno: 1001,
+      builds: [presence('old', '1.0 test', 'absent'), presence('mid', '1.1 test', 'file'), presence('test-build', '1.2 test', 'file')],
+      steps: [
+        step('old', 'mid', { status: 'added' }),
+        step('mid', 'test-build', {
+          status: 'changed',
+          total: 2,
+          noise: 1,
+          rows: [
+            { path: '.nMaxStackSize', kind: 'chg', old: '1', new: '1000', noise: null },
+            { path: '.dwType', kind: 'chg', old: '1', new: '2', noise: 'type id' },
+          ],
+        }),
+      ],
+    });
+    renderAt('/entity/test-build/1001?tab=history');
+    expect(await screen.findByText('1.0 test')).toBeInTheDocument();
+    expect(screen.getByText('added')).toBeInTheDocument();
+    expect(screen.getByText('.nMaxStackSize')).toBeInTheDocument();
+    expect(screen.getByText('1 real change · 1 noise')).toBeInTheDocument();
+    expect(screen.queryByText('.dwType')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('switch', { name: 'Show noise (1)' }));
+    expect(screen.getByText('.dwType')).toBeInTheDocument();
+    expect(screen.getByText('(open build)')).toBeInTheDocument();
   });
 
   test('an unknown SNO says so', async () => {
