@@ -385,7 +385,7 @@ struct ModelItem<'a> {
 }
 
 /// Decoded models: per item the parts (offsets into its bytes) and the geometry (positions f32×3, then UVs
-/// f32×2, then u32 indices, per part).
+/// f32×2, then normals i8×3 padded to 4 bytes, then u32 indices, per part).
 #[tauri::command]
 pub async fn map_models(
     state: State<'_, Arc<MapState>>,

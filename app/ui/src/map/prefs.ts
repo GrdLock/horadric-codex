@@ -10,7 +10,7 @@ export interface MapPrefs {
   lastView: MapView;
   /** Largest texture side for the 3D view. */
   quality: 512 | 1024;
-  /** How far the 3D view draws full-detail models, in metres. */
+  /** How far the 3D view draws models, in metres: they fade into fog towards it and aren't drawn past it. */
   drawDistance: number;
 }
 

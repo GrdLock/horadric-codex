@@ -15,11 +15,13 @@ function batch(items: unknown[], body: ArrayBuffer): ArrayBuffer {
 
 describe('map batches', () => {
   test('reads model parts as views into the body', () => {
-    // one part: 3 vertices (positions then UVs), 3 indices
+    // one part: 3 vertices (positions, UVs, then byte normals padded to 12 bytes), 3 indices
     const floats = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1];
-    const geo = new ArrayBuffer(floats.length * 4 + 12);
+    const normals = [0, 0, 127, 0, 0, 127, 0, 0, 127];
+    const geo = new ArrayBuffer(floats.length * 4 + 12 + 12);
     new Float32Array(geo, 0, floats.length).set(floats);
-    new Uint32Array(geo, floats.length * 4, 3).set([0, 1, 2]);
+    new Int8Array(geo, floats.length * 4, 9).set(normals);
+    new Uint32Array(geo, floats.length * 4 + 12, 3).set([0, 1, 2]);
     const empty = { sno: 2, name: 'Gone', payloadSno: 2, model: null, problem: { kind: 'encrypted', detail: 'key x' } };
     const part = { offset: 0, vertices: 3, indices: 3, lod: 0, uv: [1, 1], alpha: false };
     const buf = batch(
@@ -34,6 +36,7 @@ describe('map batches', () => {
     expect(rock.greybox).toBe(true);
     expect(Array.from(rock.parts[0].positions)).toEqual(floats.slice(0, 9));
     expect(Array.from(rock.parts[0].uvs)).toEqual(floats.slice(9));
+    expect(Array.from(rock.parts[0].normals)).toEqual(normals);
     expect(Array.from(rock.parts[0].indices)).toEqual([0, 1, 2]);
     expect(gone.parts).toEqual([]);
     expect(gone.problem?.kind).toBe('encrypted');

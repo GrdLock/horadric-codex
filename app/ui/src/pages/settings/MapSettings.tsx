@@ -191,7 +191,7 @@ export function MapSettings() {
           <Radio value="1024" label="High (1024 px)" />
         </RadioGroup>
       </Field>
-      <Field label="3D draw distance" hint="Models farther away are drawn as simple shapes.">
+      <Field label="3D draw distance" hint="Models fade into fog towards this distance and aren’t drawn past it. Shorter is faster.">
         <div className={styles.slider}>
           <Slider
             className={styles.sliderInput}

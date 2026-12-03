@@ -28,7 +28,8 @@
     "graphology-layout-forceatlas2": "0.10.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "sigma": "3.0.3"
+    "sigma": "3.0.3",
+    "three": "0.170.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.0",
@@ -36,6 +37,7 @@
     "@testing-library/react": "16.3.3",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "@types/three": "0.170.0",
     "@vitejs/plugin-react": "6.3.1",
     "graphology-types": "0.24.8",
     "jsdom": "31.0.1",

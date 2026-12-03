@@ -1,6 +1,6 @@
 // The Map section: pick a world (or a scene), see the whole world in 2D, pick an area, then look at everything
 // placed in it in 2D or 3D. Reads the JSON folder, and the game install for minimaps, scenery and models.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Badge,
   Body1,
@@ -16,6 +16,7 @@ import {
   MessageBarTitle,
   Option,
   Select,
+  Spinner,
   Subtitle2,
   Tab,
   TabList,
@@ -42,8 +43,12 @@ import {
 } from '../map/api';
 import { AreaMap2D, WorldMap2D } from '../map/Map2D';
 import { useMinimaps } from '../map/useMinimaps';
+import { pickedFromLabel, type Picked } from '../map/pick';
 import { startView, useMapPrefs, type MapView } from '../map/prefs';
 import { areaAround, labelSearchText, MARKER_COLOURS, MAX_TILES, tagColour, TILE } from '../map/view2d';
+
+// three.js is large and needs WebGL, so the 3D view loads only when it's first shown.
+const Map3D = lazy(() => import('../map/Map3D'));
 
 export interface MapSearch {
   build?: string;
@@ -335,6 +340,12 @@ interface Layers2D {
   scenery: boolean;
 }
 
+interface Extras3D {
+  labels: boolean;
+  helpers: boolean;
+  greybox: boolean;
+}
+
 function AreaPanel({
   area,
   view,
@@ -342,8 +353,10 @@ function AreaPanel({
   setOn,
   layers,
   setLayers,
+  extras,
+  setExtras,
   canTexture,
-  selected,
+  picked,
   onOpen,
 }: {
   area: Area;
@@ -352,8 +365,10 @@ function AreaPanel({
   setOn: (keys: string[], value: boolean) => void;
   layers: Layers2D;
   setLayers: (l: Layers2D) => void;
+  extras: Extras3D;
+  setExtras: (e: Extras3D) => void;
   canTexture: boolean;
-  selected: number | null;
+  picked: Picked | null;
   onOpen: (sno: number) => void;
 }) {
   const styles = useStyles();
@@ -377,30 +392,27 @@ function AreaPanel({
       </Button>
     </>
   );
-  const label = selected !== null ? area.labels[selected] : null;
-  const source = label ? area.sources[label.source] : undefined;
-  const tagOf = source ? area.tags[source.tag] : undefined;
-
   return (
     <aside className={styles.panel} aria-label="Map layers">
-      {label && (
-        <section className={styles.identify} aria-label="Selected marker">
+      {picked && (
+        <section className={styles.identify} aria-label="Selected">
           <Subtitle2 as="h2" className={styles.mono}>
-            {label.name}
+            {picked.title}
           </Subtitle2>
-          {tagOf && <Caption1>{tagOf.label}</Caption1>}
-          {source && area.chains[source.chain] && <Caption1 className={styles.mono}>{area.chains[source.chain]}</Caption1>}
+          {picked.subtitle && <Caption1>{picked.subtitle}</Caption1>}
+          {picked.model && <Caption1 className={styles.mono}>Model: {picked.model}</Caption1>}
+          {picked.chain && <Caption1 className={styles.mono}>{picked.chain}</Caption1>}
           <Caption1 className={styles.muted}>
-            x {label.p[0].toFixed(1)}, y {label.p[1].toFixed(1)}, z {label.p[2].toFixed(1)}
+            x {picked.p[0].toFixed(1)}, y {picked.p[1].toFixed(1)}, z {picked.p[2].toFixed(1)}
           </Caption1>
           <div className={styles.buttons}>
-            {source && source.actor !== 0 && (
-              <Button size="small" icon={<DocumentRegular />} onClick={() => onOpen(source.actor)}>
+            {picked.actor !== 0 && (
+              <Button size="small" icon={<DocumentRegular />} onClick={() => onOpen(picked.actor)}>
                 Open actor
               </Button>
             )}
-            {source && source.set !== 0 && (
-              <Button size="small" icon={<DocumentRegular />} onClick={() => onOpen(source.set)}>
+            {picked.set !== 0 && (
+              <Button size="small" icon={<DocumentRegular />} onClick={() => onOpen(picked.set)}>
                 Open marker set
               </Button>
             )}
@@ -442,6 +454,19 @@ function AreaPanel({
                 onChange={(v) => setOn([t.key], v)}
               />
             ))}
+          <Toggle label="Labels" checked={extras.labels} onChange={(v) => setExtras({ ...extras, labels: v })} />
+          <Toggle
+            label="Editor helpers"
+            title="Spawn markers, nav blockers and trigger shapes: placed by designers, not drawn in game"
+            checked={extras.helpers}
+            onChange={(v) => setExtras({ ...extras, helpers: v })}
+          />
+          <Toggle
+            label="Greybox blockout"
+            title="Level-design blockout shapes left in the data"
+            checked={extras.greybox}
+            onChange={(v) => setExtras({ ...extras, greybox: v })}
+          />
         </Section>
       )}
 
@@ -590,8 +615,18 @@ export function MapPage() {
   const [layers, setLayers] = useState<Layers2D>({ minimap: true, outlines: true, scenery: false });
   const [query, setQuery] = useState('');
   const [selectedLabel, setSelectedLabel] = useState<{ key: string; index: number } | null>(null);
+  const [extras, setExtras] = useState<Extras3D>({ labels: true, helpers: false, greybox: false });
+  const [picked3d, setPicked3d] = useState<{ key: string; picked: Picked | null } | null>(null);
   const areaKey = JSON.stringify(spec);
   const selected = selectedLabel && selectedLabel.key === areaKey ? selectedLabel.index : null;
+  const picked =
+    view === '3d'
+      ? picked3d && picked3d.key === areaKey
+        ? picked3d.picked
+        : null
+      : area && selected !== null
+        ? pickedFromLabel(area, selected)
+        : null;
 
   const sceneryQuery = useQuery({
     queryKey: ['map-instances', buildId, spec],
@@ -689,7 +724,7 @@ export function MapPage() {
           <Body1 className={styles.title}>{area?.title ?? ''}</Body1>
           {pinnedBadge}
           <div className={styles.spacer} />
-          {view === '2d' && (
+          {(view === '2d' || canTexture) && (
             <Input
               size="small"
               contentBefore={<SearchRegular />}
@@ -727,9 +762,41 @@ export function MapPage() {
                 onSelect={(i) => setSelectedLabel(i === null ? null : { key: areaKey, index: i })}
                 worldName={worldName}
               />
+            ) : canTexture ? (
+              <Suspense
+                fallback={
+                  <div className={styles.placeholder}>
+                    <Spinner label="Starting the 3D view" />
+                  </div>
+                }
+              >
+                <Map3D
+                  buildId={buildId}
+                  area={area}
+                  on={on}
+                  labels={extras.labels}
+                  helpers={extras.helpers}
+                  greybox={extras.greybox}
+                  query={q}
+                  quality={prefs.quality}
+                  drawDistance={prefs.drawDistance}
+                  onPick={(p) => setPicked3d({ key: areaKey, picked: p })}
+                />
+              </Suspense>
             ) : (
               <div className={styles.placeholder}>
-                <Body1>The 3D view isn't available yet. Switch to 2D to see this area.</Body1>
+                <div className={styles.identify}>
+                  <Body1>
+                    The 3D view needs a Diablo IV install (live or PTR) matching this build: models, textures and ground
+                    heights are read from it. The install is only read, never changed.
+                  </Body1>
+                  <div>
+                    <Button onClick={() => void navigate({ to: '/settings' })}>Map settings</Button>{' '}
+                    <Button appearance="subtle" onClick={() => setView('2d')}>
+                      Show in 2D
+                    </Button>
+                  </div>
+                </div>
               </div>
             )}
             <AreaPanel
@@ -739,8 +806,10 @@ export function MapPage() {
               setOn={setOn}
               layers={layers}
               setLayers={setLayers}
+              extras={extras}
+              setExtras={setExtras}
               canTexture={canTexture}
-              selected={selected}
+              picked={picked}
               onOpen={openEntity}
             />
           </div>

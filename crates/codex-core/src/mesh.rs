@@ -2,7 +2,7 @@
 //! bytes come from its payload (`base:payload\<SNO>`, or the SNO named by `__payloadOverride__`).
 //!
 //! [`decode`] keeps LOD 0 and the lowest non-empty LOD of each chunk, one part per sub-object segment, as
-//! float positions, float UVs and u32 indices. [`color_texture`] picks a material's base colour map, and
+//! float positions and UVs, byte normals and u32 indices. [`color_texture`] picks a material's base colour map, and
 //! [`heightfield`] reads a scene appearance's collision heightfield (the ground of a map tile).
 
 use serde::Deserialize;
@@ -314,8 +314,8 @@ pub struct MaterialInfo {
 
 // ---- geometry -------------------------------------------------------------------------------------------
 
-/// One drawable piece: `vertices` positions (3 × f32), then UVs (2 × f32), then `indices` (u32), starting at
-/// `offset` in the model's bytes.
+/// One drawable piece: `vertices` positions (3 × f32), then UVs (2 × f32), then normals (3 × i8, ±127 = ±1,
+/// padded to 4 bytes), then `indices` (u32), starting at `offset` in the model's bytes.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Part {
@@ -431,14 +431,48 @@ pub fn decode(
             model.radius = model.radius.max((a.ext.len() + a.wp.len()) as f32);
         }
     }
+    // Debug colours (`Solid_*`, `Transparent_Green` on trigger volumes) and untextured `lambert*` mark
+    // shapes the game doesn't draw.
     model.helper = is_helper_name(name)
         || (!model.parts.is_empty()
             && model.parts.iter().all(|p| {
-                p.material
-                    .as_deref()
-                    .is_some_and(|m| m.starts_with("Solid_") || m.starts_with("lambert"))
+                p.material.as_deref().is_some_and(|m| {
+                    m.starts_with("Solid_")
+                        || m.starts_with("Transparent")
+                        || m.starts_with("lambert")
+                })
             }));
     model
+}
+
+/// Smooth normals: each vertex gets the sum of its triangles' face normals (weighted by area), normalised,
+/// like three.js `computeVertexNormals`. Done here so the page doesn't spend its main thread on it.
+fn vertex_normals(positions: &[f32], idx: &[i64]) -> Vec<f32> {
+    let mut n = vec![0f32; positions.len()];
+    let p = |i: usize| [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]];
+    for t in idx.as_chunks::<3>().0 {
+        let [a, b, c] = t.map(|i| i as usize);
+        let (pa, pb, pc) = (p(a), p(b), p(c));
+        let u = [pc[0] - pb[0], pc[1] - pb[1], pc[2] - pb[2]];
+        let v = [pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]];
+        let f = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        for i in [a, b, c] {
+            for k in 0..3 {
+                n[i * 3 + k] += f[k];
+            }
+        }
+    }
+    for v in n.as_chunks_mut::<3>().0 {
+        let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        if len > 0.0 {
+            v.iter_mut().for_each(|x| *x /= len);
+        }
+    }
+    n
 }
 
 fn decode_lod(
@@ -568,9 +602,19 @@ fn decode_lod(
             if positions.iter().any(|p| !p.is_finite()) {
                 continue;
             }
+            let normals = vertex_normals(&positions, &idx);
             let offset = model.bytes.len() as u32;
             for p in positions.iter().chain(&uvs) {
                 model.bytes.extend_from_slice(&p.to_le_bytes());
+            }
+            // bytes keep the decoded-model cache small; the page reads them as normalised Int8
+            model.bytes.extend(
+                normals
+                    .iter()
+                    .map(|n| (n * 127.0).round().clamp(-127.0, 127.0) as i8 as u8),
+            );
+            while !model.bytes.len().is_multiple_of(4) {
+                model.bytes.push(0);
             }
             for i in &idx {
                 model.bytes.extend_from_slice(&(*i as u32).to_le_bytes());
@@ -740,7 +784,18 @@ mod tests {
             .collect();
         assert_eq!(&floats[3..6], &[1.0, 0.0, 0.5]); // second vertex of the segment
         assert_eq!(&floats[9 + 4..9 + 6], &[0.0, 1.0]); // third uv
-        let idx: Vec<u32> = m.bytes[15 * 4..]
+        // then one byte normal per vertex (9 bytes, padded to 12): the segment is a single triangle, so all
+        // three are its unit face normal
+        let normals: Vec<f32> = m.bytes[60..69]
+            .iter()
+            .map(|&b| f32::from(b as i8) / 127.0)
+            .collect();
+        for v in normals.chunks(3) {
+            assert!((v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - 1.0).abs() < 0.02);
+            assert_eq!(v, &normals[..3]);
+        }
+        assert_eq!(&m.bytes[69..72], &[0, 0, 0]);
+        let idx: Vec<u32> = m.bytes[72..]
             .as_chunks::<4>()
             .0
             .iter()
@@ -761,6 +816,12 @@ mod tests {
         assert!(m.helper);
         assert_eq!(m.parts[0].color, Some([0.1, 0.8, 0.1]));
         assert!(decode(&app, "UberKit_Wall", &payload, &[]).greybox);
+        // a volume drawn only in a debug colour is a helper whatever it's called
+        let mats = [MaterialInfo {
+            name: Some("Transparent_Green".into()),
+            ..MaterialInfo::default()
+        }];
+        assert!(decode(&app, "SecretDoor", &payload, &mats).helper);
         // a buffer outside the payload is skipped
         let bad: AppearanceDoc =
             serde_json::from_str(&app_json(stride, 1000, 48, idx_off, 12, false)).unwrap();

@@ -248,6 +248,8 @@ export interface PartGeometry {
   part: ModelPart;
   positions: Float32Array;
   uvs: Float32Array;
+  /** Smooth vertex normals from the backend, as bytes (±127 = ±1). */
+  normals: Int8Array;
   indices: Uint32Array;
 }
 
@@ -277,11 +279,13 @@ export function readModels(buf: ArrayBuffer): LoadedModel[] {
     const parts = (it.model?.parts ?? []).map((part) => {
       const p = start + part.offset;
       const uv = p + part.vertices * 12;
-      const ix = uv + part.vertices * 8;
+      const nm = uv + part.vertices * 8;
+      const ix = nm + Math.ceil((part.vertices * 3) / 4) * 4;
       return {
         part,
         positions: new Float32Array(buf, p, part.vertices * 3),
         uvs: new Float32Array(buf, uv, part.vertices * 2),
+        normals: new Int8Array(buf, nm, part.vertices * 3),
         indices: new Uint32Array(buf, ix, part.indices),
       };
     });

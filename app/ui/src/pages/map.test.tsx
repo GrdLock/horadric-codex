@@ -8,6 +8,7 @@ import { createAppRouter } from '../router';
 import * as api from '../api';
 import * as mapApi from '../map/api';
 import type { AreaMap2DProps, WorldMap2DProps } from '../map/Map2D';
+import type { Map3DProps } from '../map/Map3D';
 import { readyBuild, useFakeLayout } from '../test/fixtures';
 import { defaultOn, problemText, specOf, validateMapSearch } from './MapPage';
 
@@ -45,6 +46,27 @@ vi.mock('../map/Map2D', () => ({
       </span>
       <span data-testid="query">{query}</span>
       <button onClick={() => onSelect(0)}>pick marker</button>
+    </div>
+  ),
+}));
+
+// WebGL doesn't run in jsdom; the stub shows what the page passes in and lets a test "click" something.
+vi.mock('../map/Map3D', () => ({
+  default: ({ on, helpers, greybox, labels, quality, onPick }: Map3DProps) => (
+    <div data-testid="area-3d">
+      <span data-testid="shown3d">
+        {Object.keys(on)
+          .filter((k) => on[k])
+          .join(',')}
+      </span>
+      <span data-testid="extras">{JSON.stringify({ helpers, greybox, labels, quality })}</span>
+      <button
+        onClick={() =>
+          onPick({ title: 'Test_Boulder_01', subtitle: 'Static scenery', p: [1, 2, 3], actor: 0, set: 9010 })
+        }
+      >
+        pick model
+      </button>
     </div>
   ),
 }));
@@ -205,12 +227,42 @@ describe('map page', () => {
     const router = renderAt('/map?world=9001&x0=-288&y0=-96&n=3');
     await screen.findByTestId('area-map');
     fireEvent.click(screen.getByRole('tab', { name: '3D' }));
-    expect(await screen.findByText(/3D view isn't available yet/)).toBeInTheDocument();
+    // no install in this test: 3D says what it needs instead
+    expect(await screen.findByText(/3D view needs a Diablo IV install/)).toBeInTheDocument();
     expect(router.state.location.search).toMatchObject({ world: 9001, x0: -288, y0: -96, view: '3d' });
     expect(JSON.parse(localStorage.getItem('hc.map') ?? '{}').lastView).toBe('3d');
     // 3D lists every tag that has something placed, counted by instances
     expect(screen.getByRole('checkbox', { name: 'Props' })).toBeChecked();
     expect(mapApi.mapArea).toHaveBeenCalledTimes(1);
+  });
+
+  test('3D with an install: toggles reach the view, clicks fill the identify panel', async () => {
+    vi.mocked(mapApi.mapInstalls).mockResolvedValue({
+      buildVersion: '9.9.9.1',
+      current: { install, choice: 'matched', versionMatch: true },
+      detected: [install],
+    });
+    renderAt('/map?world=9001&x0=-288&y0=-96&n=3&view=3d');
+    await screen.findByTestId('area-3d');
+    // every layer starts on in 3D, the hidden zone set doesn't
+    expect(screen.getByTestId('shown3d').textContent).toBe('terrain,layer:Game,layer:Props,zone:Test_Zone (Game)');
+    expect(JSON.parse(screen.getByTestId('extras').textContent!)).toEqual({
+      helpers: false,
+      greybox: false,
+      labels: true,
+      quality: 512,
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Editor helpers' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Props' }));
+    expect(JSON.parse(screen.getByTestId('extras').textContent!).helpers).toBe(true);
+    expect(screen.getByTestId('shown3d').textContent).not.toContain('layer:Props');
+
+    fireEvent.click(screen.getByRole('button', { name: 'pick model' }));
+    const panel = screen.getByRole('region', { name: 'Selected' });
+    expect(panel).toHaveTextContent('Test_Boulder_01');
+    expect(panel).toHaveTextContent('Static scenery');
+    expect(screen.getByRole('button', { name: 'Open marker set' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open actor' })).not.toBeInTheDocument();
   });
 
   test('changing the area size keeps it centred', async () => {
