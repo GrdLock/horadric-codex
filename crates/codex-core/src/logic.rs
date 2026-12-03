@@ -1826,7 +1826,7 @@ pub fn flow_order(phases: &[QuestPhase]) -> Vec<usize> {
     }
     let mut seen = vec![false; phases.len()];
     let mut order = Vec::with_capacity(phases.len());
-    let mut bfs = |from: &[usize], seen: &mut Vec<bool>, order: &mut Vec<usize>| {
+    let bfs = |from: &[usize], seen: &mut [bool], order: &mut Vec<usize>| {
         let mut queue = std::collections::VecDeque::new();
         for &s in from {
             if !seen[s] {
