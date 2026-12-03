@@ -353,7 +353,7 @@ function Viewer({
     body = (
       <div className={styles.center}>
         <div>
-          <Body1 as="p">
+          <Body1 as="p" block>
             Pixels are read from a Diablo IV install (live or PTR) matching this build. The install is only read, never
             changed.
           </Body1>

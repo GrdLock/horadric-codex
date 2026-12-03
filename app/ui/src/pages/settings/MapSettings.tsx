@@ -94,16 +94,20 @@ function InstallPicker({ buildId, buildLabel }: { buildId: string; buildLabel: s
       <Badge appearance="tint" color="success">
         Matches this build
       </Badge>
-    ) : (
+    ) : current.install.version && data?.buildVersion ? (
       <Badge appearance="tint" color="warning">
         Different version
+      </Badge>
+    ) : (
+      <Badge appearance="tint" color="warning">
+        Can't check version
       </Badge>
     ));
 
   return (
     <Field
       label={`Game install for “${buildLabel}”`}
-      hint={`Only read, never changed. Minimap backdrops, static scenery and the 3D view need it. ${data?.buildVersion ? `This build is ${data.buildVersion}.` : 'This build’s version is unknown.'}`}
+      hint={`Only read, never changed. Minimap backdrops, static scenery and the 3D view need it. ${data?.buildVersion ? `This build is ${data.buildVersion}.` : 'This build has no version file (buildVersion.txt), so the install can’t be checked against it.'}`}
     >
       <div className={styles.box}>
         {current ? (
