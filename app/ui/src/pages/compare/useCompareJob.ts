@@ -3,20 +3,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { cancelCompareFields, compareJobs, onCompareEvent, startCompareFields, type FieldProgress } from '../../api';
 
-const COMPARE_KEYS = new Set([
-  'compareSummary',
-  'compareChanges',
-  'compareFile',
-  'comparePatterns',
-  'compareMarkers',
-  'compareMarkerFile',
-  'compareWatch',
-]);
-
-/** Refetches everything shown for a pair of builds. */
-export function refreshCompare(queryClient: QueryClient, a: string, b: string, keys = COMPARE_KEYS) {
+/** Refetches everything shown for a pair of builds: every `compare*` query, or only the `keys` given. */
+export function refreshCompare(queryClient: QueryClient, a: string, b: string, keys?: Set<string>) {
   void queryClient.invalidateQueries({
-    predicate: (q) => keys.has(String(q.queryKey[0])) && q.queryKey[1] === a && q.queryKey[2] === b,
+    predicate: (q) => {
+      const name = String(q.queryKey[0]);
+      return (keys ? keys.has(name) : name.startsWith('compare')) && q.queryKey[1] === a && q.queryKey[2] === b;
+    },
   });
 }
 

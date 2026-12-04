@@ -44,7 +44,8 @@ import {
   type IndexProgress,
   type SnapshotProgress,
 } from '../../api';
-import { useBuildProgress, useBuilds, useSnapshotProgress } from '../../builds';
+import { useQueryClient } from '@tanstack/react-query';
+import { refreshBuildData, useBuildProgress, useBuilds, useSnapshotProgress } from '../../builds';
 import { formatAgo, formatBytes, formatCount, formatDuration } from '../../format';
 import { LogDialog } from './LogDialog';
 
@@ -219,6 +220,7 @@ export function BuildCard({
   const [error, setError] = useState<string | null>(null);
   const failed = lastEvent[build.id]?.kind === 'failed' ? lastEvent[build.id] : null;
 
+  const queryClient = useQueryClient();
   const act = (fn: () => Promise<unknown>) => {
     setError(null);
     fn()
@@ -432,7 +434,7 @@ export function BuildCard({
                 appearance="primary"
                 onClick={() => {
                   setConfirmRemove(false);
-                  act(() => removeBuild(build.id));
+                  act(() => removeBuild(build.id).then(() => refreshBuildData(queryClient, build.id)));
                 }}
               >
                 Remove index

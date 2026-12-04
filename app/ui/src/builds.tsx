@@ -1,7 +1,7 @@
 // Shared state for indexed builds: the list (refreshed on index events), live progress, and the build
 // currently selected in the top bar.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
   listBuilds,
   onIndexEvent,
@@ -14,6 +14,19 @@ import {
 } from './api';
 
 const SELECTED_KEY = 'hc.build';
+
+/** Queries that don't read build data, so an index run or a removed build leaves them alone. */
+const NOT_BUILD_DATA = new Set(['notebooks', 'notebook', 'notebookImage', 'builds']);
+
+/**
+ * After an index run (finished or failed) or a removed build: everything read from builds is fetched again when shown,
+ * since most query keys hold only the build id, not when it was indexed. A removed build's cached answers are dropped
+ * so a new build that gets the same id starts clean.
+ */
+export function refreshBuildData(queryClient: QueryClient, removedId?: string) {
+  if (removedId) queryClient.removeQueries({ predicate: (q) => q.queryKey.includes(removedId) });
+  void queryClient.invalidateQueries({ predicate: (q) => !NOT_BUILD_DATA.has(String(q.queryKey[0])) });
+}
 
 interface BuildsState {
   builds: BuildRow[];
@@ -77,7 +90,7 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
           return next;
         });
         setLastEvent((prev) => ({ ...prev, [event.buildId]: event }));
-        void queryClient.invalidateQueries({ queryKey: ['search'] });
+        refreshBuildData(queryClient);
         refresh();
       }
     }).then((fn) => {
