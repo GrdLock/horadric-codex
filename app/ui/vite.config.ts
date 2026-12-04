@@ -21,7 +21,9 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     target: 'chrome120',
-    sourcemap: true,
+    // Source maps only for debug builds (`tauri build --debug`); the dev server has its own. They were 14 MB of the
+    // 17 MB embedded in the app.
+    sourcemap: process.env.TAURI_ENV_DEBUG === 'true',
     // Served from disk inside the app, not over a network, so large chunks are fine.
     chunkSizeWarningLimit: 4000,
   },
