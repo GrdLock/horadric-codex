@@ -21,9 +21,9 @@ Working from exports has other benefits too:
 
 - **Several builds side by side.** Your game install only holds the current patch. An export folder keeps a patch
   around, so you can compare 3.2.4 with 3.3.0 long after you've updated, or look at a PTR build next to live.
-- **No game needed.** Everything except the map's backdrops, scenery and 3D view works without Diablo IV
-  installed. For those, the map reads your install's files on disk, read-only; the game and Battle.net don't need
-  to be running.
+- **No game needed.** Everything except the map's backdrops, scenery and 3D view, and the texture viewer, works
+  without Diablo IV installed. For those, the app reads your install's files on disk, read-only; the game and
+  Battle.net don't need to be running.
 - **The same names everyone else uses.** File and field names are d4data's, so what you find lines up with what
   other dataminers and tools refer to.
 

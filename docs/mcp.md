@@ -7,8 +7,8 @@ add it to each assistant.
 ## What it is
 
 It serves the read-only commands (builds, search, get, refs, graph, path, placements, logic, fields, compare, diff,
-history, near, values, triggers, dangling, orphans, hash, enums, map coverage, GameBalance rows and server messages)
-as tools to any assistant that can start a local MCP server (the "stdio" kind).
+history, near, values, triggers, dangling, orphans, hash, enums, map coverage, GameBalance rows, server messages
+and your watch lists) as tools to any assistant that can start a local MCP server (the "stdio" kind).
 
 - Each tool runs the command of the same name, so the answers match the CLI.
 - Results leave out empty fields, and a long one comes in pages the assistant can step through.

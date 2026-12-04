@@ -108,7 +108,7 @@ Then type in the search box (Ctrl+K) and open a file: [Search and read files](do
 
 ## Privacy
 
-- It only **reads** your JSON folders and, for the map, your Diablo IV install. Nothing is decrypted.
+- It only **reads** your JSON folders and, for the map and textures, your Diablo IV install. Nothing is decrypted.
 - Everything it writes goes to `%LOCALAPPDATA%\HoradricCodex`, except exports you save where you pick.
 - It makes **three kinds of network request**: a daily update check (off in **Settings → Updates**), downloading
   an update when you click **Download**, and **Get/Update d4data…** after you confirm. No telemetry, no accounts.
