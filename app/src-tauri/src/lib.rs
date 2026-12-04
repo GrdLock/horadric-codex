@@ -29,6 +29,7 @@ use tauri::window::{Effect, EffectsBuilder};
 use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewWindow};
 
 mod activity;
+mod cipher;
 mod fromgame;
 mod getdata;
 mod jobslot;
@@ -2754,6 +2755,18 @@ pub fn run() {
             map::texcap_regions,
             map::texcap_watch,
             map::texcap_set_watch,
+            cipher::cipher_estimate,
+            cipher::cipher_run,
+            cipher::cipher_pause,
+            cipher::cipher_cancel,
+            cipher::cipher_recipes,
+            cipher::cipher_save_recipe,
+            cipher::cipher_remove_recipe,
+            cipher::cipher_runs,
+            cipher::cipher_set_verdict,
+            cipher::cipher_remove_run,
+            cipher::cipher_export,
+            cipher::cipher_import,
             glyphs_list,
             glyphs_save,
             glyphs_delete,

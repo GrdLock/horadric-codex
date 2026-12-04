@@ -721,6 +721,12 @@ const TOOLS: &[Tool] = &[
         ],
     },
     Tool {
+        name: "cipher_runs",
+        description: "The finished Cipher bench runs (newest first): each with the recipe as one sentence, the recipe itself (codes, split, steps, method and its settings, texts, judges), how many versions it covered, its verdict (ruledOut / worthALook), the best score, the shuffled-control score and its top readings. Use it to see which ways of reading a set of codes were already tried. Runs are made in the app (Detective → Cipher bench) or with `hcodex cipher run`.",
+        command: &["cipher", "runs"],
+        args: &[],
+    },
+    Tool {
         name: "texture_captures",
         description: "The saved texture captures (oldest first): each recorded the content key of every texture in one install (label, install version and build key, the build that named the textures, when, how many textures, how many small copies were kept). Captures are taken in the app or with `hcodex captures take`.",
         command: &["captures", "list"],

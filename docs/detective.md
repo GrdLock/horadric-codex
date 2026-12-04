@@ -154,3 +154,40 @@ Groups that are 90% or more unreferenced (the game seems to load them by type) a
 
 **Map coverage** sorts every world by whether the map can draw it (from scene chunks, from linked tiles, or neither)
 and lists the layer marker sets no world reaches.
+
+## Cipher bench
+
+**Cipher bench** (under **Workbench**) tests ways of reading a set of codes, such as numbers found on signs or in
+item text, without writing code. You fill in four steps on one screen:
+
+1. **The codes.** Paste them, or take a column from one of [your pin layers](map-and-textures.md#your-pins) (then
+   each code keeps its place on the map). Choose how each code splits into parts: at the marks (`12-3-4`), into pairs
+   or single digits, as one number, or in fixed widths.
+2. **The method.** Pick a card:
+   - **Book cipher**: the parts point at a page, paragraph, line, sentence, word or letter of a text.
+   - **Running key**: each number is combined with the letters of a text, starting at any position.
+   - **Letter swap**: A = 1, phone keys, a 5×5 or 6×6 square, a keyword alphabet, shifts and Atbash.
+   - **List lookup**: one part picks a list (your own, the build's text, or files linked to files), the other an item.
+   - **Numbers**: read as character codes, hex, dates, times, coordinates, file ids, colours, gaps or sums.
+   - **Map walk**: each code is a direction and a distance from its place; the bench checks where the walks end.
+   - **Reorder first** and **Build your own** add steps before the method (sort, columns, rails, add, multiply,
+     digit sums...). A method you build can be saved and shows up with the cards.
+3. **The text.** Game text from the build (books and lore, conversations, quests, items, places, other), narrowed to
+   text new since an older build, to names containing a word, or to one list or file; and texts of your own (a file
+   or pasted; a line of `---` starts a new page). Methods that don't read a text still use it as the word list for
+   "reads like English".
+4. **How to judge.** Reads like English, contains names from the build, and the same code gives the same piece every
+   time. Each reading is also compared with the same search run on shuffled codes (the **control**).
+
+Every setting has **Try all**, which tests each of its choices; **Single choices** and **Try all on everything** set
+them all at once. The line at the bottom says the whole recipe as one sentence, how many versions it covers and
+about how long they take; a run that would take too long asks you to narrow a setting first. A run can be paused or
+cancelled.
+
+Results are sorted by score. **Beats control** means a reading scored higher than every shuffled copy; a reading
+without it is most likely chance. Open a row to see its settings and where each piece came from. Map walks show a
+small plot of where they end, which you can save as a pin layer.
+
+Finished runs are kept under **Runs so far**, marked **Ruled out** or **Worth a look** (you can change it), so a way of
+reading already tried isn't tried again. **Export recipes and runs…** writes them all to one file to share;
+**Import…** adds someone else's. Everything is saved in the app data folder.

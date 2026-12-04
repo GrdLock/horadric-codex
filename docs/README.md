@@ -9,7 +9,7 @@ The full guide to Horadric Codex. New here? Start with the first two pages, in o
 | [Search and read files](search-and-files.md) | Search, the file tabs, logic in plain English, keyboard shortcuts |
 | [The graph](graph.md) | Reference graphs, paths between files, saving layouts |
 | [Compare two builds](compare.md) | Verdicts, Patterns, Markers, Reports, comparing several builds |
-| [Play detective](detective.md) | Nearby IDs, values, triggers, dangling references, unreferenced files, map coverage |
+| [Play detective](detective.md) | Nearby IDs, values, triggers, dangling references, unreferenced files, map coverage, cipher bench |
 | [The map and textures](map-and-textures.md) | 2D and 3D maps, layers, what needs an install, accuracy, textures |
 | [Notebooks](notebooks.md) | Collect findings and share them as Markdown |
 | [Tips for dataminers](dataminer-notes.md) | Keys, references, hashes, placements, noise rules, coordinates |

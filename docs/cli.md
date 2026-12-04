@@ -106,6 +106,16 @@ hcodex captures watch --add "test_rune_*" --side 256                   # which t
 hcodex captures remove <id>
 ```
 
+The [Cipher bench](detective.md#cipher-bench) runs recipe files (the JSON **Export recipes and runs…** writes holds
+them, or save one recipe on its own):
+
+```powershell
+hcodex cipher estimate my-recipe.json --build "3.3.0 live"         # how many versions and about how long
+hcodex cipher run my-recipe.json --build "3.3.0 live" --limit 10   # the best readings (--save keeps the run)
+hcodex cipher runs                                                 # finished runs, newest first
+hcodex cipher recipes                                              # saved recipes and methods
+```
+
 ## Extract
 
 ```powershell

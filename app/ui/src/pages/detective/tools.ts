@@ -1,7 +1,7 @@
 // The Detective tools, grouped for the picker. A new tool adds its id to DETECTIVE_TOOLS, a row in TOOL_INFO and its
 // id in one section; DetectivePage renders it.
 
-export const DETECTIVE_TOOLS = ['tripwires', 'near', 'values', 'triggers', 'variables', 'servertext', 'calendar', 'emotes', 'dormant', 'dangling', 'orphans', 'coverage'] as const;
+export const DETECTIVE_TOOLS = ['tripwires', 'near', 'values', 'triggers', 'variables', 'servertext', 'calendar', 'emotes', 'dormant', 'dangling', 'orphans', 'coverage', 'cipher'] as const;
 export type DetectiveTool = (typeof DETECTIVE_TOOLS)[number];
 
 export interface ToolInfo {
@@ -23,6 +23,7 @@ export const TOOL_INFO: Record<DetectiveTool, ToolInfo> = {
   dangling: { label: 'Dangling references', hint: 'Links that point at no file' },
   orphans: { label: 'Unreferenced files', hint: 'Files nothing else uses' },
   coverage: { label: 'Map coverage', hint: "Worlds the map can't draw" },
+  cipher: { label: 'Cipher bench', hint: 'Test ways of reading a set of codes' },
 };
 
 export interface ToolSection {
@@ -35,5 +36,5 @@ export const TOOL_SECTIONS: readonly ToolSection[] = [
   { id: 'watch', label: 'Keep watch', tools: ['tripwires'] },
   { id: 'find', label: 'Find', tools: ['near', 'values', 'triggers', 'variables', 'servertext', 'calendar', 'emotes', 'dormant'] },
   { id: 'check', label: 'Check', tools: ['dangling', 'orphans', 'coverage'] },
-  { id: 'workbench', label: 'Workbench', tools: [] },
+  { id: 'workbench', label: 'Workbench', tools: ['cipher'] },
 ];

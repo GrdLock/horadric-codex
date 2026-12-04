@@ -41,6 +41,7 @@ export const GLOSSARY = {
   orphan: { term: 'unreferenced file', short: 'A file no other file points at. Some are loaded by type; others may be unused.' },
   texture: { term: 'texture', short: 'An image the game draws: icons, map art, surfaces.' },
   install: { term: 'install', short: 'The Diablo IV game folder on your PC. The app only reads it.' },
+  control: { term: 'control', short: 'The same search run on shuffled codes. A reading only counts if it beats the best shuffled one.' },
   notebook: { term: 'notebook', short: 'Your write-up of a finding: notes, file cards, snippets and pictures, ready to share.' },
 } satisfies Record<string, GlossaryEntry>;
 

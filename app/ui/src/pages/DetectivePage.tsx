@@ -52,6 +52,7 @@ import { Calendar } from './detective/Calendar';
 import { Emotes } from './detective/Emotes';
 import { Dormant } from './detective/Dormant';
 import { Tripwires } from './detective/Tripwires';
+import { CipherBench } from './detective/cipher/CipherBench';
 
 export { DETECTIVE_TOOLS, type DetectiveTool };
 
@@ -932,6 +933,7 @@ export function DetectivePage() {
         {tool === 'emotes' && <Emotes {...props} />}
         {tool === 'dormant' && <Dormant {...props} builds={ready} />}
         {tool === 'tripwires' && <Tripwires build={props.build} />}
+        {tool === 'cipher' && <CipherBench build={props.build} builds={ready} />}
         {tool === 'dangling' && <Dangling {...props} />}
         {tool === 'orphans' && <Orphans {...props} />}
         {tool === 'coverage' && (

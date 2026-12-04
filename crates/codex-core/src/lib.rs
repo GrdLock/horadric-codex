@@ -6,6 +6,7 @@ pub mod assets;
 pub mod badges;
 pub mod calendar;
 pub mod casc;
+pub mod cipher;
 pub mod compare;
 pub mod d4data;
 pub mod detective;

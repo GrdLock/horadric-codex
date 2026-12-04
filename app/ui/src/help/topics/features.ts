@@ -105,6 +105,23 @@ export const FEATURE_TOPICS: Record<string, HelpTopic> = {
     ],
     tryThis: { text: `Click the "Can't be met yet" tab and read why each row is there.`, target: 'dormant-verdicts' },
   },
+  'detective.cipher': {
+    title: 'Cipher bench',
+    looking: [
+      'Ways of reading a set of codes, tested without writing code: the codes, a method, the text and how to judge.',
+      'The recipe as one sentence, how many versions it covers and about how long they take.',
+    ],
+    can: [
+      'Tick "Try all" on any setting to test every choice; the presets set all of them at once.',
+      'Read codes as a book cipher, a running key, a letter swap, a list lookup, numbers or map walks, or reorder them first.',
+      'Mark runs "ruled out" or "worth a look"; export them to share.',
+    ],
+    tells: [
+      '"Reads like English" runs from 0 (random letters) to 100 (real text).',
+      '"Beats control": it scores above every [[control]] run on shuffled codes. Without that, a high score is likely luck.',
+    ],
+    tryThis: { text: 'Paste 1-1-1 2-1-1 3-1-1, add a short text of your own and press Run.', target: 'cipher-codes' },
+  },
   'entity.versions': {
     title: 'File: Versions',
     looking: [

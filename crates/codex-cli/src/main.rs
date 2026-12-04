@@ -227,6 +227,12 @@ enum Command {
         #[arg(long)]
         remove: Option<String>,
     },
+    /// Cipher bench: `cipher run <recipe.json>` reads codes with a recipe (the JSON the Detective page saves) and
+    /// prints the best readings; `cipher estimate` sizes a run; `cipher runs` and `cipher recipes` list what's saved.
+    Cipher {
+        #[command(subcommand)]
+        command: CipherCommand,
+    },
     /// Your own map pins: `pins match <names…>` matches place names, file names or coordinates to spots (strongholds,
     /// waypoints, places, placed actors); `pins list` prints the saved layers.
     Pins {
@@ -700,6 +706,31 @@ enum CapturesCommand {
     },
     /// Deletes a capture.
     Remove { id: String },
+}
+
+#[derive(Subcommand)]
+enum CipherCommand {
+    /// Runs a recipe file and prints the best readings (with --save, keeps it with the app's saved runs).
+    Run {
+        recipe: PathBuf,
+        #[arg(long)]
+        build: Option<String>,
+        /// How many readings to print.
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+        #[arg(long)]
+        save: bool,
+    },
+    /// How many versions a recipe file covers and about how long it takes.
+    Estimate {
+        recipe: PathBuf,
+        #[arg(long)]
+        build: Option<String>,
+    },
+    /// Finished runs, newest first (ruled out or worth a look).
+    Runs,
+    /// Saved recipes and methods.
+    Recipes,
 }
 
 #[derive(Subcommand)]
@@ -1711,6 +1742,76 @@ fn run(cli: Cli) -> Result<String> {
                 CapturesCommand::Remove { id } => {
                     texcapture::remove(&home, &find(&id)?)?;
                     "{}".to_string()
+                }
+            }
+        }
+        Command::Cipher { command } => {
+            use codex_core::cipher;
+            let home = || paths::app_data_dir().context("no app data folder");
+            let load = |p: &PathBuf| -> Result<(cipher::Recipe, String)> {
+                let text = std::fs::read_to_string(p)
+                    .with_context(|| format!("couldn't read {}", p.display()))?;
+                let v: serde_json::Value =
+                    serde_json::from_str(&text).context("not a recipe file")?;
+                // a saved recipe ({name, recipe}) or a bare recipe
+                let name = v
+                    .get("name")
+                    .and_then(|n| n.as_str())
+                    .unwrap_or("recipe")
+                    .to_string();
+                let r = v.get("recipe").cloned().unwrap_or(v);
+                Ok((
+                    serde_json::from_value(r).context("not a recipe file")?,
+                    name,
+                ))
+            };
+            let older = |r: &cipher::Recipe| -> Result<Option<codex_core::rusqlite::Connection>> {
+                match r.text.game.as_ref().and_then(|g| g.new_since.as_deref()) {
+                    Some(b) => Ok(Some(open_build(Some(b))?.1)),
+                    None => Ok(None),
+                }
+            };
+            match command {
+                CipherCommand::Run {
+                    recipe,
+                    build,
+                    limit,
+                    save,
+                } => {
+                    let (r, name) = load(&recipe)?;
+                    let (_, conn) = open_build(build.as_deref())?;
+                    let old = older(&r)?;
+                    let ctx = cipher::prepare(Some(&conn), old.as_ref(), &r)?;
+                    let mut out =
+                        cipher::run(&r, &ctx, &cipher::RunControl::default(), None, &mut |p| {
+                            eprint!("\r{} / {} versions", p.done, p.total);
+                        })?;
+                    eprintln!();
+                    if save && out.finished {
+                        cipher::store::save_run(
+                            &home()?,
+                            cipher::store::RunRecord::from_outcome(name, r, &out),
+                        )?;
+                    }
+                    out.rows.truncate(limit);
+                    serde_json::to_string_pretty(&out)?
+                }
+                CipherCommand::Estimate { recipe, build } => {
+                    let (r, _) = load(&recipe)?;
+                    let (_, conn) = open_build(build.as_deref())?;
+                    let old = older(&r)?;
+                    let ctx = cipher::prepare(Some(&conn), old.as_ref(), &r)?;
+                    serde_json::to_string_pretty(&cipher::estimate(&r, &ctx)?)?
+                }
+                CipherCommand::Runs => {
+                    let mut runs = cipher::store::runs(&home()?)?;
+                    for r in &mut runs {
+                        r.rows.truncate(3);
+                    }
+                    serde_json::to_string_pretty(&runs)?
+                }
+                CipherCommand::Recipes => {
+                    serde_json::to_string_pretty(&cipher::store::recipes(&home()?)?)?
                 }
             }
         }
