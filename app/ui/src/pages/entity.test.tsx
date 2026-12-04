@@ -33,6 +33,11 @@ vi.mock('../graph/GraphView', () => ({
   default: ({ rootSno }: { rootSno: number }) => <div>Graph of {rootSno}</div>,
 }));
 
+// three.js needs WebGL too; the model view is checked in the app.
+vi.mock('./entity/ModelView', () => ({
+  default: ({ appearance }: { appearance: number }) => <div>Model of {appearance}</div>,
+}));
+
 useFakeLayout();
 
 function renderAt(path: string) {
@@ -256,6 +261,27 @@ describe('entity page', () => {
     expect(within(row).getByText('Voiced')).toBeInTheDocument();
     expect(within(row).getByText('Voice lines in')).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: /wWiseSoundBank/ })).toBeInTheDocument();
+  });
+
+  test('an Actor has a Model tab that shows its appearance; other files have none', async () => {
+    vi.mocked(api.entityOutgoing).mockResolvedValue([
+      {
+        kind: 'sno',
+        target: { sno: 1050, group: 'Appearance', name: 'Test_Lantern_App', display: null, status: 'ok' },
+        paths: ['.snoAppearance'],
+        count: 1,
+        detail: null,
+        value: null,
+      },
+    ]);
+    renderAt('/entity/test-build/1003?tab=model');
+    expect(await screen.findByText('Model of 1050')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Test_Lantern_App/ })).toBeInTheDocument();
+    cleanup();
+
+    renderAt('/entity/test-build/1001');
+    await screen.findByRole('heading', { name: 'Glow Lantern' });
+    expect(screen.queryByRole('tab', { name: 'Model' })).not.toBeInTheDocument();
   });
 
   test('an unknown SNO says so', async () => {

@@ -41,6 +41,7 @@ import { addRecent, togglePin, useIsPinned } from '../recent';
 import { EXPAND_ALL_MAX_BYTES, JsonTree, type JsonTreeHandle } from './entity/JsonTree';
 import { FileBadges } from './entity/FileBadges';
 import { HistoryView } from './entity/HistoryView';
+import { MODEL_GROUPS, ModelTab } from './entity/ModelTab';
 import { LOGIC_TAB_LABEL, LogicView } from './entity/LogicView';
 import { PlacementsView } from './entity/PlacementsView';
 import { placeLink, sceneOnMap } from '../map/links';
@@ -61,7 +62,7 @@ import { nameOf } from '../names';
 // sigma needs WebGL; load it only when the graph tab opens (and never in jsdom tests).
 const GraphView = lazy(() => import('../graph/GraphView'));
 
-export const ENTITY_TABS = ['fields', 'refs', 'in', 'strings', 'logic', 'places', 'history', 'raw', 'graph'] as const;
+export const ENTITY_TABS = ['fields', 'refs', 'in', 'strings', 'logic', 'places', 'model', 'history', 'raw', 'graph'] as const;
 export type EntityTab = (typeof ENTITY_TABS)[number];
 
 export interface EntitySearch {
@@ -81,6 +82,7 @@ const TAB_LABEL: Record<EntityTab, string> = {
   strings: 'Strings',
   logic: 'Logic',
   places: 'Placements',
+  model: 'Model',
   history: 'History',
   raw: 'Raw',
   graph: 'Graph',
@@ -95,6 +97,7 @@ export const TAB_KEYS: Record<string, EntityTab> = {
   c: 'logic',
   l: 'places',
   h: 'history',
+  m: 'model',
   r: 'raw',
   g: 'graph',
 };
@@ -180,7 +183,12 @@ export function EntityPage() {
   // Conditions and quests open on their readable form; everything else on its fields.
   const defaultTab: EntityTab =
     logicKind === 'condition' || logicKind === 'quest' ? 'logic' : hasFile || !header ? 'fields' : 'in';
-  const available = (t: EntityTab) => (t === 'logic' ? logicKind !== null : hasFile || WITHOUT_FILE.has(t));
+  const available = (t: EntityTab) =>
+    t === 'logic'
+      ? logicKind !== null
+      : t === 'model'
+        ? hasFile && MODEL_GROUPS.has(header?.file?.group ?? '')
+        : hasFile || WITHOUT_FILE.has(t);
   const tab: EntityTab =
     search.tab && ENTITY_TABS.includes(search.tab) && (!header || available(search.tab)) ? search.tab : defaultTab;
 
@@ -249,7 +257,7 @@ export function EntityPage() {
       if (event.ctrlKey || event.metaKey || event.altKey || isTypingTarget(event.target)) return;
       const key = event.key.toLowerCase();
       const next = TAB_KEYS[key];
-      if (next && (next === 'logic' ? logicKind !== null : hasFile || WITHOUT_FILE.has(next))) {
+      if (next && available(next)) {
         event.preventDefault();
         setTab(next, at);
       } else if (key === 'p' && ref) {
@@ -259,7 +267,7 @@ export function EntityPage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setTab, ref, hasFile, logicKind, at]);
+  }, [setTab, ref, hasFile, logicKind, at, header]);
 
   if (!Number.isFinite(sno)) return <Body1>That isn't an SNO id.</Body1>;
   if (isLoading) return <Spinner size="small" label="Opening…" />;
@@ -340,6 +348,7 @@ export function EntityPage() {
   else if (tab === 'strings' && file) body = <StringsView buildId={buildId} sno={sno} selfId={file.id} onOpen={open} />;
   else if (tab === 'logic' && logicKind) body = <LogicView buildId={buildId} sno={sno} name={titleOf(header)} onOpen={open} />;
   else if (tab === 'places') body = <PlacementsView buildId={buildId} sno={sno} onOpen={open} />;
+  else if (tab === 'model' && file) body = <ModelTab buildId={buildId} sno={sno} group={file.group} onOpen={open} />;
   else if (tab === 'history')
     body = <HistoryView buildId={buildId} sno={sno} name={group && name ? `${group}/${name}` : `SNO ${sno}`} />;
   else if (tab === 'raw' && file) body = <RawView buildId={buildId} sno={sno} name={group && name ? `${group}/${name}` : `SNO ${sno}`} />;
