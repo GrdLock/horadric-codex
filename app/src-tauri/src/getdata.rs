@@ -123,15 +123,15 @@ pub async fn d4data_status(folder: String) -> CmdResult<CloneStatus> {
     .await
 }
 
-/// Clones the app made, with what they hold now.
+/// Clones the app made, with what they hold now, read from the disk alone (Home asks on every visit, so no git:
+/// `git status` would walk every file of a 21 GB clone).
 #[tauri::command]
 pub async fn d4data_clones() -> CmdResult<Vec<CloneStatus>> {
     blocking(move || {
         let home = home()?;
-        let git = d4data::find_git().map(|g| PathBuf::from(g.path));
         Ok(d4data::clones(&home)
             .iter()
-            .map(|c| d4data::status(git.as_deref(), &home, Path::new(c)))
+            .map(|c| d4data::quick_status(&home, Path::new(c)))
             .collect())
     })
     .await

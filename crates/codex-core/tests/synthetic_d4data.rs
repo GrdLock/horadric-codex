@@ -49,6 +49,18 @@ fn file_url(path: &Path) -> String {
     format!("file:///{}", path.display().to_string().replace('\\', "/"))
 }
 
+/// A shell script (Git for Windows runs hooks with its own sh) that leaves `marker` behind when git runs it.
+fn tattle_script(dir: &Path, name: &str, marker: &Path) -> PathBuf {
+    let script = dir.join(name);
+    let marker = marker.display().to_string().replace('\\', "/");
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\necho ran > \"{marker}\"\nexit 1\n"),
+    )
+    .unwrap();
+    script
+}
+
 #[test]
 fn clone_update_and_refusals() {
     let Some(info) = d4data::find_git() else {
@@ -104,6 +116,21 @@ fn clone_update_and_refusals() {
     let same = d4data::update(&git_path, &home, &target, &go, &mut |_| {}).unwrap();
     assert!(same.up_to_date);
 
+    // the clone's own hooks and fsmonitor never run: a checkout hook and an fsmonitor command in the clone's config
+    // would leave markers behind
+    let hook_marker = tmp.path().join("hook-ran.txt");
+    let monitor_marker = tmp.path().join("fsmonitor-ran.txt");
+    tattle_script(&target.join(".git/hooks"), "post-checkout", &hook_marker);
+    let monitor = tattle_script(tmp.path(), "monitor.sh", &monitor_marker);
+    git(
+        &target,
+        &[
+            "config",
+            "core.fsmonitor",
+            &monitor.display().to_string().replace('\\', "/"),
+        ],
+    );
+
     // a new commit upstream
     commit_version(&src, "9.9.9.2");
     let newer = d4data::update(&git_path, &home, &target, &go, &mut |_| {}).unwrap();
@@ -123,6 +150,8 @@ fn clone_update_and_refusals() {
         "1",
         "the clone keeps one commit"
     );
+    assert!(!hook_marker.exists(), "the clone's post-checkout hook ran");
+    assert!(!monitor_marker.exists(), "the clone's fsmonitor ran");
 
     // local edits stop an update
     std::fs::write(target.join("buildVersion.txt"), "edited").unwrap();
@@ -141,5 +170,33 @@ fn clone_update_and_refusals() {
         err.to_string().contains("wasn't made by Horadric Codex"),
         "{err}"
     );
-    assert!(!d4data::status(Some(&git_path), &home, &theirs).made_by_app);
+    // ... and git never even runs in it (its config could name commands to run): no remote is read, and an
+    // fsmonitor command in its config stays silent
+    let theirs_marker = tmp.path().join("theirs-ran.txt");
+    let theirs_monitor = tattle_script(tmp.path(), "theirs.sh", &theirs_marker);
+    git(
+        &theirs,
+        &[
+            "config",
+            "core.fsmonitor",
+            &theirs_monitor.display().to_string().replace('\\', "/"),
+        ],
+    );
+    let s = d4data::status(Some(&git_path), &home, &theirs);
+    assert!(!s.made_by_app && s.is_repo);
+    assert!(s.remote.is_none() && s.local_edits.is_none());
+    let err = d4data::update(&git_path, &home, &theirs, &go, &mut |_| {}).unwrap_err();
+    assert!(
+        err.to_string().contains("wasn't made by Horadric Codex"),
+        "{err}"
+    );
+    assert!(
+        !theirs_marker.exists(),
+        "git ran in a folder the app didn't make"
+    );
+
+    // Home's list reads the registered clones without git
+    let quick = d4data::quick_status(&home, &target);
+    assert!(quick.made_by_app && quick.is_repo && quick.local_edits.is_none());
+    assert_eq!(quick.version.as_deref(), Some("edited"));
 }

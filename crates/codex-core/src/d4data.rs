@@ -10,7 +10,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -96,12 +96,26 @@ pub struct Outcome {
 
 // ---------- git ----------
 
+/// Settings every git run gets: no hooks, no fsmonitor command and no signature checks, whatever the clone's own
+/// config says, so git never starts a program the clone names.
+const SAFE_CONFIG: [&str; 6] = [
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.hooksPath=NUL",
+    "-c",
+    "log.showSignature=false",
+];
+
 fn command(git: &Path) -> Command {
     let mut c = Command::new(git);
-    // English messages (progress is parsed) and never a credential prompt.
-    c.env("LC_ALL", "C")
+    // English messages (progress is parsed), never a credential prompt, and no index refresh written by read-only
+    // commands such as `status`.
+    c.args(SAFE_CONFIG)
+        .env("LC_ALL", "C")
         .env("LANGUAGE", "C")
         .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .stdin(Stdio::null());
     #[cfg(windows)]
     {
@@ -112,8 +126,23 @@ fn command(git: &Path) -> Command {
     c
 }
 
-/// Git for Windows, from PATH or its usual install folder.
+/// Git for Windows, from PATH or its usual install folder. Found once per session (a miss is looked up again, so
+/// installing git while the app runs is picked up).
 pub fn find_git() -> Option<GitInfo> {
+    static FOUND: Mutex<Option<GitInfo>> = Mutex::new(None);
+    if let Some(info) = FOUND.lock().ok().and_then(|g| g.clone())
+        && (info.path == "git" || Path::new(&info.path).is_file())
+    {
+        return Some(info);
+    }
+    let info = look_for_git();
+    if let Ok(mut g) = FOUND.lock() {
+        g.clone_from(&info);
+    }
+    info
+}
+
+fn look_for_git() -> Option<GitInfo> {
     let mut candidates = vec![PathBuf::from("git")];
     for var in ["ProgramFiles", "ProgramW6432", "LOCALAPPDATA"] {
         if let Some(base) = std::env::var_os(var) {
@@ -290,7 +319,10 @@ fn run_with_progress(
             .join(" ");
         bail!(
             "git {} failed{}",
-            args.first().copied().unwrap_or(""),
+            args.iter()
+                .find(|a| !a.starts_with('-') && !a.contains('='))
+                .copied()
+                .unwrap_or(""),
             if detail.is_empty() {
                 String::new()
             } else {
@@ -372,10 +404,10 @@ pub fn is_d4data_remote(url: &str) -> bool {
     u.ends_with("github.com/diablotools/d4data") || u.ends_with("github.com:diablotools/d4data")
 }
 
-/// What a folder holds, as far as d4data goes.
-pub fn status(git: Option<&Path>, home: &Path, folder: &Path) -> CloneStatus {
+/// What a folder holds, read from the disk alone (no git): enough for Home's list of clones.
+pub fn quick_status(home: &Path, folder: &Path) -> CloneStatus {
     let exists = folder.is_dir();
-    let mut s = CloneStatus {
+    CloneStatus {
         folder: folder.display().to_string(),
         exists,
         is_repo: exists && folder.join(".git").exists(),
@@ -392,8 +424,14 @@ pub fn status(git: Option<&Path>, home: &Path, folder: &Path) -> CloneStatus {
             .join("json")
             .is_dir()
             .then(|| folder.join("json").display().to_string()),
-    };
-    if let (true, Some(git)) = (s.is_repo, git) {
+    }
+}
+
+/// What a folder holds, as far as d4data goes. For a clone the app made, its remote, commit and local edits are read
+/// by git; git never runs in any other folder (its config could name programs for git to start).
+pub fn status(git: Option<&Path>, home: &Path, folder: &Path) -> CloneStatus {
+    let mut s = quick_status(home, folder);
+    if let (true, true, Some(git)) = (s.is_repo, s.made_by_app, git) {
         s.remote = git_text(git, folder, &["remote", "get-url", "origin"]);
         s.is_d4data = s.remote.as_deref().is_some_and(is_d4data_remote);
         s.head = git_text(git, folder, &["log", "-1", "--format=%h%x09%cI%x09%s"]).and_then(|t| {
@@ -622,13 +660,13 @@ pub fn update(
     cancel: &AtomicBool,
     on_progress: &mut dyn FnMut(&Progress),
 ) -> Result<Outcome> {
-    let before = status(Some(git), home, folder);
-    if !before.made_by_app {
+    if !made_by_app(home, folder) {
         bail!(
             "{} wasn't made by Horadric Codex, so the app won't change it. Update it with git yourself.",
             folder.display()
         );
     }
+    let before = status(Some(git), home, folder);
     if !before.is_repo {
         bail!("{} isn't a git clone any more", folder.display());
     }
