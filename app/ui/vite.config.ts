@@ -17,6 +17,9 @@ export default defineConfig({
     fs: { allow: [repoRoot] },
   },
   envPrefix: ['VITE_', 'TAURI_ENV_'],
+  // the graph worker's FA2 iteration (a CommonJS file) is pre-bundled up front, so the dev page doesn't reload the
+  // first time a large graph is laid out
+  optimizeDeps: { include: ['graphology-layout-forceatlas2/iterate.js'] },
   build: {
     outDir: 'dist',
     emptyOutDir: true,

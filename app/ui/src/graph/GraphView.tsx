@@ -43,6 +43,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import Graph from 'graphology';
 import type { SerializedGraph } from 'graphology-types';
 import forceAtlas2 from 'graphology-layout-forceatlas2';
+import { applyPositions, packGraph, WORKER_MIN_NODES, type LayoutUpdate } from './fa2';
 import Sigma from 'sigma';
 import type { Settings } from 'sigma/settings';
 import type { NodeDisplayData, PartialButFor } from 'sigma/types';
@@ -434,7 +435,13 @@ function spreadOut(graph: Graph<NodeAttrs, EdgeAttrs>, view: { width: number; he
   return moved;
 }
 
-/** Runs ForceAtlas2 for a number of frames, then nudges overlapping nodes apart. Returns a function that stops it. */
+/** Starts the FA2 worker (fa2.worker.ts); a separate function so tests can replace it. */
+export const layoutWorker = {
+  create: (): Worker => new Worker(new URL('./fa2.worker.ts', import.meta.url), { type: 'module' }),
+};
+
+/** Runs ForceAtlas2 for a number of frames, then nudges overlapping nodes apart. Returns a function that stops it.
+ * Large graphs run the FA2 part in a worker so the page stays responsive; the rest runs here, a frame at a time. */
 function animateLayout(
   graph: Graph<NodeAttrs, EdgeAttrs>,
   renderer: { refresh: () => void; getDimensions: () => { width: number; height: number } },
@@ -448,17 +455,57 @@ function animateLayout(
   // the overlap passes are cheap with the grid, but skip them where they'd take a frame of their own
   const spreadFrames = graph.order > 6000 ? 0 : 60;
   const passes = graph.order > 1500 ? 1 : 4;
-  let frame = 0;
   let raf = 0;
-  const step = () => {
-    if (frame < frames) forceAtlas2.assign(graph, { iterations: perFrame, settings });
-    else if (spreadOut(graph, renderer.getDimensions(), passes) < 0.5) frame = frames + spreadFrames;
-    renderer.refresh();
-    frame += 1;
-    if (frame < frames + spreadFrames) raf = requestAnimationFrame(step);
+  let worker: Worker | null = null;
+  let stopped = false;
+  // frame-by-frame from `from` (frames past `frames` only spread nodes apart)
+  const animate = (from: number) => {
+    let frame = from;
+    const step = () => {
+      if (frame < frames) forceAtlas2.assign(graph, { iterations: perFrame, settings });
+      else if (spreadOut(graph, renderer.getDimensions(), passes) < 0.5) frame = frames + spreadFrames;
+      renderer.refresh();
+      frame += 1;
+      if (frame < frames + spreadFrames) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
   };
-  raf = requestAnimationFrame(step);
-  return () => cancelAnimationFrame(raf);
+  if (graph.order >= WORKER_MIN_NODES && typeof Worker !== 'undefined') {
+    try {
+      const { nodes, edges, keys } = packGraph(graph);
+      const w = layoutWorker.create();
+      worker = w;
+      w.onmessage = (e: MessageEvent<LayoutUpdate>) => {
+        if (stopped) return;
+        applyPositions(graph, keys, e.data.xy);
+        renderer.refresh();
+        if (e.data.done) {
+          w.terminate();
+          worker = null;
+          animate(frames);
+        }
+      };
+      // a worker that can't start (or fails) leaves the layout to the page, from where it got to
+      w.onerror = (e) => {
+        e.preventDefault();
+        w.terminate();
+        worker = null;
+        if (!stopped) animate(0);
+      };
+      w.postMessage({ nodes, edges, settings, iterations: frames * perFrame }, [nodes.buffer, edges.buffer]);
+    } catch {
+      worker?.terminate();
+      worker = null;
+      animate(0);
+    }
+  } else {
+    animate(0);
+  }
+  return () => {
+    stopped = true;
+    worker?.terminate();
+    cancelAnimationFrame(raf);
+  };
 }
 
 function selInfoLabel(graph: Graph<NodeAttrs, EdgeAttrs> | null, key: string): string | null {

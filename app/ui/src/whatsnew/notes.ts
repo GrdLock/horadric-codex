@@ -22,6 +22,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     improved: [
       'Compares redo their field diffs on their own after the noise rules change.',
       'Removing a build also removes its compares, map cache and install choice; its saved graph layouts only if you ask.',
+      'Large graphs (1,500+ nodes) lay out in the background, so the page stays responsive while they settle.',
       'The 3D map uses less memory, most of all with 1024 textures, and the app itself is smaller.',
     ],
     fixed: [
