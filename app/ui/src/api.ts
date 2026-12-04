@@ -1950,3 +1950,47 @@ export async function detectiveVariables(buildId: string, vs: string | undefined
   requireTauri();
   return invoke<VariablesReport>('detective_variables', { buildId, vs: vs ?? null });
 }
+
+// ---- Text with no sender (Detective → Server text) ----
+
+export interface TextRow {
+  list: FileBrief;
+  label: string;
+  text: string;
+  byName: number;
+  byHash: number;
+  byMessage: number;
+  files: number;
+  fileList: FileBrief[];
+  hashLists: number;
+  template: boolean;
+  firstBuild: string | null;
+}
+
+export interface ServerTextReport {
+  lists: { list: FileBrief; labels: number; noSender: number }[];
+  rows: TextRow[];
+  total: number;
+  labels: number;
+  earlier: string[];
+  elapsedMs: number;
+}
+
+export async function detectiveServerText(
+  buildId: string,
+  q: { text?: string; list?: string; noSender: boolean; templates: boolean; newSince?: string },
+  offset: number,
+  limit: number,
+): Promise<ServerTextReport> {
+  requireTauri();
+  return invoke<ServerTextReport>('detective_server_text', {
+    buildId,
+    text: q.text ?? null,
+    list: q.list ?? null,
+    noSender: q.noSender,
+    templates: q.templates,
+    newSince: q.newSince ?? null,
+    offset,
+    limit,
+  });
+}

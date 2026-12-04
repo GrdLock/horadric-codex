@@ -44,6 +44,20 @@ Flags point at the odd ones: **Nothing reads it** (no file in the build checks i
 when you pick an older build under **Changed since**, **New** and **Changed** (hover to see the old and new values).
 The build before the selected one is picked for you. Click a row to open its table with the row's fields.
 
+## Server text
+
+**Server text** lists the lines of string lists that belong to no file of their own (the ones that aren't an item's
+or a quest's own strings), with how many files use each label:
+
+- **by name**: a field that names the list and the label;
+- **by hash**: a field holding the label's hash (if several lists have a label of that name, the match may be one of
+  the others; hover the count to see);
+- **as a server message**: a quest step waiting for a message equal to the label.
+
+A line with **No sender** is used none of these ways, so if players ever see it, the server sends it. **Blank
+templates** are lines that are only placeholders, such as `{param1}: {param2}`. **First in** names the earliest indexed
+build that has the line, and **New since** keeps only the lines an older build doesn't have.
+
 ## Dangling references
 
 **Dangling references** lists the files this build references but doesn't export, most referenced first, by status

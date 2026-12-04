@@ -627,6 +627,36 @@ const TOOLS: &[Tool] = &[
         ],
     },
     Tool {
+        name: "server_text",
+        description: "Text with no sender in the client: rows of string lists that aren't an entity's own strings, each with how many files use the label (by name, by hash, as a server message; hashLists > 1 means a hash match may be another list's label), whether it is a blank template, and the first indexed build that has it. Per-list counts in lists.",
+        command: &["server-text"],
+        args: &[
+            BUILD,
+            opt("text", Kind::Str, "--text", "Part of the label or text."),
+            opt("list", Kind::Str, "--list", "Only this string list."),
+            opt(
+                "no_sender",
+                Kind::Bool,
+                "--no-sender",
+                "Only labels nothing in the client uses.",
+            ),
+            opt(
+                "templates",
+                Kind::Bool,
+                "--templates",
+                "Only blank templates.",
+            ),
+            opt(
+                "new_since",
+                Kind::Str,
+                "--new-since",
+                "Only labels this earlier build doesn't have.",
+            ),
+            opt_or("limit", Kind::Int, "--limit", "200", "Rows to return."),
+            OFFSET,
+        ],
+    },
+    Tool {
         name: "history",
         description: "One file across every indexed build, oldest first: whether each build has it (file, encrypted, not exported, absent) and what changed between neighbouring builds (added, changed with field rows and string changes, renamed, removed, same). Noise rows are left out unless noise.",
         command: &["history"],

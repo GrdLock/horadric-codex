@@ -47,6 +47,7 @@ import { Markup } from '../markup';
 import { DETECTIVE_TOOLS, type DetectiveTool } from './detective/tools';
 import { ToolPicker } from './detective/ToolPicker';
 import { Variables } from './detective/Variables';
+import { ServerText } from './detective/ServerText';
 
 export { DETECTIVE_TOOLS, type DetectiveTool };
 
@@ -915,6 +916,7 @@ export function DetectivePage() {
         {tool === 'values' && <Values {...props} />}
         {tool === 'triggers' && <Triggers {...props} builds={ready} />}
         {tool === 'variables' && <Variables {...props} builds={ready} />}
+        {tool === 'servertext' && <ServerText {...props} builds={ready} />}
         {tool === 'dangling' && <Dangling {...props} />}
         {tool === 'orphans' && <Orphans {...props} />}
         {tool === 'coverage' && (

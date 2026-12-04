@@ -19,4 +19,21 @@ export const FEATURE_TOPICS: Record<string, HelpTopic> = {
     ],
     tryThis: { text: 'Pick "Nothing reads it" in the flag list.', target: 'variables-flag' },
   },
+  'detective.servertext': {
+    title: 'Server text',
+    looking: [
+      'Lines from [[stringlist|string lists]] that belong to no file of their own, such as messages shown on screen.',
+      'For each line: its [[label]], its text and the files that use it.',
+    ],
+    can: [
+      'Show only lines with no sender, or only blank templates like "{param1}: {param2}".',
+      'Pick an older build to see only the lines added since.',
+      'Click a file to open it.',
+    ],
+    tells: [
+      '"No sender": nothing in the game files names the line, so the server must send it if players ever see it.',
+      'Which build a line first appeared in.',
+    ],
+    tryThis: { text: 'Pick an older build under "New since" to see lines added since then.', target: 'servertext-new-since' },
+  },
 };

@@ -38,6 +38,7 @@ pub mod registry;
 pub mod reports;
 pub mod schema;
 pub mod search;
+pub mod servertext;
 pub mod snapshot;
 pub mod source;
 pub mod storage;

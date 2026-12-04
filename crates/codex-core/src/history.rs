@@ -91,6 +91,31 @@ pub fn ordered(builds: Vec<BuildInfo>) -> Vec<BuildInfo> {
     b
 }
 
+/// The ready builds indexed before `id` in history order, oldest first.
+pub fn earlier_builds(builds_dir: &Path, id: &str) -> Vec<BuildInfo> {
+    let all = ordered(crate::registry::list(builds_dir));
+    match all.iter().position(|b| b.id == id) {
+        Some(i) => all[..i].to_vec(),
+        None => Vec::new(),
+    }
+}
+
+/// The ready build just before `id` in history order.
+pub fn build_before(builds_dir: &Path, id: &str) -> Option<BuildInfo> {
+    earlier_builds(builds_dir, id).pop()
+}
+
+/// `earlier_builds` with each index opened for reading (builds whose index won't open are skipped).
+pub fn open_earlier(builds_dir: &Path, id: &str) -> Vec<(BuildInfo, Connection)> {
+    earlier_builds(builds_dir, id)
+        .into_iter()
+        .filter_map(|b| {
+            let c = crate::schema::open_read(&crate::registry::db_path(builds_dir, &b.id)).ok()?;
+            Some((b, c))
+        })
+        .collect()
+}
+
 struct Found {
     sno: i64,
     group: String,

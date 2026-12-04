@@ -169,6 +169,31 @@ enum Command {
         #[arg(long)]
         flag: Option<String>,
     },
+    /// Text with no sender in the client: rows of string lists that aren't an entity's own strings, with how many
+    /// files use each label (by name, by hash, as a server message) and the first indexed build that has it.
+    ServerText {
+        #[arg(long)]
+        build: Option<String>,
+        /// Part of the label or text.
+        #[arg(long)]
+        text: Option<String>,
+        /// Only this string list.
+        #[arg(long)]
+        list: Option<String>,
+        /// Only labels nothing in the client uses.
+        #[arg(long)]
+        no_sender: bool,
+        /// Only blank templates (placeholders and punctuation only).
+        #[arg(long)]
+        templates: bool,
+        /// Only labels this earlier build doesn't have.
+        #[arg(long)]
+        new_since: Option<String>,
+        #[arg(long, default_value_t = 200)]
+        limit: usize,
+        #[arg(long, default_value_t = 0)]
+        offset: usize,
+    },
     /// References that point at no exported file (missing, notExported, encrypted, replaced), most used first.
     Dangling {
         #[arg(long)]
@@ -1247,6 +1272,38 @@ fn run(cli: Cli) -> Result<String> {
             )?;
             codex_core::variables::filter(&mut r, name.as_deref(), flag.as_deref());
             serde_json::to_string_pretty(&r)?
+        }
+        Command::ServerText {
+            build,
+            text,
+            list,
+            no_sender,
+            templates,
+            new_since,
+            limit,
+            offset,
+        } => {
+            let (b, conn) = open_build(build.as_deref())?;
+            let dir = builds_dir()?;
+            let earlier: Vec<(String, codex_core::rusqlite::Connection)> =
+                codex_core::history::open_earlier(&dir, &b.id)
+                    .into_iter()
+                    .map(|(b, c)| (b.label, c))
+                    .collect();
+            let new_since = match new_since {
+                Some(k) => Some(registry::find(&dir, &k)?.label),
+                None => None,
+            };
+            let q = codex_core::servertext::TextQuery {
+                text,
+                list,
+                no_sender,
+                templates,
+                new_since,
+                offset,
+                limit,
+            };
+            serde_json::to_string_pretty(&codex_core::servertext::report(&conn, &earlier, &q)?)?
         }
         Command::Dangling {
             build,

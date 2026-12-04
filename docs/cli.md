@@ -64,6 +64,7 @@ hcodex dangling --status missing --build "3.3.0 live"
 hcodex orphans --group Item --build "3.3.0 live"                   # files nothing references
 hcodex triggers --param EVENT_WORLD_SECRET_KILL --build "3.3.0 live"   # quest callbacks waiting on it
 hcodex variables --flag unread --vs "3.2.4 live" --build "3.3.0 live"  # designer variables, flagged
+hcodex server-text --no-sender --new-since "3.2.4 live" --build "3.3.0 live"  # lines no file sends
 ```
 
 ## Map and textures

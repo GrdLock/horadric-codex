@@ -1547,6 +1547,48 @@ async fn detective_variables(
     .await
 }
 
+/// Text with no sender in the client (Detective → Server text).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn detective_server_text(
+    build_id: String,
+    text: Option<String>,
+    list: Option<String>,
+    no_sender: bool,
+    templates: bool,
+    new_since: Option<String>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+) -> CmdResult<codex_core::servertext::ServerTextReport> {
+    blocking(move || {
+        let (conn, _) = open_build(&build_id)?;
+        let dir = builds_dir()?;
+        let earlier: Vec<(String, Connection)> = codex_core::history::open_earlier(&dir, &build_id)
+            .into_iter()
+            .map(|(b, c)| (b.label, c))
+            .collect();
+        let new_since = match new_since.as_deref() {
+            Some(id) => Some(
+                registry::info(&dir, checked_id(id)?)
+                    .map_err(anyhow_err)?
+                    .label,
+            ),
+            None => None,
+        };
+        let q = codex_core::servertext::TextQuery {
+            text,
+            list,
+            no_sender,
+            templates,
+            new_since,
+            offset: offset.unwrap_or(0),
+            limit: limit.unwrap_or(200),
+        };
+        codex_core::servertext::report(&conn, &earlier, &q).map_err(anyhow_err)
+    })
+    .await
+}
+
 /// References that point at no exported file, most used first.
 #[tauri::command]
 async fn detective_dangling(
@@ -2301,6 +2343,7 @@ pub fn run() {
             detective_neighbours,
             detective_values,
             detective_variables,
+            detective_server_text,
             detective_dangling,
             detective_triggers,
             detective_orphans,

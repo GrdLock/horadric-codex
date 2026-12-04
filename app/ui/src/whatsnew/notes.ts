@@ -19,6 +19,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       'Updates install from inside the app: Update available downloads the new version, checks its signature and installs it when you click.',
       'Settings → Storage lists data kept for builds you removed, with a Remove button for each.',
       'Detective → Variables: every designer variable with its reset timers and the files that read it, flagging the unread, the rare and the changed.',
+      'Detective → Server text: lines in free-standing string lists with how many files use each one, the first build that has it, and filters for no sender, blank templates and new lines.',
     ],
     improved: [
       'Compares redo their field diffs on their own after the noise rules change.',
