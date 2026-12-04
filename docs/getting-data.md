@@ -1,8 +1,8 @@
 # Getting the data
 
-Horadric Codex reads the JSON export made by the open-source [d4data](https://github.com/DiabloTools/d4data)
-project. This page covers the ways to get one, how to keep it up to date, and how to keep old patches around to
-compare.
+Horadric Codex reads a Diablo IV data JSON export in the format of the open-source
+[d4data](https://github.com/DiabloTools/d4data) project. This page covers the ways to get one, how to keep it up to
+date, and how to keep old patches around to compare.
 
 The `json` folder of an export (with `base`, `enUS_Text` and `enUS_Speech` in it) is what Horadric Codex reads.
 

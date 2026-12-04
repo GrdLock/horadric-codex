@@ -5,7 +5,7 @@ This page covers installing Horadric Codex, keeping it up to date, and indexing 
 ## What you need
 
 - Windows 11.
-- A d4data JSON export (see [Getting the data](getting-data.md)). A full export is about 20 GB.
+- A Diablo IV data JSON export (see [Getting the data](getting-data.md)). A full export is about 20 GB.
 - About 1.5 GB of free space per build you index (more with decimal numbers), on the drive that holds your user
   profile.
 
