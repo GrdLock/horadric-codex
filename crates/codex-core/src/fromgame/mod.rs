@@ -236,6 +236,10 @@ impl Run<'_> {
     }
 
     fn path(&self, rel: &str) -> PathBuf {
+        debug_assert!(
+            crate::util::inside(&self.json, rel).is_ok(),
+            "unsafe path {rel}"
+        );
         self.json.join(format!("{rel}.json"))
     }
 
@@ -515,6 +519,7 @@ pub fn extract(
     let mut unavailable = 0usize;
     let mut by_path: HashMap<String, usize> = HashMap::new();
     let mut collisions = 0usize;
+    let mut unsafe_names = 0usize;
     for sno in metas {
         let key = i64::from(sno as i32);
         let entry = toc.flat.get(&key);
@@ -532,6 +537,10 @@ pub fn extract(
             unavailable += 1;
             continue;
         };
+        if !safe_name(name) || !safe_name(dir) || !safe_name(ext) {
+            unsafe_names += 1;
+            continue;
+        }
         let rel = format!("base/meta/{dir}/{name}.{ext}");
         // NTFS names are case-insensitive: a later file with the same name replaces the earlier one's contents
         match by_path.entry(rel.to_lowercase()) {
@@ -544,6 +553,11 @@ pub fn extract(
                 items.push(MetaItem { sno, rel });
             }
         }
+    }
+    if unsafe_names > 0 {
+        warnings.push(format!(
+            "{unsafe_names} files have a name that can't be a file name (a path separator, \"..\" or a character Windows refuses); they were skipped."
+        ));
     }
     if collisions > 0 {
         warnings.push(format!(
@@ -629,6 +643,9 @@ pub fn extract(
                 continue;
             }
             let (category, language) = (parts[1], parts[2]);
+            if !safe_name(group_name) || !safe_name(category) || !safe_name(&ext) {
+                continue;
+            }
             let dir = if language == "Global" {
                 format!("base/meta/{group_name}")
             } else if language == "enUS" {
@@ -1034,6 +1051,7 @@ fn write_all(
     run.set_phase("Text and texture packs");
     let mut pack_count = 0usize;
     let mut encrypted_packs = 0usize;
+    let mut pack_unsafe = 0usize;
     for pack in packs {
         if run.cancelled() {
             return Ok(Outcome::Cancelled);
@@ -1072,14 +1090,22 @@ fn write_all(
                 gbid: &gbid,
                 attributes: &attributes,
             };
+            let name_of = |sno: &i64| {
+                toc.flat
+                    .get(sno)
+                    .filter(|(_, g)| *g == pack.group)
+                    .map_or("undefined", |(n, _)| n.as_str())
+            };
+            // a name that can't be a file name is skipped (never written or cleaned up outside the export)
+            pack_unsafe += chunk
+                .iter()
+                .filter(|(sno, _, _)| !safe_name(name_of(sno)))
+                .count();
             let parsed: Vec<(String, Parsed)> = chunk
                 .par_iter()
+                .filter(|(sno, _, _)| safe_name(name_of(sno)))
                 .map(|&(sno, start, end)| {
-                    let name = toc
-                        .flat
-                        .get(&sno)
-                        .filter(|(_, g)| *g == pack.group)
-                        .map_or("undefined", |(n, _)| n.as_str());
+                    let name = name_of(&sno);
                     let rel = format!("{}/{name}.{}", pack.dir, pack.ext);
                     let data = &bytes[start..end];
                     let mut st = FileState::default();
@@ -1138,6 +1164,11 @@ fn write_all(
         }
     }
 
+    if pack_unsafe > 0 {
+        warnings.push(format!(
+            "{pack_unsafe} text or texture files have a name that can't be a file name; they were skipped."
+        ));
+    }
     if encrypted_packs > 0 {
         warnings.push(format!(
             "{encrypted_packs} text and texture packs are encrypted, so their files were skipped (never decrypted)."
@@ -1273,9 +1304,51 @@ fn cleanup(run: &Run<'_>, out: &Path, created_out: bool, gb: &[MetaItem], other:
     }
 }
 
+/// A TOC name, folder or extension that can be one part of a path in the export: no separators, no `.`/`..`, no
+/// characters Windows refuses in file names (`:` would open an alternate stream), nothing longer than 200 bytes. Real
+/// names always pass (d4data's own export exists on Windows); this keeps a damaged TOC from writing, or a cancel from
+/// deleting, anything outside the export folder.
+fn safe_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 200
+        && name != "."
+        && name != ".."
+        && !name
+            .chars()
+            .any(|c| c < ' ' || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unsafe_names_are_refused() {
+        for ok in [
+            "QST_Test_01",
+            "Axe Bad Data",
+            "Name (2)",
+            "x.y",
+            "__synthetic__ é",
+        ] {
+            assert!(safe_name(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            ".",
+            "..",
+            "..\\x",
+            "a/b",
+            "a\\b",
+            "C:x",
+            "a:stream",
+            "a*b",
+            "a\u{1}b",
+            &"x".repeat(201),
+        ] {
+            assert!(!safe_name(bad), "{bad:?}");
+        }
+    }
 
     #[test]
     fn ntfs_order_is_upper_case() {
