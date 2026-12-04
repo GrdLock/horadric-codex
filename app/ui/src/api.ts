@@ -2050,6 +2050,28 @@ export interface EmotesReport {
   elapsedMs: number;
 }
 
+export interface VersionInfo {
+  nid: number;
+  actor: RefTarget | null;
+  gates: { role: string; condition: RefTarget }[];
+  /** The rule that picks this version, as one sentence. */
+  rule: string;
+  /** The actor's string list, "Name" first. */
+  text: { label: string; text: string }[];
+}
+
+export interface VersionsReport {
+  groups: { markerSet: RefTarget; pos: [number, number, number]; title: string | null; versions: VersionInfo[] }[];
+  setsRead: number;
+  setsSkipped: number;
+  elapsedMs: number;
+}
+
+export async function entityVersions(buildId: string, sno: number): Promise<VersionsReport> {
+  requireTauri();
+  return invoke<VersionsReport>('entity_versions', { buildId, sno });
+}
+
 export type DormantVerdict = 'open' | 'blocked' | 'season' | 'server';
 
 export interface DormantGate {

@@ -227,6 +227,14 @@ enum Command {
         #[arg(long)]
         remove: Option<String>,
     },
+    /// Every version of a text: markers in a MarkerSet (or in the sets that place an Actor) that stand on one spot
+    /// with different gate conditions, each with the rule that picks it and its actor's text.
+    Versions {
+        /// A MarkerSet or an Actor: SNO, Group/Name or name.
+        key: String,
+        #[arg(long)]
+        build: Option<String>,
+    },
     /// Dormant interactables: placed markers and global markers gated by a condition, each with a verdict (open,
     /// blocked, season, server) and its evidence.
     Dormant {
@@ -1465,6 +1473,16 @@ fn run(cli: Cli) -> Result<String> {
             )?;
             dormant::filter(&mut r, verdict, new, pattern.as_ref(), text.as_deref());
             serde_json::to_string_pretty(&dormant::page(r, offset, limit))?
+        }
+        Command::Versions { key, build } => {
+            let (b, conn) = open_build(build.as_deref())?;
+            let root = src(&b)?;
+            let home = paths::app_data_dir();
+            let enums = EnumTable::load(home.as_deref(), Some(&root));
+            let sno = resolve_key(&conn, &key)?;
+            serde_json::to_string_pretty(&codex_core::versions::for_file(
+                &conn, &root, &enums, sno,
+            )?)?
         }
         Command::Emotes { build, text } => {
             let (b, conn) = open_build(build.as_deref())?;

@@ -52,6 +52,7 @@ pub mod tripwires;
 pub mod update;
 pub mod util;
 pub mod variables;
+pub mod versions;
 
 /// Re-exported so the app and CLI use the same SQLite bindings.
 pub use rusqlite;

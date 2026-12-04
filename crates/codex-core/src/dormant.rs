@@ -207,11 +207,7 @@ impl<'a> Judge<'a> {
     }
 
     /// The row a keyed-dungeon test names, with the worlds in its `arDungeons`.
-    fn key_list(
-        &mut self,
-        gb_type: i64,
-        gbid: i64,
-    ) -> Result<Option<KeyList>> {
+    fn key_list(&mut self, gb_type: i64, gbid: i64) -> Result<Option<KeyList>> {
         if let Some(hit) = self.key_lists.get(&(gb_type, gbid)) {
             return Ok(hit.clone());
         }
@@ -785,7 +781,7 @@ pub fn page(r: DormantReport, offset: usize, limit: usize) -> DormantPage {
 }
 
 /// Some files carry "???" as their display name (an unnamed world); show the internal name instead.
-fn plain_names(nodes: &mut [CondNode]) {
+pub(crate) fn plain_names(nodes: &mut [CondNode]) {
     for n in nodes {
         for p in &mut n.parts {
             if let Part::Link { link } = p

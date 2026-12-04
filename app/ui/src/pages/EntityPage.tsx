@@ -52,6 +52,7 @@ import { MarkerPanel } from './entity/MarkerGates';
 import { RefsIn } from './entity/RefsIn';
 import { RefsOut } from './entity/RefsOut';
 import { StringsView } from './entity/StringsView';
+import { VersionsView } from './entity/VersionsView';
 import { WorldMapMenu } from './entity/WorldMapMenu';
 import { EntityIcon } from '../textures/EntityIcon';
 import { useBuildLabel } from '../builds';
@@ -65,7 +66,10 @@ import { entityKind } from '../help/topics';
 // sigma needs WebGL; load it only when the graph tab opens (and never in jsdom tests).
 const GraphView = lazy(() => import('../graph/GraphView'));
 
-export const ENTITY_TABS = ['fields', 'refs', 'in', 'strings', 'logic', 'places', 'model', 'history', 'raw', 'graph'] as const;
+/** Groups whose files can have versions (markers on one spot picked by condition). */
+const VERSION_GROUPS = new Set(['MarkerSet', 'Actor']);
+
+export const ENTITY_TABS = ['fields', 'refs', 'in', 'strings', 'logic', 'places', 'versions', 'model', 'history', 'raw', 'graph'] as const;
 export type EntityTab = (typeof ENTITY_TABS)[number];
 
 export interface EntitySearch {
@@ -85,6 +89,7 @@ const TAB_LABEL: Record<EntityTab, string> = {
   strings: 'Strings',
   logic: 'Logic',
   places: 'Placements',
+  versions: 'Versions',
   model: 'Model',
   history: 'History',
   raw: 'Raw',
@@ -193,6 +198,8 @@ export function EntityPage() {
       ? logicKind !== null
       : t === 'model'
         ? hasFile && MODEL_GROUPS.has(header?.file?.group ?? '')
+        : t === 'versions'
+          ? hasFile && VERSION_GROUPS.has(header?.file?.group ?? '')
         : hasFile || WITHOUT_FILE.has(t);
   const tab: EntityTab =
     search.tab && ENTITY_TABS.includes(search.tab) && (!header || available(search.tab)) ? search.tab : defaultTab;
@@ -361,6 +368,7 @@ export function EntityPage() {
   else if (tab === 'strings' && file) body = <StringsView buildId={buildId} sno={sno} selfId={file.id} onOpen={open} />;
   else if (tab === 'logic' && logicKind) body = <LogicView buildId={buildId} sno={sno} name={titleOf(header)} onOpen={open} />;
   else if (tab === 'places') body = <PlacementsView buildId={buildId} sno={sno} onOpen={open} />;
+  else if (tab === 'versions' && file) body = <VersionsView buildId={buildId} sno={sno} onOpen={open} />;
   else if (tab === 'model' && file) body = <ModelTab buildId={buildId} sno={sno} group={file.group} onOpen={open} />;
   else if (tab === 'history')
     body = <HistoryView buildId={buildId} sno={sno} name={group && name ? `${group}/${name}` : `SNO ${sno}`} />;

@@ -27,11 +27,20 @@ Opening a file shows its group, SNO ID and display name, and a set of tabs:
 | **Strings** | The file's text (names, descriptions, dialogue) with the game's colour and icon markup rendered. |
 | **Logic** | Plain-English logic, when the file has any (see below). |
 | **Placements** | Where it's placed in the world: marker sets, global markers, world coordinates and conditions. |
+| **Versions** | Marker sets and actors: markers that stand on the same spot but show under different conditions, side by side (see below). |
 | **Raw** | The JSON exactly as exported. |
 | **Graph** | A reference graph starting from this file (see [The graph](graph.md)). |
 
-The Logic tab appears only on files that have logic. Alt+← and Alt+→ (or the mouse side buttons) go back and
-forward, and **P** pins the file to Home.
+The Logic tab appears only on files that have logic, and Versions only on marker sets and actors. Alt+← and Alt+→
+(or the mouse side buttons) go back and forward, and **P** pins the file to Home.
+
+### Versions
+
+Some books, signs, doors and portals exist several times at one spot, each with its own condition, so the game
+shows the one that fits what the character did. **Versions** lays them out side by side: the rule that picks each one
+as a sentence ("Player variable X is set, and keyed dungeon Y is not active"), its condition chips, and the full text
+of the actor's string list. On an actor it reads the marker sets that place it (up to 200). Conversations that change
+by speaker aren't covered: nothing in the files ties a conversation to a placed speaker.
 
 ## Read logic in plain English
 

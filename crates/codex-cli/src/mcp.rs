@@ -697,6 +697,12 @@ const TOOLS: &[Tool] = &[
         ],
     },
     Tool {
+        name: "versions",
+        description: "Every version of a text: markers in a MarkerSet (or in the sets that place an Actor) that stand on the same spot with different gate conditions, so the game shows one of them. Each version has its actor, its conditions, the rule that picks it as one sentence and the actor's string list (Name first). Conversations aren't covered.",
+        command: &["versions"],
+        args: &[BUILD, KEY],
+    },
+    Tool {
         name: "dormant",
         description: "Dormant interactables: every placed marker (gizmo, portal, ...) and global marker gated by a condition (gizmo, visibility, enable, layer), with the condition in plain English and a verdict with its evidence: open (nothing in the client rules it out), blocked (the client data rules it out, e.g. a keyed dungeon test for a world in no key list; inferred), season (depends on the season or date) or server (a variable or state the client doesn't set). counts are per verdict after the other filters.",
         command: &["dormant"],

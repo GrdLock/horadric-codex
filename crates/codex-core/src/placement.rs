@@ -777,20 +777,28 @@ impl<'a> GateSet<'a> {
 
     /// Every marker with conditions of its own, without the database (parses each marker's `ptBase`).
     pub fn gated(&self) -> Result<Vec<GatedMarker>> {
+        let mut out = self.placed()?;
+        out.retain(|m| !m.conditions.is_empty());
+        Ok(out)
+    }
+
+    /// Every marker with an nID, with its own conditions (empty when it has none).
+    pub fn placed(&self) -> Result<Vec<GatedMarker>> {
         let mut out = Vec::new();
         for m in &self.markers {
-            let (Some(nid), Some(base)) = (m.nid, m.base()?) else {
+            let Some(nid) = m.nid else {
                 continue;
             };
-            let conditions = raw_conditions(&base);
-            if !conditions.is_empty() {
-                out.push(GatedMarker {
-                    nid,
-                    placed: m.actor,
-                    conditions,
-                    pos: m.pos,
-                });
-            }
+            let conditions = match m.base()? {
+                Some(base) => raw_conditions(&base),
+                None => Vec::new(),
+            };
+            out.push(GatedMarker {
+                nid,
+                placed: m.actor,
+                conditions,
+                pos: m.pos,
+            });
         }
         Ok(out)
     }

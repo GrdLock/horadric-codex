@@ -105,4 +105,20 @@ export const FEATURE_TOPICS: Record<string, HelpTopic> = {
     ],
     tryThis: { text: `Click the "Can't be met yet" tab and read why each row is there.`, target: 'dormant-verdicts' },
   },
+  'entity.versions': {
+    title: 'File: Versions',
+    looking: [
+      '[[marker|Markers]] that stand on the same spot but show under different [[condition|conditions]], so the game picks one.',
+      'Each version side by side: the rule that picks it, its condition chips and its full text.',
+    ],
+    can: [
+      'Click a condition chip to read it in full.',
+      'Click a name to open that actor or [[markerset|marker set]].',
+    ],
+    tells: [
+      'Books and signs that read differently depending on what the character did, like an invented Test_Journal with one page per choice.',
+      'Doors or portals swapped by a quest state.',
+    ],
+    tryThis: { text: 'Click a condition chip under a version to read when it shows.', target: 'entity-versions' },
+  },
 };

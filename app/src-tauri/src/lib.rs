@@ -1746,6 +1746,21 @@ async fn detective_dormant(
     .await
 }
 
+/// Markers on one spot picked by condition, in a MarkerSet or the sets placing an Actor (file page → Versions).
+#[tauri::command]
+async fn entity_versions(
+    build_id: String,
+    sno: i64,
+) -> CmdResult<codex_core::versions::VersionsReport> {
+    blocking(move || {
+        let (conn, src) = open_build(&build_id)?;
+        let home = paths::app_data_dir();
+        let enums = EnumTable::load(home.as_deref(), Some(&src));
+        codex_core::versions::for_file(&conn, &src, &enums, sno).map_err(anyhow_err)
+    })
+    .await
+}
+
 /// Quest steps that wait for an emote (Detective → Emotes).
 #[tauri::command]
 async fn detective_emotes(build_id: String) -> CmdResult<codex_core::emotes::EmotesReport> {
@@ -2558,6 +2573,7 @@ pub fn run() {
             detective_calendar,
             detective_emotes,
             detective_dormant,
+            entity_versions,
             tripwires_check,
             tripwire_capture,
             tripwire_evaluate,
