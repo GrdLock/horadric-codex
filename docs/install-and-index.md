@@ -1,0 +1,69 @@
+# Install the app and index a build
+
+This page covers installing Horadric Codex, keeping it up to date, and indexing an export so you can search it.
+
+## What you need
+
+- Windows 11.
+- A d4data JSON export (see [Getting the data](getting-data.md)). A full export is about 20 GB.
+- About 1.5 GB of free space per build you index (more with decimal numbers), on the drive that holds your user
+  profile.
+
+## Install
+
+Download the latest `…_x64-setup.exe` from the [Releases](https://github.com/GrdLock/horadric-codex/releases) page
+and run it.
+
+- It installs for your Windows account only (no administrator rights needed).
+- It adds a Start menu shortcut.
+- It puts `hcodex.exe` (the [command-line tool](cli.md)) next to the app.
+
+**Prefer not to install?** Download `HoradricCodex-…-portable-x64.zip` instead, unzip it anywhere and run
+`Horadric Codex.exe`. It keeps its data in the same place as the installed app (see [Privacy and safety](privacy.md)).
+
+**SmartScreen.** The installer isn't code-signed, so Windows SmartScreen may say "Windows protected your PC". Choose
+**More info**, then **Run anyway**.
+
+## Updating
+
+When a newer version is out, **Update available** appears above **Settings**. It opens the release page, where you
+download the new installer (or zip).
+
+- Running the new installer replaces the installed version in place.
+- Your builds, indexes and settings are kept, since they live in the app data folder.
+- For the portable zip, unzip the new one over the old folder.
+
+The check can be turned off in **Settings → Updates**.
+
+## Index a build
+
+1. On **Home**, choose **Add build…**, then **Choose folder…** and pick the `json` folder.
+   - For a d4data clone or a **Build from your install** output you can also pick the folder above it.
+   - A renamed copy such as `json_3.2.4` has to be picked itself.
+2. The dialog shows what it found: the game version, the sections and the helper files. Give the build a name you'll
+   recognise, such as "3.3.0 live" or "3.3.0 PTR".
+3. Start indexing. A progress bar and a live log show what's happening, and you can keep using the app. The first
+   index of a full export takes around 10 minutes (see [Sizes and timings](getting-data.md#sizes-and-timings)).
+
+You can cancel at any time and resume later.
+
+**When the export updates**, add the same folder again: only files whose size or date changed are read again, so
+it's much faster.
+
+**Decimal numbers.** The option **Index decimal numbers so they can be searched** makes the index larger. Turn it on
+if you want to find files by values like `0.35`.
+
+## Keep a compressed copy
+
+**Keep a compressed copy…** in a build's **⋯** menu packs every file of the build into the app data folder, in about
+4 % of the space.
+
+Use it before deleting an export or updating a d4data clone in place:
+
+- the build stays readable, comparable and re-indexable from the copy;
+- its card says **Reading from snapshot** once the folder is gone.
+
+Reading the files once takes about as long as the first index. You can stop and resume it, and the copy follows the
+index when you update the build. **Remove snapshot…** deletes it.
+
+Next: [Search and read files](search-and-files.md).
