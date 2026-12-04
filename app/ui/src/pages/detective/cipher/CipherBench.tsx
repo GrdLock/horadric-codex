@@ -596,6 +596,11 @@ export function CipherBench({ build, builds }: { build: string; builds: BuildRow
                 .join('  |  ')}${recipe.codes.length > 4 ? ' …' : ''}`}
           {recipe.codes.some((c) => c.place) && ` · ${recipe.codes.filter((c) => c.place).length} with a place`}
         </Caption1>
+        {recipe.codes.length > 0 && recipe.codes.length < 8 && (
+          <Caption1 className={styles.muted}>
+            Few codes: short readings often look like words by chance, so trust only readings that beat the control.
+          </Caption1>
+        )}
       </section>
 
       <section className={styles.section} aria-label="2. The method" data-help="cipher-method">

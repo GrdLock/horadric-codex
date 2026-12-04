@@ -103,6 +103,7 @@ describe('cipher bench page', () => {
     const codes = await screen.findByRole('textbox', { name: 'Codes' });
     fireEvent.change(codes, { target: { value: '1-1 2-1' } });
     expect(await screen.findByText(/Read 2 codes/)).toBeInTheDocument();
+    expect(screen.getByText(/Few codes: short readings/)).toBeInTheDocument();
     await waitFor(() => expect(cipher.cipherEstimate).toHaveBeenCalled(), { timeout: 3000 });
     expect(await screen.findByLabelText('Run size')).toHaveTextContent('4 versions');
 

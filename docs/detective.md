@@ -185,7 +185,7 @@ about how long they take; a run that would take too long asks you to narrow a se
 cancelled.
 
 Results are sorted by score. **Beats control** means a reading scored higher than every shuffled copy; a reading
-without it is most likely chance. Open a row to see its settings and where each piece came from. Map walks show a
+without it is most likely chance. With only a few codes (under 8) even shuffled copies often read like words, so expect ties. Open a row to see its settings and where each piece came from. Map walks show a
 small plot of where they end, which you can save as a pin layer.
 
 Finished runs are kept under **Runs so far**, marked **Ruled out** or **Worth a look** (you can change it), so a way of
