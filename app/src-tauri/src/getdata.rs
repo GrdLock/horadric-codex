@@ -228,6 +228,23 @@ fn spawn(
             progress: None,
         });
     }
+    let guard = {
+        let (app, folder) = (app.clone(), folder.clone());
+        crate::jobslot::Guard::new(move |panicked| {
+            crate::jobslot::clear(&app.state::<GitJob>().inner, |slot| *slot = None);
+            if panicked {
+                let _ = app.emit(
+                    D4DATA_EVENT,
+                    Event::Failed {
+                        kind,
+                        folder,
+                        message: crate::jobslot::PANIC_MESSAGE.into(),
+                        cancelled: false,
+                    },
+                );
+            }
+        })
+    };
     let app = app.clone();
     let work: Box<Work> = Box::new(work);
     std::thread::Builder::new()
@@ -257,9 +274,7 @@ fn spawn(
                 }
             };
             let result = work(&git, &home, &cancel, &mut report);
-            if let Ok(mut slot) = job.inner.lock() {
-                *slot = None;
-            }
+            drop(guard);
             let event = match result {
                 Ok(outcome) => Event::Done {
                     kind,

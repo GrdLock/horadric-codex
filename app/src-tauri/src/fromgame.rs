@@ -255,6 +255,22 @@ pub async fn fromgame_start(
         out: PathBuf::from(&out),
         only: None,
     };
+    let guard = {
+        let (app, folder) = (app.clone(), out.clone());
+        crate::jobslot::Guard::new(move |panicked| {
+            crate::jobslot::clear(&app.state::<ExtractJob>().inner, |slot| *slot = None);
+            if panicked {
+                let _ = app.emit(
+                    FROMGAME_EVENT,
+                    Event::Failed {
+                        folder,
+                        message: crate::jobslot::PANIC_MESSAGE.into(),
+                        cancelled: false,
+                    },
+                );
+            }
+        })
+    };
     let app2 = app.clone();
     let folder = out.clone();
     std::thread::Builder::new()
@@ -281,9 +297,7 @@ pub async fn fromgame_start(
                 }
             };
             let result = fromgame::extract(&opts, &cancel, &report);
-            if let Ok(mut slot) = job.inner.lock() {
-                *slot = None;
-            }
+            drop(guard);
             let event = match result {
                 Ok(Outcome::Done(summary)) => Event::Done { folder, summary },
                 Ok(Outcome::Cancelled) => Event::Failed {

@@ -31,6 +31,7 @@ use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewWindow};
 mod activity;
 mod fromgame;
 mod getdata;
+mod jobslot;
 mod map;
 mod quit;
 mod update;
@@ -198,7 +199,24 @@ fn spawn_snapshot(app: &AppHandle, build_id: &str) -> CmdResult<()> {
     }
     let handle = app.clone();
     let build_id = id.clone();
-    let spawned = std::thread::Builder::new()
+    let guard = {
+        let (app, id) = (app.clone(), id.clone());
+        jobslot::Guard::new(move |panicked| {
+            jobslot::clear(&app.state::<SnapJobs>().inner, |m| {
+                m.remove(&id);
+            });
+            if panicked {
+                let _ = app.emit(
+                    SNAPSHOT_EVENT,
+                    SnapEvent::Failed {
+                        build_id: id,
+                        error: jobslot::PANIC_MESSAGE.into(),
+                    },
+                );
+            }
+        })
+    };
+    std::thread::Builder::new()
         .name(format!("hc-snapshot-{id}"))
         .spawn(move || {
             let app = handle;
@@ -218,9 +236,7 @@ fn spawn_snapshot(app: &AppHandle, build_id: &str) -> CmdResult<()> {
                 );
             };
             let result = snapshot::write(&dir.join(&build_id), &cancel, &report);
-            if let Ok(mut map) = snaps.inner.lock() {
-                map.remove(&build_id);
-            }
+            drop(guard);
             let event = match result {
                 Ok(summary) => SnapEvent::Finished {
                     build_id: build_id.clone(),
@@ -235,13 +251,8 @@ fn spawn_snapshot(app: &AppHandle, build_id: &str) -> CmdResult<()> {
                 }
             };
             let _ = app.emit(SNAPSHOT_EVENT, event);
-        });
-    if let Err(e) = spawned {
-        if let Ok(mut map) = app.state::<SnapJobs>().inner.lock() {
-            map.remove(&id);
-        }
-        return Err(err(e));
-    }
+        })
+        .map_err(err)?;
     Ok(())
 }
 
@@ -405,7 +416,24 @@ fn spawn_index(
     }
 
     let build_id = id.clone();
-    let spawned = std::thread::Builder::new()
+    let guard = {
+        let (app, id) = (app.clone(), id.clone());
+        jobslot::Guard::new(move |panicked| {
+            jobslot::clear(&app.state::<Jobs>().inner, |m| {
+                m.remove(&id);
+            });
+            if panicked {
+                let _ = app.emit(
+                    INDEX_EVENT,
+                    IndexEvent::Failed {
+                        build_id: id,
+                        error: jobslot::PANIC_MESSAGE.into(),
+                    },
+                );
+            }
+        })
+    };
+    std::thread::Builder::new()
         .name(format!("hc-index-{id}"))
         .spawn(move || {
             let db = registry::db_path(&dir, &build_id);
@@ -435,9 +463,7 @@ fn spawn_index(
                 &cancel,
                 &report,
             );
-            if let Ok(mut map) = jobs.inner.lock() {
-                map.remove(&build_id);
-            }
+            drop(guard);
             // A snapshot follows its index: update it once the index is ready.
             let follow = result.as_ref().is_ok_and(|s| s.state == "ready")
                 && registry::info(&dir, &build_id).is_ok_and(|b| b.snapshot.is_some());
@@ -455,13 +481,8 @@ fn spawn_index(
             if follow && let Err(e) = spawn_snapshot(&app, &build_id) {
                 log::warn!(target: "snapshot", "couldn't update the snapshot: {e}");
             }
-        });
-    if let Err(e) = spawned {
-        if let Ok(mut map) = jobs.inner.lock() {
-            map.remove(&id);
-        }
-        return Err(err(e));
-    }
+        })
+        .map_err(err)?;
     Ok(id)
 }
 
@@ -1847,7 +1868,25 @@ fn start_compare_fields(
         );
     }
     let job_key = key.clone();
-    let spawned = std::thread::Builder::new()
+    let guard = {
+        let (app, key, a, b) = (app.clone(), key.clone(), a.clone(), b.clone());
+        jobslot::Guard::new(move |panicked| {
+            jobslot::clear(&app.state::<CompareJobs>().inner, |m| {
+                m.remove(&key);
+            });
+            if panicked {
+                let _ = app.emit(
+                    COMPARE_EVENT,
+                    CompareEvent::Failed {
+                        a,
+                        b,
+                        error: jobslot::PANIC_MESSAGE.into(),
+                    },
+                );
+            }
+        })
+    };
+    std::thread::Builder::new()
         .name(format!("hc-compare-{key}"))
         .spawn(move || {
             let jobs = app.state::<CompareJobs>();
@@ -1886,9 +1925,7 @@ fn start_compare_fields(
                 // then the markers of the modified marker sets
                 markerdiff::run_markers(&req, &cancel, &report).map_err(anyhow_err)
             })();
-            if let Ok(mut map) = jobs.inner.lock() {
-                map.remove(&job_key);
-            }
+            drop(guard);
             let event = match result {
                 Ok(progress) => CompareEvent::Finished {
                     a: a.clone(),
@@ -1902,13 +1939,8 @@ fn start_compare_fields(
                 },
             };
             let _ = app.emit(COMPARE_EVENT, event);
-        });
-    if let Err(e) = spawned {
-        if let Ok(mut map) = jobs.inner.lock() {
-            map.remove(&key);
-        }
-        return Err(err(e));
-    }
+        })
+        .map_err(err)?;
     Ok(())
 }
 

@@ -355,6 +355,9 @@ pub async fn update_download(app: AppHandle) -> CmdResult<String> {
             }
             *slot = Some(cancel.clone());
         }
+        let guard = crate::jobslot::Guard::new(|_| {
+            crate::jobslot::clear(&downloads.cancel, |slot| *slot = None);
+        });
         let result = (|| -> CmdResult<()> {
             let checks_out = |path: &Path| -> bool {
                 std::fs::metadata(path).is_ok_and(|m| m.len() == installer.size)
@@ -409,9 +412,7 @@ pub async fn update_download(app: AppHandle) -> CmdResult<String> {
             log::info!(target: "update", "downloaded and checked {}", installer.name);
             Ok(())
         })();
-        if let Ok(mut slot) = downloads.cancel.lock() {
-            *slot = None;
-        }
+        drop(guard);
         result?;
         *downloads.ready.lock().map_err(err)? = Some((release.version.clone(), target.clone()));
         Ok(target.display().to_string())
