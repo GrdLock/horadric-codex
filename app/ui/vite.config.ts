@@ -31,5 +31,7 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
+    // tests that render the whole Shell take a few seconds when every file runs in parallel
+    testTimeout: 20000,
   },
 });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { App } from '../App';
 import { createAppRouter } from '../router';
@@ -303,16 +303,20 @@ describe('home page', () => {
       fireEvent.click(await screen.findByRole('menuitem', { name: /Remove index/ }));
       return screen.findByRole('dialog');
     };
+    // `hidden` inside the dialog: tabster can mark a dialog aria-hidden in jsdom before focus reaches it (see quitGuard.test)
+    const hidden = true;
     let dialog = await openRemove();
     expect(await within(dialog).findByText(/1 compare with other builds, its map cache/)).toBeInTheDocument();
-    const keep = within(dialog).getByRole('checkbox', { name: /Also delete its 3 saved graph layouts/ });
+    const keep = within(dialog).getByRole('checkbox', { name: /Also delete its 3 saved graph layouts/, hidden });
     expect(keep).not.toBeChecked();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove index' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove index', hidden }));
     expect(api.removeBuild).toHaveBeenLastCalledWith('test-build', true);
+    // the first dialog closes before the second opens (findByRole would otherwise pick the closing one)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     dialog = await openRemove();
-    fireEvent.click(await within(dialog).findByRole('checkbox', { name: /saved graph layouts/ }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove index' }));
+    fireEvent.click(await within(dialog).findByRole('checkbox', { name: /saved graph layouts/, hidden }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove index', hidden }));
     expect(api.removeBuild).toHaveBeenLastCalledWith('test-build', false);
   });
 });

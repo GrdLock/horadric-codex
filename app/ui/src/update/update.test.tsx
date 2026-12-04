@@ -1,6 +1,6 @@
 // The new-version check: the nav entry above Settings and Settings → Updates, with a mocked backend.
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { invoke } from '@tauri-apps/api/core';
 import { App } from '../App';
@@ -104,9 +104,10 @@ describe('update check', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Update to 0.2.0' });
     expect(dialog).toHaveTextContent('12.0 MB');
     expect(invoke).not.toHaveBeenCalledWith('update_download');
-    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+    // `hidden` inside the dialog: tabster can mark a dialog aria-hidden in jsdom before focus reaches it (see quitGuard.test)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Download', hidden: true }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('update_download'));
-    const install = await screen.findByRole('button', { name: 'Install and restart' });
+    const install = await within(dialog).findByRole('button', { name: 'Install and restart', hidden: true });
     expect(invoke).not.toHaveBeenCalledWith('update_install');
     fireEvent.click(install);
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('update_install'));

@@ -1,6 +1,6 @@
 // Closing while a job runs: the dialog lists the jobs by build name and Stop and quit asks the backend to quit.
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { invoke } from '@tauri-apps/api/core';
 import { App } from '../App';
@@ -71,8 +71,11 @@ describe('quit guard', () => {
     render(<App router={createAppRouter(createMemoryHistory({ initialEntries: ['/settings'] }))} />);
     await waitFor(() => expect(handlers.has('close-requested')).toBe(true));
     handlers.get('close-requested')!({ payload: [{ kind: 'index', what: 'syn-1' }] });
-    expect(await screen.findByRole('dialog', { name: 'Stop it and quit?' })).toHaveTextContent('Indexing Synthetic one');
-    fireEvent.click(screen.getByRole('button', { name: 'Stop and quit' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Stop it and quit?' });
+    expect(dialog).toHaveTextContent('Indexing Synthetic one');
+    // `hidden`: when focus hasn't reached the dialog yet, tabster's timer can mark it aria-hidden in jsdom (seen when
+    // every test file runs at once); a browser moves focus in first
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Stop and quit', hidden: true }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('quit_app'));
   });
 });
