@@ -359,6 +359,11 @@ usual install folders by itself; Settings → Map lets you choose another one pe
 shows the tiles and every marker. Models that are encrypted in your install appear as grey boxes and are counted
 in the corner, since encrypted content can't be read.
 
+**Accuracy.** Open-world areas and fixed scenes are drawn from the client files as placed. Dungeons are best effort:
+the server assembles their layouts and picks their quest, theme and variant layers when a run starts, and those
+rules aren't in the client data. The map shows each dungeon's tiles, layers and entrances, but not necessarily the
+arrangement or props you'll see in a given run.
+
 ### 11. Look at textures
 
 **Textures** lists the build's texture files; type part of a name or an SNO ID, or keep only atlases (icon sheets
