@@ -198,9 +198,9 @@ pub fn is_newer(current: &str, release: &Release) -> bool {
 
 // ---------- in-app install ----------
 
-/// The public half of the key release installers are signed with (`tauri signer`, minisign, base64-wrapped as
-/// Tauri writes it). Empty until the release key exists: the app then keeps opening the release page instead.
-pub const UPDATE_PUBLIC_KEY: &str = "";
+/// The public half of the key release installers are signed with (`tauri signer`, minisign key 532C33D28374A4AF,
+/// base64-wrapped as Tauri writes it). A release without a `.sig` next to its installer still opens the release page.
+pub const UPDATE_PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDUzMkMzM0QyODM3NEE0QUYKUldTdnBIU0Qwak1zVTFXSHhxbVdjVFhyRFd0UmxzbnZxdVlCdlhGREtmRTNnUVdmTW9oZDNJem4K";
 
 /// One file attached to a release.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -330,6 +330,19 @@ pub fn is_portable(exe_dir: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_release_key_can_be_read() {
+        let text = String::from_utf8(base64_decode(UPDATE_PUBLIC_KEY).unwrap()).unwrap();
+        assert!(
+            text.starts_with(
+                "untrusted comment: minisign public key: 532C33D28374A4AF
+"
+            ),
+            "{text}"
+        );
+        minisign_verify::PublicKey::decode(&text).expect("a minisign public key");
+    }
 
     fn v(s: &str) -> Version {
         Version::parse(s).unwrap()
