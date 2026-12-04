@@ -25,6 +25,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       'Detective → Emotes: quest steps that wait for an emote, where to stand (with a map button) and what happens next, plus steps unlocked by emote conditions.',
       "Detective → Dormant interactables: placed gizmos, portals and global markers that wait on a condition, each with a verdict (can't be met yet, season or date, the server decides, nothing rules it out) and its evidence.",
       'Area history: what changed at one place, build by build (a marker set or scene on its History tab, or the area on the map): markers added, removed or moved, or "no change".',
+      'Map → Your pins: put your own list of places on the map from pasted rows or a CSV file (strongholds, waypoints, places, actors, files or coordinates), review what matched, colour, label or connect pins by a column, and export or import a layer.',
       `Map → What's near this?: everything placed around a spot on every layer (off ones too), with distance, height, layer and gates, a small plot, and what lies along the object's facing line. Also on placement rows.`,
       'File page → Unusual tab: what sets a file apart, as cards: fields few files of its group fill in, words almost no other text uses, and lists sized unlike its closest siblings.',
       'File page → Versions tab: books, signs, doors and portals that stand on one spot under different conditions, side by side with the rule that picks each one and its full text.',

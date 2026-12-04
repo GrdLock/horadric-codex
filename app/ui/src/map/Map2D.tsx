@@ -8,6 +8,7 @@ import type { Area, OverviewMarker, Region, WorldOverview } from './api';
 import { markerTip, stackAt } from './globals';
 import { useCanvas2D, type PointerInfo } from './useCanvas2D';
 import type { Minimaps } from './useMinimaps';
+import type { PinDrawing, PinMark } from './pins';
 import {
   areaAround,
   compassDirs,
@@ -70,6 +71,10 @@ function Tooltip({ tip }: { tip: Tip | null }) {
       {tip.text}
     </div>
   );
+}
+
+function pinTip(m: PinMark): string {
+  return `${m.label || 'Your pin'}\nx ${m.p[0].toFixed(1)}, y ${m.p[1].toFixed(1)} (click for details)`;
 }
 
 /** A place found with "Find a place": the tiles it covers (lower-left corners) and its global markers. */
@@ -218,6 +223,77 @@ function onTile(keys: Set<string>, x: number, y: number): boolean {
   return keys.has(`${Math.floor(x / TILE) * TILE},${Math.floor(y / TILE) * TILE}`);
 }
 
+/** Your pins on a map: what to draw, which one is picked, and what a click does. */
+export interface PinsOnMap {
+  drawing: PinDrawing;
+  selected: string | null;
+  onPick: (m: PinMark | null) => void;
+}
+
+/** Draws your pins (a coloured head on a short needle, lines first) and returns their head positions for picking. */
+function drawPinMarks(ctx: CanvasRenderingContext2D, v: View, pins: PinsOnMap, w: number, h: number, dpr: number): Float32Array {
+  const { marks, lines } = pins.drawing;
+  ctx.save();
+  for (const l of lines) {
+    ctx.beginPath();
+    l.points.forEach(([x, y], k) => {
+      const [X, Y] = toScreen(v, x, y);
+      if (k === 0) ctx.moveTo(X, Y);
+      else ctx.lineTo(X, Y);
+    });
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 4 * dpr;
+    ctx.stroke();
+    ctx.strokeStyle = l.colour;
+    ctx.lineWidth = 2 * dpr;
+    ctx.stroke();
+  }
+  const heads = new Float32Array(marks.length * 2);
+  const r = 5.5 * dpr;
+  const visible: number[] = [];
+  marks.forEach((m, k) => {
+    const [X, Y] = toScreen(v, m.p[0], m.p[1]);
+    const top = Y - 16 * dpr;
+    heads[k * 2] = X;
+    heads[k * 2 + 1] = top;
+    if (X < -20 || top < -20 || X > w + 20 || Y > h + 20) return;
+    visible.push(k);
+    const picked = m.key === pins.selected;
+    ctx.beginPath();
+    ctx.moveTo(X, Y);
+    ctx.lineTo(X, top + r);
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2 * dpr;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(X, top, picked ? r * 1.3 : r, 0, Math.PI * 2);
+    ctx.fillStyle = m.colour;
+    ctx.fill();
+    ctx.strokeStyle = picked ? '#fff' : '#111';
+    ctx.lineWidth = (picked ? 2.5 : 1.5) * dpr;
+    ctx.stroke();
+  });
+  // labels while few enough are on screen to read
+  if (visible.length <= 150) {
+    ctx.font = `${11 * dpr}px "Segoe UI", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3 * dpr;
+    ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+    for (const k of visible) {
+      const m = marks[k];
+      if (!m.label) continue;
+      const X = heads[k * 2] + r + 4 * dpr;
+      const Y = heads[k * 2 + 1];
+      ctx.strokeText(m.label, X, Y);
+      ctx.fillStyle = '#f2eee6';
+      ctx.fillText(m.label, X, Y);
+    }
+  }
+  ctx.restore();
+  return heads;
+}
+
 // ---- world mode ------------------------------------------------------------------------------------------
 
 export interface WorldMap2DProps {
@@ -238,6 +314,8 @@ export interface WorldMap2DProps {
   selectedGlobal?: number | null;
   /** A click on a global marker picks it (instead of opening the tiles around it). */
   onPickGlobal?: (m: OverviewMarker | null) => void;
+  /** Your pins in this world. */
+  pins?: PinsOnMap | null;
 }
 
 /** A global marker drawn over an area's own markers: a diamond in its data type's colour. */
@@ -277,12 +355,14 @@ export function WorldMap2D({
   showRegions = false,
   selectedGlobal = null,
   onPickGlobal,
+  pins,
 }: WorldMap2DProps) {
   const styles = useStyles();
   const [tip, setTip] = useState<Tip | null>(null);
   const hover = useRef<[number, number] | null>(null);
   const hoveredRegion = useRef(-1);
   const markerXY = useRef<Float32Array>(new Float32Array(0));
+  const pinXY = useRef<Float32Array>(new Float32Array(0));
   const regions = useMemo(() => overview.regions ?? [], [overview]);
   const tileKeys = useMemo(() => new Set(overview.tiles.map((t) => `${t.x},${t.y}`)), [overview]);
   const framed = place ? placeBounds(place) : null;
@@ -375,6 +455,7 @@ export function WorldMap2D({
       }
     });
     markerXY.current = xy;
+    pinXY.current = pins ? drawPinMarks(ctx, v, pins, w, h, dpr) : new Float32Array(0);
     if (hover.current) {
       const a = areaAround(hover.current[0], hover.current[1], areaSize);
       ctx.beginPath();
@@ -399,6 +480,11 @@ export function WorldMap2D({
     hoveredRegion.current = showRegions ? regions.findIndex((r) => inPolygon(r.points, x, y)) : -1;
     redraw();
     const dpr = window.devicePixelRatio || 1;
+    const pi = pins ? nearest(pinXY.current, p.X, p.Y, 9 * dpr) : -1;
+    if (pi >= 0 && pins) {
+      setTip({ x: p.cssX, y: p.cssY, text: pinTip(pins.drawing.marks[pi]) });
+      return;
+    }
     const i = nearest(markerXY.current, p.X, p.Y, 8 * dpr);
     if (i >= 0) {
       const m = overview.markers[i];
@@ -417,6 +503,10 @@ export function WorldMap2D({
   };
 
   const onClick = (p: PointerInfo, v: View) => {
+    if (pins) {
+      const i = nearest(pinXY.current, p.X, p.Y, 9 * (window.devicePixelRatio || 1));
+      if (i >= 0) return pins.onPick(pins.drawing.marks[i]);
+    }
     if (onPickGlobal) {
       const i = nearest(markerXY.current, p.X, p.Y, 8 * (window.devicePixelRatio || 1));
       if (i >= 0) return onPickGlobal(overview.markers[i]);
@@ -428,7 +518,7 @@ export function WorldMap2D({
 
   const fitKey = `world:${overview.world}:${framed ? (placeKey ?? 'place') : ''}`;
   const { canvasRef, redraw } = useCanvas2D({ bounds, draw, onHover, onClick, fitKey, rot });
-  useEffect(redraw, [minimaps.version, areaSize, place, showRegions, selectedGlobal, redraw]);
+  useEffect(redraw, [minimaps.version, areaSize, place, showRegions, selectedGlobal, pins, redraw]);
 
   return (
     <div className={styles.box}>
@@ -464,6 +554,8 @@ export interface AreaMap2DProps {
   globals?: OverviewMarker[];
   selectedGlobal?: number | null;
   onPickGlobal?: (m: OverviewMarker | null) => void;
+  /** Your pins in this world. */
+  pins?: PinsOnMap | null;
 }
 
 /** A map pin whose point is at (X, Y): a gold head on a short needle, drawn over the markers. */
@@ -501,8 +593,9 @@ function inTiles(area: Area, x: number, y: number): boolean {
 export function AreaMap2D(props: AreaMap2DProps) {
   const { area, minimaps, on, showMinimap, showOutlines, staticXY, query, selected, onSelect, worldName, pin, place, rot = false } =
     props;
-  const { globals, selectedGlobal = null, onPickGlobal } = props;
+  const { globals, selectedGlobal = null, onPickGlobal, pins } = props;
   const globalXY = useRef<Float32Array>(new Float32Array(0));
+  const pinXY = useRef<Float32Array>(new Float32Array(0));
   const styles = useStyles();
   const [tip, setTip] = useState<Tip | null>(null);
   const shownXY = useRef<{ xy: Float32Array; index: Int32Array }>({ xy: new Float32Array(0), index: new Int32Array(0) });
@@ -609,6 +702,7 @@ export function AreaMap2D(props: AreaMap2DProps) {
       drawGlobal(ctx, X, Y, r * 1.5, markerColour(m.data), m.index === selectedGlobal, dpr);
     });
     globalXY.current = gxy;
+    pinXY.current = pins ? drawPinMarks(ctx, v, pins, w, h, dpr) : new Float32Array(0);
     if (pin) drawPin(ctx, ...toScreen(v, pin[0], pin[1]), dpr);
     drawCompass(ctx, v, h, dpr);
   };
@@ -632,8 +726,12 @@ export function AreaMap2D(props: AreaMap2DProps) {
     return globals[g];
   };
 
+  const pinAt = (p: PointerInfo) => (pins ? nearest(pinXY.current, p.X, p.Y, 9 * (window.devicePixelRatio || 1)) : -1);
+
   const onHover = (p: PointerInfo | null) => {
     if (!p) return setTip(null);
+    const pi = pinAt(p);
+    if (pi >= 0 && pins) return setTip({ x: p.cssX, y: p.cssY, text: pinTip(pins.drawing.marks[pi]) });
     const i = pick(p);
     const g = pickGlobal(p, i);
     if (g) {
@@ -651,6 +749,8 @@ export function AreaMap2D(props: AreaMap2DProps) {
   };
 
   const onClick = (p: PointerInfo) => {
+    const pi = pinAt(p);
+    if (pi >= 0 && pins) return pins.onPick(pins.drawing.marks[pi]);
     const i = pick(p);
     const g = pickGlobal(p, i);
     onPickGlobal?.(g);
@@ -672,6 +772,7 @@ export function AreaMap2D(props: AreaMap2DProps) {
     place,
     globals,
     selectedGlobal,
+    pins,
     redraw,
   ]);
 

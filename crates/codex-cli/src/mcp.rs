@@ -703,6 +703,24 @@ const TOOLS: &[Tool] = &[
         args: &[BUILD, KEY],
     },
     Tool {
+        name: "pins_match",
+        description: "Matches place names to map spots, as the Map's pin layers do: strongholds (by in-game name, placed at their subzone, linked to their quest), waypoints (by their level area's in-game name), worlds/subzones/level areas/scenes (by name or in-game name), placed actors (global markers), a file key (SNO or Group/Name) or coordinates 'x,y' (with world). Each name gets matched / ambiguous / unmatched and its candidate spots (world, x/y/z, the file and links).",
+        command: &["pins", "match"],
+        args: &[
+            BUILD,
+            opt(
+                "world",
+                Kind::Str,
+                "--world",
+                "World for bare coordinates; its matches come first.",
+            ),
+            Arg {
+                kind: Kind::List,
+                ..pos("names", "Place names, file names or coordinates.")
+            },
+        ],
+    },
+    Tool {
         name: "area_history",
         description: "What changed at one place, build by build, across every indexed build (oldest first): a marker set (set, by name), a scene with all its layer sets (scene), or a box of a world (world + box 'x0,y0,x1,y1'). Each build lists its marker count and most common kinds; each step says 'no change' or what was added, removed (with nIDs), moved or changed, per set. Uses the marker diff; a box compares the placed actors and prefabs inside it.",
         command: &["area-history"],

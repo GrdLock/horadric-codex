@@ -2369,3 +2369,83 @@ export async function detectiveCalendar(buildId: string): Promise<CalendarReport
   requireTauri();
   return invoke<CalendarReport>('detective_calendar', { buildId });
 }
+
+// ---- your pins ----
+
+/** A file a pin links to. */
+export interface PinRef {
+  sno: number;
+  group: string;
+  name: string;
+  display?: string | null;
+}
+
+/** Where a pin row landed. */
+export interface PinSpot {
+  kind: 'coordinates' | 'file' | 'stronghold' | 'waypoint' | 'place' | 'actor';
+  label: string;
+  world: number;
+  worldName: string;
+  p: [number, number, number];
+  target?: PinRef | null;
+  links: PinRef[];
+}
+
+export interface Pin {
+  values: string[];
+  /** null while unmatched (the row is kept). */
+  spot?: PinSpot | null;
+}
+
+export interface PinLayer {
+  format?: string;
+  /** Empty for a new layer (the save gives it one). */
+  id: string;
+  name: string;
+  on: boolean;
+  columns: string[];
+  keyColumn: number;
+  pins: Pin[];
+  colorBy?: number | null;
+  labelBy?: number | null;
+  connectBy?: number | null;
+  created?: number;
+}
+
+export interface PinRowMatch {
+  row: number;
+  query: string;
+  status: 'matched' | 'ambiguous' | 'unmatched';
+  candidates: PinSpot[];
+}
+
+export async function pinsList(): Promise<PinLayer[]> {
+  requireTauri();
+  return invoke<PinLayer[]>('pins_list');
+}
+
+export async function pinsSave(layer: PinLayer): Promise<PinLayer> {
+  requireTauri();
+  return invoke<PinLayer>('pins_save', { layer });
+}
+
+export async function pinsDelete(id: string): Promise<void> {
+  requireTauri();
+  return invoke<void>('pins_delete', { id });
+}
+
+export async function pinsImport(text: string): Promise<PinLayer> {
+  requireTauri();
+  return invoke<PinLayer>('pins_import', { text });
+}
+
+export async function pinsExport(layer: PinLayer): Promise<string> {
+  requireTauri();
+  return invoke<string>('pins_export', { layer });
+}
+
+/** Matches pin keys to spots; `world` places bare coordinates and orders candidates. */
+export async function pinsMatch(buildId: string, keys: string[], world?: number | null): Promise<PinRowMatch[]> {
+  requireTauri();
+  return invoke<PinRowMatch[]>('pins_match', { buildId, keys, world: world ?? null });
+}

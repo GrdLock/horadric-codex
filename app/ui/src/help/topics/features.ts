@@ -148,6 +148,23 @@ export const FEATURE_TOPICS: Record<string, HelpTopic> = {
     ],
     tryThis: { text: 'Change the radius and watch the list grow.', target: 'near-spot' },
   },
+  'map.pins': {
+    title: 'Your pins',
+    looking: [
+      'Layers of your own rows drawn on the map: one column names a spot, the other columns are your notes.',
+      `A spot can be a stronghold, waypoint, place or [[actor|actor]] by its in-game name, a [[file|file]] (an SNO or Group/Name), or coordinates in the open world.`,
+    ],
+    can: [
+      'Paste rows or open a CSV or TSV file, then review rows that matched several spots or none.',
+      'Colour, label or connect pins by one of your columns.',
+      'Export a layer as one file to share, and import one.',
+    ],
+    tells: [
+      'Where a list of places from a guide or a spreadsheet sits, such as an invented route through Test Keep.',
+      'Which rows the game data has no spot for.',
+    ],
+    tryThis: { text: 'Click New, paste a few place names and press Next.', target: 'map-pins' },
+  },
   'entity.unusual': {
     title: 'File: Unusual',
     looking: [

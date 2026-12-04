@@ -74,6 +74,8 @@ hcodex area-history --set "Example_Tile (Game)"                         # what c
 hcodex area-history --world World_Example --box 0,0,96,96
 hcodex near-spot --world World_Example --at 120,-40 --radius 20         # everything placed near a spot
 hcodex near-spot --set "Zone_Example (Game)" --marker 12                # near a marker, with its facing line
+hcodex pins list                                                       # your saved pin layers
+hcodex pins match "Test Keep" "120, -40" --world World_Example         # where pin rows would land
 hcodex dormant --verdict blocked --vs "3.2.4 live" --build "3.3.0 live"  # placed things waiting on a condition
 hcodex tripwire                                                        # your tripwires, newest build vs the one before
 hcodex tripwire --add '{"kind":"refCount","file":"Item/Example","rule":{"rule":"zero"}}' --note "why"

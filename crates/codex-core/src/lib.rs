@@ -39,6 +39,7 @@ pub mod noise;
 pub mod notebook;
 pub mod paths;
 pub mod patterns;
+pub mod pins;
 pub mod placement;
 pub mod registry;
 pub mod reports;

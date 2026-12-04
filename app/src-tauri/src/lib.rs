@@ -1414,6 +1414,59 @@ fn app_home() -> CmdResult<PathBuf> {
     paths::app_data_dir().ok_or_else(|| "Can't find the app data folder.".to_owned())
 }
 
+// ---- Your pins ----
+
+#[tauri::command]
+async fn pins_list() -> CmdResult<Vec<codex_core::pins::PinLayer>> {
+    blocking(move || codex_core::pins::list(&app_home()?).map_err(anyhow_err)).await
+}
+
+#[tauri::command]
+async fn pins_save(layer: codex_core::pins::PinLayer) -> CmdResult<codex_core::pins::PinLayer> {
+    blocking(move || codex_core::pins::save(&app_home()?, layer).map_err(anyhow_err)).await
+}
+
+#[tauri::command]
+async fn pins_delete(id: String) -> CmdResult<()> {
+    blocking(move || codex_core::pins::remove(&app_home()?, &id).map_err(anyhow_err)).await
+}
+
+/// Saves an exported layer file's text as a new layer.
+#[tauri::command]
+async fn pins_import(text: String) -> CmdResult<codex_core::pins::PinLayer> {
+    blocking(move || codex_core::pins::import(&app_home()?, &text).map_err(anyhow_err)).await
+}
+
+/// A layer as the text of one file to share.
+#[tauri::command]
+async fn pins_export(layer: codex_core::pins::PinLayer) -> CmdResult<String> {
+    blocking(move || codex_core::pins::export(&layer).map_err(anyhow_err)).await
+}
+
+/// Matches pin keys (place names, file names, coordinates) to spots; `world` places bare coordinates.
+#[tauri::command]
+async fn pins_match(
+    cache: State<'_, Arc<PlacementCache>>,
+    build_id: String,
+    keys: Vec<String>,
+    world: Option<i64>,
+) -> CmdResult<Vec<codex_core::pins::RowMatch>> {
+    let cache = cache.inner().clone();
+    blocking(move || {
+        let (conn, root) = open_build(&build_id)?;
+        let globals = placement::global_markers_of(&conn, &root, &cache).map_err(anyhow_err)?;
+        codex_core::pins::match_rows(
+            &conn,
+            &root,
+            globals.as_deref().map(Vec::as_slice),
+            world,
+            &keys,
+        )
+        .map_err(anyhow_err)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn notebook_list() -> CmdResult<Vec<notebook::NotebookInfo>> {
     blocking(move || notebook::list(&app_home()?).map_err(anyhow_err)).await
@@ -2665,6 +2718,12 @@ pub fn run() {
             entity_versions,
             entity_implied,
             entity_unusual,
+            pins_list,
+            pins_save,
+            pins_delete,
+            pins_import,
+            pins_export,
+            pins_match,
             map_near_spot,
             tripwires_check,
             tripwire_capture,

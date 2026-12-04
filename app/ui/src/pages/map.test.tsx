@@ -16,6 +16,9 @@ vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
   listBuilds: vi.fn(),
   resolveEntity: vi.fn(),
+  pinsList: vi.fn(),
+  pinsMatch: vi.fn(),
+  pinsSave: vi.fn(),
 }));
 
 vi.mock('../map/api', async (importOriginal) => ({
@@ -35,9 +38,11 @@ vi.mock('../map/api', async (importOriginal) => ({
 }));
 
 vi.mock('../map/Map2D', () => ({
-  WorldMap2D: ({ overview, areaSize, onPickArea, place, onPickGlobal }: WorldMap2DProps) => (
+  WorldMap2D: ({ overview, areaSize, onPickArea, place, onPickGlobal, pins }: WorldMap2DProps) => (
     <div data-testid="world-map">
       {overview.name} · {areaSize}
+      <span data-testid="pins">{pins ? pins.drawing.marks.map((m) => m.label).join(',') : 'none'}</span>
+      <button onClick={() => pins?.onPick(pins.drawing.marks[0])}>pick pin</button>
       <span data-testid="world-place">{place ? `${place.tiles.length} tiles` : 'none'}</span>
       <button onClick={() => onPickArea(-288, -96, areaSize)}>pick area</button>
       <button onClick={() => onPickGlobal?.(overview.markers[0])}>pick global</button>
@@ -233,6 +238,7 @@ beforeEach(() => {
   vi.mocked(mapApi.mapWorldOverview).mockResolvedValue(overview);
   vi.mocked(mapApi.mapArea).mockResolvedValue(area);
   vi.mocked(mapApi.mapTextures).mockResolvedValue([]);
+  vi.mocked(api.pinsList).mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -361,6 +367,80 @@ describe('map page', () => {
     const toggle = await screen.findByRole('switch', { name: 'Its zone set is shown' });
     fireEvent.click(toggle);
     expect(screen.getByTestId('shown')).not.toHaveTextContent('zone:Test_Zone (Hidden)');
+  });
+
+  test('your pins: a layer draws in its world; a picked pin shows your columns and the spot', async () => {
+    const spot: api.PinSpot = {
+      kind: 'stronghold',
+      label: 'Stronghold Test Keep',
+      world: 9001,
+      worldName: 'Test_World',
+      p: [-200, -50, 2],
+      target: { sno: 9300, group: 'Quest', name: 'CMP_Test_Keep', display: 'Test Keep' },
+      links: [{ sno: 9301, group: 'Subzone', name: 'Test_Zone' }],
+    };
+    vi.mocked(api.pinsList).mockResolvedValue([
+      {
+        id: 'route-1',
+        name: 'Route',
+        on: true,
+        columns: ['Place', 'Step'],
+        keyColumn: 0,
+        labelBy: 0,
+        pins: [
+          { values: ['Test Keep', '1'], spot },
+          { values: ['Other World Spot', '2'], spot: { ...spot, world: 9002, worldName: 'Test_Small_World' } },
+          { values: ['Nowhere', '3'], spot: null },
+        ],
+      },
+    ]);
+    const router = renderAt('/map?world=9001');
+    expect(await screen.findByTestId('pins')).toHaveTextContent('Test Keep');
+    expect(screen.getByTestId('pins')).not.toHaveTextContent('Other World Spot');
+    const section = screen.getByRole('region', { name: 'Your pins' });
+    expect(within(section).getByText('Route (1 here)')).toBeInTheDocument();
+    expect(within(section).getByText(/Also in Test_Small_World \(1\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'pick pin' }));
+    const card = await screen.findByRole('region', { name: 'Your pin' });
+    expect(within(card).getByText('Step')).toBeInTheDocument();
+    expect(within(card).getByText(/Stronghold Test Keep · Test_World/)).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: 'Show the area' }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ world: 9001, px: -200, py: -50 }));
+  });
+
+  test('a new pin layer: paste rows, pick a spot for an ambiguous one, save', async () => {
+    const at = (x: number): api.PinSpot => ({
+      kind: 'place',
+      label: 'Level area Test Field',
+      world: 9001,
+      worldName: 'Test_World',
+      p: [x, 0, 0],
+      links: [],
+    });
+    vi.mocked(api.pinsMatch).mockResolvedValue([
+      { row: 0, query: 'Test Keep', status: 'matched', candidates: [at(10)] },
+      { row: 1, query: 'Test Field', status: 'ambiguous', candidates: [at(20), at(30)] },
+      { row: 2, query: 'Nowhere', status: 'unmatched', candidates: [] },
+    ]);
+    vi.mocked(api.pinsSave).mockImplementation(async (l) => ({ ...l, id: 'new-1' }));
+    renderAt('/map?world=9001');
+    const section = await screen.findByRole('region', { name: 'Your pins' });
+    fireEvent.click(within(section).getByRole('button', { name: 'New' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Rows to pin', hidden: true }), {
+      target: { value: 'Place,Note\nTest Keep,start\nTest Field,"two, maybe"\nNowhere,lost' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Next', hidden: true }));
+    await waitFor(() => expect(api.pinsMatch).toHaveBeenCalledWith('test-build', ['Test Keep', 'Test Field', 'Nowhere'], 9001));
+    expect(await within(dialog).findByText(/1 matched · 1 to pick · 1 without a match · 2 of 3/)).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Spot for row 2', hidden: true }), { target: { value: '1' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save layer', hidden: true }));
+    await waitFor(() => expect(api.pinsSave).toHaveBeenCalled());
+    const saved = vi.mocked(api.pinsSave).mock.calls[0][0];
+    expect(saved.columns).toEqual(['Place', 'Note']);
+    expect(saved.keyColumn).toBe(0);
+    expect(saved.pins.map((p) => p.spot?.p[0] ?? null)).toEqual([10, 30, null]);
+    expect(saved.pins[1].values).toEqual(['Test Field', 'two, maybe']);
   });
 
   test('a link can select a global marker in the area', async () => {

@@ -60,6 +60,9 @@ import { markersIn, stackAt, zoneKeyOf } from '../map/globals';
 import { MarkerCard } from '../map/MarkerCard';
 import { coverageLine } from '../map/CoverageReport';
 import { placeOnMap } from '../map/links';
+import { PinCard, PinsSection, usePinLayers } from '../map/PinLayers';
+import { pinDrawing, type PinMark } from '../map/pins';
+import type { PinsOnMap } from '../map/Map2D';
 import { useMinimaps } from '../map/useMinimaps';
 import { pickedFromLabel, type Picked } from '../map/pick';
 import { NearSpotDialog } from '../map/NearSpot';
@@ -583,6 +586,7 @@ function AreaPanel({
   pin,
   onClearPin,
   top,
+  bottom,
   rot,
   setRot,
 }: {
@@ -603,6 +607,8 @@ function AreaPanel({
   onClearPin: () => void;
   /** Shown first (the found place). */
   top?: ReactNode;
+  /** Shown after the toggles (your pins). */
+  bottom?: ReactNode;
   rot: boolean;
   setRot: (v: boolean) => void;
 }) {
@@ -767,6 +773,7 @@ function AreaPanel({
         </Section>
       )}
 
+      {bottom}
       <Caption1 className={styles.muted}>
         {area.instanceCount.toLocaleString()} placed instances · {area.labels.length.toLocaleString()} markers ·{' '}
         {area.tiles.length} {area.tiles.length === 1 ? 'tile' : 'tiles'} · built in {(area.buildMs / 1000).toFixed(1)} s
@@ -974,6 +981,21 @@ export function MapPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [areaKey, overviewQuery.data]);
 
+  // your pins in the world that is open (world map or world tiles)
+  const { layers: pinLayers } = usePinLayers();
+  const pinWorld = spec ? (spec.kind === 'world' ? spec.world : undefined) : worldMode ? search.world : undefined;
+  const [pickedPin, setPickedPin] = useState<string | null>(null);
+  const drawing = useMemo(() => pinDrawing(pinLayers, pinWorld), [pinLayers, pinWorld]);
+  const pinsOnMap = useMemo<PinsOnMap | null>(
+    () =>
+      drawing.marks.length || drawing.lines.length
+        ? { drawing, selected: pickedPin, onPick: (m: PinMark | null) => setPickedPin(m?.key ?? null) }
+        : null,
+    [drawing, pickedPin],
+  );
+  const pickedMark = pickedPin ? drawing.marks.find((m) => m.key === pickedPin) : undefined;
+  const pickedLayer = pickedMark ? pinLayers.find((l) => l.id === pickedMark.layer) : undefined;
+
   const sceneryQuery = useQuery({
     queryKey: ['map-instances', buildId, spec],
     queryFn: () => mapAreaInstances(buildId!, spec!),
@@ -1070,6 +1092,42 @@ export function MapPage() {
       }
     />
   ) : null;
+
+  const pinSpot = pickedLayer && pickedMark ? pickedLayer.pins[pickedMark.row]?.spot : undefined;
+  const pinCard =
+    pickedLayer && pickedMark ? (
+      <PinCard
+        layer={pickedLayer}
+        row={pickedMark.row}
+        onClose={() => setPickedPin(null)}
+        onOpen={openEntity}
+        onShowArea={
+          pinSpot
+            ? () => go({ ...placeOnMap(buildId, pinSpot.world, { x: pinSpot.p[0], y: pinSpot.p[1], z: pinSpot.p[2] }), build: search.build })
+            : undefined
+        }
+        on3d={
+          pinSpot
+            ? () =>
+                go({
+                  ...placeOnMap(buildId, pinSpot.world, { x: pinSpot.p[0], y: pinSpot.p[1], z: pinSpot.p[2] }),
+                  build: search.build,
+                  view: '3d',
+                })
+            : undefined
+        }
+        onNear={
+          pinSpot
+            ? () =>
+                setNear({
+                  query: { world: pinSpot.world, at: [pinSpot.p[0], pinSpot.p[1], pinSpot.p[2]] },
+                  title: pickedMark.label || pinSpot.label,
+                })
+            : undefined
+        }
+      />
+    ) : null;
+  const pinsSection = <PinsSection buildId={buildId} world={pinWorld} />;
 
   /** The 2D canvas as shown, as a notebook picture. */
   const mapPicture = (caption: string) => async () => {
@@ -1185,6 +1243,7 @@ export function MapPage() {
                 globals={areaGlobals}
                 selectedGlobal={global?.index ?? null}
                 onPickGlobal={pickGlobal}
+                pins={spec.kind === 'world' ? pinsOnMap : null}
               />
             ) : canTexture ? (
               <Suspense
@@ -1255,10 +1314,12 @@ export function MapPage() {
               onClearPin={() => go(noPin, true)}
               rot={!prefs.rawAxes}
               setRot={(v) => setPrefs({ rawAxes: !v })}
+              bottom={spec.kind === 'world' ? pinsSection : null}
               top={
                 <>
                   {spec.kind === 'world' ? placeInfo : null}
                   {markerCard}
+                  {pinCard}
                   {spec.kind === 'world' && (
                     <Button size="small" icon={<HistoryRegular />} onClick={() => setAreaHistoryOpen(true)} data-help="map-area-history">
                       History of this area
@@ -1380,10 +1441,12 @@ export function MapPage() {
               placeKey={String(search.place)}
               selectedGlobal={global?.index ?? null}
               onPickGlobal={pickGlobal}
+              pins={pinsOnMap}
             />
             <aside className={styles.panel} aria-label="World">
               {placeInfo}
               {markerCard}
+              {pinCard}
               <Section title={overview.name}>
                 <Caption1 className={styles.muted}>
                   {overview.tiles.length.toLocaleString()} tiles · {overview.markers.length.toLocaleString()} global markers
@@ -1419,11 +1482,15 @@ export function MapPage() {
                   </div>
                 ))}
               </Section>
+              {pinsSection}
               {worldMinimaps.unavailable && (
                 <Caption1 className={styles.muted}>Minimaps not shown: {worldMinimaps.unavailable}</Caption1>
               )}
             </aside>
           </div>
+        )}
+        {near && buildId && (
+          <NearSpotDialog buildId={buildId} query={near.query} title={near.title} onClose={() => setNear(null)} onOpen={openEntity} />
         )}
       </div>
     );

@@ -65,6 +65,29 @@ notebook** saves the list as a table.
 **History of this area** in the side panel shows what changed in the area on screen, build by build (see
 [Area history](compare.md#area-history)).
 
+## Your pins
+
+**Your pins** in the side panel puts your own list of places on the map, for example a route from a guide or a
+spreadsheet of spots to check. Press **New**, then paste rows with a header line or open a CSV or TSV file. One column
+names the spot; the others are your notes and show on the pin's card.
+
+A spot can be:
+
+- a stronghold, waypoint, place (world, zone, area or scene) or placed actor, by its in-game name or file name;
+- a file, by its SNO or Group/Name;
+- coordinates such as `120, -45`, placed in the world that is open.
+
+**Next** matches every row and shows a review: rows that matched one spot, rows that match several (pick one, or
+leave it off the map) and rows with no match. Unmatched rows stay in the layer, and a layer's **Settings…** can match
+them again later, for example against a newer build.
+
+Each layer can **colour**, **label** or **connect** its pins by one of your columns (connecting goes in that column's
+order, numbers by value). Pins show on the world map and on world areas in 2D. Click one for your columns, the spot it
+matched, links to its files, **Show the area**, **Open in 3D** and **What's near this?**.
+
+Layers are saved in the `pins` folder of the app data folder. **Export…** writes a layer as one file to share, and
+**Import** adds one as a new layer.
+
 ## What needs an install
 
 Minimaps, scenery, 3D and textures need a Diablo IV install (live or PTR) of the same version as the build.

@@ -227,6 +227,12 @@ enum Command {
         #[arg(long)]
         remove: Option<String>,
     },
+    /// Your own map pins: `pins match <names…>` matches place names, file names or coordinates to spots (strongholds,
+    /// waypoints, places, placed actors); `pins list` prints the saved layers.
+    Pins {
+        #[command(subcommand)]
+        command: PinsCommand,
+    },
     /// What changed at one place, build by build, across every indexed build: a marker set (--set), a scene with
     /// its layer sets (--scene), or a box of a world (--world and --box x0,y0,x1,y1). Uses the marker diff.
     AreaHistory {
@@ -639,6 +645,21 @@ enum Command {
         /// Only these meta folders and packs, comma-separated (e.g. `Quest,StringList`), for tests.
         #[arg(long)]
         only: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum PinsCommand {
+    /// The saved pin layers.
+    List,
+    /// Matches place names, file names (Group/Name, SNO) or coordinates (x,y with --world) to spots.
+    Match {
+        names: Vec<String>,
+        /// The world for bare coordinates; its matches come first.
+        #[arg(long)]
+        world: Option<String>,
+        #[arg(long)]
+        build: Option<String>,
     },
 }
 
@@ -1533,6 +1554,30 @@ fn run(cli: Cli) -> Result<String> {
             dormant::filter(&mut r, verdict, new, pattern.as_ref(), text.as_deref());
             serde_json::to_string_pretty(&dormant::page(r, offset, limit))?
         }
+        Command::Pins { command } => match command {
+            PinsCommand::List => {
+                let home = paths::app_data_dir().context("no app data folder")?;
+                serde_json::to_string_pretty(&codex_core::pins::list(&home)?)?
+            }
+            PinsCommand::Match {
+                names,
+                world,
+                build,
+            } => {
+                let (b, conn) = open_build(build.as_deref())?;
+                let root = src(&b)?;
+                let cache = codex_core::placement::PlacementCache::new();
+                let globals = codex_core::placement::global_markers_of(&conn, &root, &cache)?;
+                let world = world.map(|w| resolve_in(&conn, &w, "World")).transpose()?;
+                serde_json::to_string_pretty(&codex_core::pins::match_rows(
+                    &conn,
+                    &root,
+                    globals.as_deref().map(Vec::as_slice),
+                    world,
+                    &names,
+                )?)?
+            }
+        },
         Command::AreaHistory {
             set,
             scene,

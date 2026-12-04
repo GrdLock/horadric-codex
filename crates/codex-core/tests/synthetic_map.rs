@@ -631,3 +631,60 @@ fn lists_what_is_near_a_spot() {
     );
     assert!(nearspot::marker_spot(&conn, &src, 9010, 0).is_err());
 }
+
+#[test]
+fn matches_pin_rows_to_spots() {
+    use codex_core::pins;
+    let (_tmp, root, conn) = export();
+    let src = Source::folder(&root);
+    let keys: Vec<String> = [
+        "12, 34",
+        "Subzone/Test_Zone",
+        "test_isle_area",
+        "Test_Nowhere",
+        "",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let got = pins::match_rows(&conn, &src, None, Some(9001), &keys).unwrap();
+    type Row = (String, String, i64);
+    let summary: Vec<(&str, Vec<Row>)> = got
+        .iter()
+        .map(|m| {
+            (
+                m.status,
+                m.candidates
+                    .iter()
+                    .map(|c| {
+                        (
+                            c.kind.clone(),
+                            format!("{:.0},{:.0}", c.p[0], c.p[1]),
+                            c.world,
+                        )
+                    })
+                    .collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary[0],
+        (
+            "matched",
+            vec![("coordinates".into(), "12,34".into(), 9001)]
+        )
+    );
+    assert_eq!(summary[1].0, "matched", "{summary:?}");
+    assert_eq!(summary[1].1[0].0, "file");
+    assert_eq!(summary[1].1[0].2, 9001);
+    assert_eq!(
+        summary[2].0, "matched",
+        "a place by its name, case ignored: {summary:?}"
+    );
+    assert_eq!(summary[2].1[0].0, "place");
+    assert_eq!(summary[3], ("unmatched", vec![]));
+    assert_eq!(summary[4], ("unmatched", vec![]));
+    // bare coordinates need a world
+    let none = pins::match_rows(&conn, &src, None, None, &keys[..1]).unwrap();
+    assert_eq!(none[0].status, "unmatched");
+}
