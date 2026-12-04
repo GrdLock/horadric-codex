@@ -1746,6 +1746,22 @@ async fn detective_dormant(
     .await
 }
 
+/// Files tied to this one only by matching names (Referenced by → Also linked by name).
+#[tauri::command]
+async fn entity_implied(
+    build_id: String,
+    sno: i64,
+) -> CmdResult<Vec<codex_core::implied::ImpliedRow>> {
+    blocking(move || {
+        let (conn, _) = open_build(&build_id)?;
+        let rules = codex_core::dungeon::LinkRules::load(paths::app_data_dir().as_deref())
+            .map_err(anyhow_err)?;
+        let map = codex_core::implied::cached(&conn, rules).map_err(anyhow_err)?;
+        codex_core::implied::rows_for(&conn, &map, sno).map_err(anyhow_err)
+    })
+    .await
+}
+
 /// Markers on one spot picked by condition, in a MarkerSet or the sets placing an Actor (file page → Versions).
 #[tauri::command]
 async fn entity_versions(
@@ -2574,6 +2590,7 @@ pub fn run() {
             detective_emotes,
             detective_dormant,
             entity_versions,
+            entity_implied,
             tripwires_check,
             tripwire_capture,
             tripwire_evaluate,

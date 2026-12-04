@@ -25,8 +25,10 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       'Detective → Emotes: quest steps that wait for an emote, where to stand (with a map button) and what happens next, plus steps unlocked by emote conditions.',
       "Detective → Dormant interactables: placed gizmos, portals and global markers that wait on a condition, each with a verdict (can't be met yet, season or date, the server decides, nothing rules it out) and its evidence.",
       'File page → Versions tab: books, signs, doors and portals that stand on one spot under different conditions, side by side with the rule that picks each one and its full text.',
+      'Graph → Name links: dashed links between files tied only by their names (a world and its layer marker sets, a file and its string list, a conversation and its voice lines), each saying why; also listed under Referenced by.',
     ],
     improved: [
+      'Map coverage and the Dungeon view open much faster: a slow lookup over every reference now starts from the worlds.',
       'Compares redo their field diffs on their own after the noise rules change.',
       'Removing a build also removes its compares, map cache and install choice; its saved graph layouts only if you ask.',
       'Large graphs (1,500+ nodes) lay out in the background, so the page stays responsive while they settle.',

@@ -32,7 +32,8 @@ hcodex search "humming lantern" --build "3.3.0 live"
 hcodex get Quest/QST_Example --build "3.3.0 live"         # header, strings and references
 hcodex refs Actor/Example --in --build "3.3.0 live"       # who references it, per group
 hcodex graph QST_Example --depth 2 --build "3.3.0 live"
-hcodex path Quest/QST_Example LevelArea/Example --build "3.3.0 live"   # shortest reference chain
+hcodex path Quest/QST_Example LevelArea/Example --build "3.3.0 live"   # shortest reference chain (--implied: use name links)
+hcodex implied World/Example --build "3.3.0 live"                      # files tied to it only by name (graph: --no-implied)
 hcodex placements Actor/Example --explain --build "3.3.0 live"     # with the gating conditions in English
 hcodex cond Some_Condition --text --build "3.3.0 live"    # also: quest, entrances (aliases of logic)
 hcodex enums                                              # enum names in use; enum-set to rename one

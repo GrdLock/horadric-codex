@@ -8,8 +8,10 @@ use anyhow::Result;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
+use crate::dungeon::LinkRules;
 use crate::entity::RefKind;
 use crate::extract::status;
+use crate::implied::{self, ImpliedMap};
 
 /// Groups that hold art, animation and rendering data. Hidden from graphs by default because nearly
 /// every gameplay file reaches them and they drown out the interesting links.
@@ -77,6 +79,8 @@ pub struct GraphRequest {
     pub hub_limit: i64,
     /// Which links to follow: `sno` and/or `gbid`.
     pub kinds: Vec<RefKind>,
+    /// Also follow implied links (files tied only by matching names), drawn dashed.
+    pub implied: bool,
 }
 
 impl Default for GraphRequest {
@@ -90,6 +94,7 @@ impl Default for GraphRequest {
             hide_art: true,
             hub_limit: 300,
             kinds: vec![RefKind::Sno, RefKind::Gbid],
+            implied: true,
         }
     }
 }
@@ -119,6 +124,12 @@ pub struct GraphEdge {
     pub kind: RefKind,
     pub paths: Vec<String>,
     pub count: i64,
+    /// An implied link: why it was made (no reference field holds it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    /// The implied link's rule (layerOfScene, layerName, family, strings, speech…).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rule: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -250,6 +261,43 @@ fn neighbors(
     Ok(found)
 }
 
+/// The implied map when asked for (an index it can't be built for gives none).
+fn implied_map(on: bool, conn: &Connection) -> Option<std::sync::Arc<ImpliedMap>> {
+    if !on {
+        return None;
+    }
+    let rules = LinkRules::load(crate::paths::app_data_dir().as_deref()).ok()?;
+    match implied::cached(conn, rules) {
+        Ok(m) => Some(m),
+        Err(e) => {
+            log::warn!(target: "graph", "no implied links: {e:#}");
+            None
+        }
+    }
+}
+
+/// Files tied to `sno` by name only, in the walked direction.
+fn implied_neighbors(
+    conn: &Connection,
+    map: &ImpliedMap,
+    sno: i64,
+    direction: Direction,
+    group_ids: &HashMap<String, i64>,
+) -> Result<Vec<(i64, Reach)>> {
+    let mut out = Vec::new();
+    if matches!(direction, Direction::Out | Direction::Both) {
+        out.extend(map.out_of(sno).map(|l| l.dst));
+    }
+    if matches!(direction, Direction::In | Direction::Both) {
+        out.extend(map.into(sno).map(|l| l.src));
+    }
+    out.sort_unstable();
+    out.dedup();
+    out.into_iter()
+        .map(|s| Ok((s, reach_of(conn, s, group_ids)?)))
+        .collect()
+}
+
 /// Walks the reference graph from `req.root`.
 pub fn slice(conn: &Connection, req: &GraphRequest) -> Result<GraphSlice> {
     let started = Instant::now();
@@ -270,6 +318,7 @@ pub fn slice(conn: &Connection, req: &GraphRequest) -> Result<GraphSlice> {
     };
 
     let root_reach = reach_of(conn, req.root, &group_ids)?;
+    let implied = implied_map(req.implied, conn);
     let mut found: HashMap<i64, Found> = HashMap::new();
     let mut order: Vec<i64> = vec![req.root];
     found.insert(
@@ -309,7 +358,11 @@ pub fn slice(conn: &Connection, req: &GraphRequest) -> Result<GraphSlice> {
             }
             continue;
         }
-        for (next, next_reach) in neighbors(conn, file, sno, req.direction, &req.kinds, in_limit)? {
+        let mut near = neighbors(conn, file, sno, req.direction, &req.kinds, in_limit)?;
+        if let Some(m) = &implied {
+            near.extend(implied_neighbors(conn, m, sno, req.direction, &group_ids)?);
+        }
+        for (next, next_reach) in near {
             if found.contains_key(&next) {
                 continue;
             }
@@ -340,7 +393,14 @@ pub fn slice(conn: &Connection, req: &GraphRequest) -> Result<GraphSlice> {
     }
 
     let mut out = build_slice(
-        conn, req.root, &order, &found, &group_ids, &req.kinds, truncated,
+        conn,
+        req.root,
+        &order,
+        &found,
+        &group_ids,
+        &req.kinds,
+        implied.as_deref(),
+        truncated,
     )?;
     out.elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
     log::info!(
@@ -356,6 +416,7 @@ pub fn slice(conn: &Connection, req: &GraphRequest) -> Result<GraphSlice> {
 }
 
 /// Names, statuses and every edge between the reached nodes (`order` gives the node order).
+#[allow(clippy::too_many_arguments)]
 fn build_slice(
     conn: &Connection,
     root: i64,
@@ -363,6 +424,7 @@ fn build_slice(
     found: &HashMap<i64, Found>,
     group_ids: &HashMap<String, i64>,
     kinds: &[RefKind],
+    implied: Option<&ImpliedMap>,
     truncated: bool,
 ) -> Result<GraphSlice> {
     // Names, display names and status.
@@ -483,6 +545,25 @@ fn build_slice(
                     .map(str::to_owned)
                     .collect(),
                 count: r.get(3)?,
+                why: None,
+                rule: None,
+            });
+        }
+    }
+
+    if let Some(map) = implied {
+        let set: HashSet<i64> = order.iter().copied().collect();
+        let mut links: Vec<&implied::ImpliedLink> = map.among(&set).collect();
+        links.sort_by_key(|l| (l.src, l.dst));
+        for l in links {
+            edges.push(GraphEdge {
+                src: l.src,
+                dst: l.dst,
+                kind: RefKind::Sno,
+                paths: Vec::new(),
+                count: 1,
+                why: Some(l.why.clone()),
+                rule: Some(l.rule),
             });
         }
     }
@@ -515,6 +596,8 @@ pub struct PathRequest {
     pub max_links: u32,
     /// Give up after reaching this many SNOs (both ends together).
     pub max_visited: usize,
+    /// Also walk implied links (off unless asked).
+    pub implied: bool,
 }
 
 impl Default for PathRequest {
@@ -529,6 +612,7 @@ impl Default for PathRequest {
             avoid: Vec::new(),
             max_links: 8,
             max_visited: 200_000,
+            implied: false,
         }
     }
 }
@@ -597,6 +681,7 @@ impl Side {
 pub fn path(conn: &Connection, req: &PathRequest) -> Result<PathResult> {
     let started = Instant::now();
     let group_ids = group_ids(conn)?;
+    let implied = implied_map(req.implied, conn);
     let art: HashSet<i64> = if req.hide_art {
         ART_GROUPS
             .iter()
@@ -668,7 +753,11 @@ pub fn path(conn: &Connection, req: &PathRequest) -> Result<PathResult> {
                 (None, Direction::Out) => continue,
                 (None, _) => -1,
             };
-            for (n, n_reach) in neighbors(conn, file, sno, side.direction, &req.kinds, in_limit)? {
+            let mut near = neighbors(conn, file, sno, side.direction, &req.kinds, in_limit)?;
+            if let Some(m) = &implied {
+                near.extend(implied_neighbors(conn, m, sno, side.direction, &group_ids)?);
+            }
+            for (n, n_reach) in near {
                 if side.seen.contains_key(&n) || (avoid.contains(&n) && n != other.root) {
                     continue;
                 }
@@ -719,7 +808,14 @@ pub fn path(conn: &Connection, req: &PathRequest) -> Result<PathResult> {
         })
         .collect();
     let mut slice = build_slice(
-        conn, req.from, &chain, &found, &group_ids, &req.kinds, false,
+        conn,
+        req.from,
+        &chain,
+        &found,
+        &group_ids,
+        &req.kinds,
+        implied.as_deref(),
+        false,
     )?;
     // Keep only the links along the chain (a `Both` chain can also have links between other pairs).
     let step: HashSet<(i64, i64)> = chain.windows(2).map(|w| (w[0], w[1])).collect();

@@ -319,6 +319,8 @@ interface EdgeAttrs extends CurveData {
   kind: RefKind;
   paths: string[];
   count: number;
+  /** An implied link: why it was made. */
+  why?: string;
 }
 
 function nodeAttrs(n: GraphNode, root: boolean, x: number, y: number): NodeAttrs {
@@ -335,8 +337,8 @@ function nodeAttrs(n: GraphNode, root: boolean, x: number, y: number): NodeAttrs
   };
 }
 
-function edgeKey(e: { kind: RefKind; src: number; dst: number }): string {
-  return `${e.kind}:${e.src}>${e.dst}`;
+function edgeKey(e: { kind: RefKind; src: number; dst: number; why?: string }): string {
+  return `${e.why ? 'name' : e.kind}:${e.src}>${e.dst}`;
 }
 
 function addSlice(graph: Graph<NodeAttrs, EdgeAttrs>, slice: GraphSlice, center?: { x: number; y: number }): string[] {
@@ -376,6 +378,7 @@ function addEdges(graph: Graph<NodeAttrs, EdgeAttrs>, slice: GraphSlice): string
       kind: e.kind,
       paths: e.paths,
       count: e.count,
+      ...(e.why ? { why: e.why, dashed: true } : {}),
     });
     added.push(key);
   }
@@ -530,6 +533,8 @@ export function GraphView({
   const [hideArt, setHideArt] = useState(DEFAULTS.hideArt);
   const [maxNodes, setMaxNodes] = useState(DEFAULTS.maxNodes);
   const [kinds, setKinds] = useState<RefKind[]>(['sno', 'gbid']);
+  const [implied, setImplied] = useState(true);
+  const [pathImplied, setPathImplied] = useState(false);
   const [groups, setGroups] = useState<string[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
@@ -556,8 +561,8 @@ export function GraphView({
   const pathRef = useRef<{ nodes: Set<string>; edges: Set<string> } | null>(null);
 
   const request: GraphRequest = useMemo(
-    () => ({ root: rootSno, depth, direction, maxNodes, groups, hideArt, hubLimit: 300, kinds }),
-    [rootSno, depth, direction, maxNodes, groups, hideArt, kinds],
+    () => ({ root: rootSno, depth, direction, maxNodes, groups, hideArt, hubLimit: 300, kinds, implied }),
+    [rootSno, depth, direction, maxNodes, groups, hideArt, kinds, implied],
   );
   // A layout saved for this file brings its settings back before the first slice is asked for.
   const layoutKey = `${buildId}:${rootSno}`;
@@ -579,12 +584,13 @@ export function GraphView({
       setGroups(r.groups);
       setHideArt(r.hideArt);
       setKinds(r.kinds);
+      setImplied(r.implied ?? true);
     }
     setAppliedFor(layoutKey);
   }, [layoutQuery.isPending, saved, appliedFor, layoutKey]);
   const settings: LayoutRequest = useMemo(
-    () => ({ depth, direction, maxNodes, groups, hideArt, kinds }),
-    [depth, direction, maxNodes, groups, hideArt, kinds],
+    () => ({ depth, direction, maxNodes, groups, hideArt, kinds, implied }),
+    [depth, direction, maxNodes, groups, hideArt, kinds, implied],
   );
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -782,9 +788,12 @@ export function GraphView({
     renderer.on('enterEdge', ({ edge, event }) => {
       const a = graph.getEdgeAttributes(edge);
       const [s, d] = graph.extremities(edge);
-      const text = `${graph.getNodeAttribute(s, 'label')} → ${graph.getNodeAttribute(d, 'label')}${
-        a.kind === 'gbid' ? ' (GBID)' : ''
-      }\n${a.paths.slice(0, 8).join('\n')}${a.paths.length > 8 ? `\n+${a.paths.length - 8} more` : ''}`;
+      const ends = `${graph.getNodeAttribute(s, 'label')} → ${graph.getNodeAttribute(d, 'label')}`;
+      const text = a.why
+        ? `${ends} (linked by name)\n${a.why}`
+        : `${ends}${a.kind === 'gbid' ? ' (GBID)' : ''}\n${a.paths.slice(0, 8).join('\n')}${
+            a.paths.length > 8 ? `\n+${a.paths.length - 8} more` : ''
+          }`;
       setTip({ x: event.x + 12, y: event.y + 12, text });
     });
     renderer.on('leaveEdge', () => setTip(null));
@@ -981,7 +990,7 @@ export function GraphView({
         return;
       }
       const from = path?.result.from ?? (selectedRef.current ? Number(selectedRef.current) : rootSno);
-      const result = await graphPath(buildId, { from, to, direction, hideArt, hubLimit: 1000, kinds, avoid, maxLinks: 8 });
+      const result = await graphPath(buildId, { from, to, direction, hideArt, hubLimit: 1000, kinds, avoid, maxLinks: 8, implied: pathImplied });
       showPath(result, text, avoid, path);
     } catch (e) {
       setNotice(String(e));
@@ -1261,6 +1270,11 @@ export function GraphView({
           checked={kinds.includes('gbid')}
           onChange={(_, d) => setKinds(d.checked ? [...new Set<RefKind>([...kinds, 'gbid'])] : kinds.filter((k) => k !== 'gbid'))}
         />
+        <Tooltip content="Dashed links between files tied only by matching names, like a world and its layer marker sets" relationship="description">
+          <span data-help="graph-implied">
+            <Switch label="Name links" checked={implied} onChange={(_, d) => setImplied(d.checked)} />
+          </span>
+        </Tooltip>
         <Switch label="Hide art" checked={hideArt} onChange={(_, d) => setHideArt(d.checked)} />
         <Dropdown
           className={styles.small}
@@ -1329,6 +1343,7 @@ export function GraphView({
             value={pathTarget}
             onChange={(_, d) => setPathTarget(d.value)}
           />
+          <Checkbox label="Use name links" checked={pathImplied} onChange={(_, d) => setPathImplied(d.checked === true)} />
           <Button type="submit" appearance="primary" disabled={pathBusy || !pathTarget.trim()}>
             {pathBusy ? 'Searching…' : 'Find'}
           </Button>
@@ -1418,7 +1433,7 @@ export function GraphView({
                             <div className={`${styles.chainStep} ${styles.mono}`}>
                               <span className={styles.muted}>
                                 {link.src === sno ? '↓ ' : '↑ '}
-                                {link.paths[0]}
+                                {link.why ? `by name: ${link.why}` : link.paths[0]}
                                 {link.kind === 'gbid' ? ' (GBID)' : ''}
                               </span>
                             </div>
@@ -1507,7 +1522,7 @@ export function GraphView({
                     </button>
                     {e.kind === 'gbid' && <span className={styles.muted}> (GBID)</span>}
                     <div className={styles.mono}>
-                      <span className={styles.muted}>{e.paths.slice(0, 3).join('  ')}</span>
+                      <span className={styles.muted}>{e.why ? `by name: ${e.why}` : e.paths.slice(0, 3).join('  ')}</span>
                     </div>
                   </div>
                 ))}

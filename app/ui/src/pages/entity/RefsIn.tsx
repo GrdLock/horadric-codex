@@ -4,12 +4,13 @@ import { useState } from 'react';
 import { Body1, Button, Caption1, makeStyles, Spinner, Tab, TabList, tokens } from '@fluentui/react-components';
 import { ChevronDownRegular, ChevronRightRegular } from '@fluentui/react-icons';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { entityIncoming, entityIncomingGroups, type InGroup } from '../../api';
+import { entityImplied, entityIncoming, entityIncomingGroups, type InGroup } from '../../api';
 import { formatCount } from '../../format';
 import { groupColor } from '../../groups';
 import { RefChip, type OpenAt } from './RefChip';
 import { RowsIn } from './RowPanel';
 import { KIND_SECTION, Paths } from './RefsOut';
+import { RefLink } from '../detective/common';
 
 const PAGE = 200;
 
@@ -85,7 +86,13 @@ function BySource({ buildId, sno, onOpen }: { buildId: string; sno: number; onOp
   });
   if (isLoading) return <Spinner size="small" label="Counting references…" />;
   if (error) return <Body1>{String(error)}</Body1>;
-  if (!data || data.length === 0) return <Body1 className={styles.muted}>Nothing in this build references this file.</Body1>;
+  if (!data || data.length === 0)
+    return (
+      <div className={styles.wrap}>
+        <Body1 className={styles.muted}>Nothing in this build references this file.</Body1>
+        <ByName buildId={buildId} sno={sno} onOpen={onOpen} />
+      </div>
+    );
   const files = data.reduce((n, g) => n + g.files, 0);
   // Small result sets open fully; big ones start collapsed.
   const openAll = data.length <= 4 && files <= PAGE;
@@ -98,6 +105,38 @@ function BySource({ buildId, sno, onOpen }: { buildId: string; sno: number; onOp
       {data.map((g) => (
         <Section key={`${g.kind}:${g.group}`} buildId={buildId} sno={sno} group={g} initiallyOpen={openAll} onOpen={onOpen} />
       ))}
+      <ByName buildId={buildId} sno={sno} onOpen={onOpen} />
+    </div>
+  );
+}
+
+const CONFIDENCE: Record<string, string> = { exact: 'exact name', prefix: 'name prefix', inferred: 'inferred' };
+
+/** Files tied to this one only by matching names (no reference field): a world's layer sets, a file's string list. */
+function ByName({ buildId, sno, onOpen }: { buildId: string; sno: number; onOpen: (sno: number) => void }) {
+  const styles = useStyles();
+  const { data } = useQuery({ queryKey: ['entityImplied', buildId, sno], queryFn: () => entityImplied(buildId, sno) });
+  if (!data || data.length === 0) return null;
+  return (
+    <div className={styles.section} data-help="entity-in-byname">
+      <Caption1 className={styles.group} style={{ padding: '10px 8px 2px' }}>
+        Also linked by name ({formatCount(data.length)})
+      </Caption1>
+      <Caption1 className={styles.muted} style={{ padding: '0 8px 4px' }}>
+        No reference field ties these files to this one; their names do. Each says why.
+      </Caption1>
+      <div className={styles.rows}>
+        {data.map((r, i) => (
+          <div key={`${r.other.sno}-${i}`} className={styles.row}>
+            <div className={styles.line}>
+              <Caption1 className={styles.muted}>{r.direction === 'out' ? 'part:' : 'belongs to:'}</Caption1>
+              <RefLink target={r.other} onOpen={onOpen} showGroup />
+              <Caption1 className={styles.muted}>{CONFIDENCE[r.confidence] ?? r.confidence}</Caption1>
+            </div>
+            <Caption1 className={styles.muted}>{r.why}</Caption1>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

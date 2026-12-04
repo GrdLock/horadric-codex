@@ -227,6 +227,13 @@ enum Command {
         #[arg(long)]
         remove: Option<String>,
     },
+    /// Implied links of a file: files tied to it only by matching names (a world and its layer marker sets, a file and
+    /// its string list, a conversation and its sound bank), each with why it was made.
+    Implied {
+        key: String,
+        #[arg(long)]
+        build: Option<String>,
+    },
     /// Every version of a text: markers in a MarkerSet (or in the sets that place an Actor) that stand on one spot
     /// with different gate conditions, each with the rule that picks it and its actor's text.
     Versions {
@@ -389,6 +396,9 @@ enum Command {
         /// Don't expand nodes with more references than this (0: no limit).
         #[arg(long, default_value_t = 300)]
         hub_limit: i64,
+        /// Leave out implied links (files tied only by matching names).
+        #[arg(long)]
+        no_implied: bool,
     },
     /// A shortest reference chain between two files (or SNO ids).
     Path {
@@ -411,6 +421,9 @@ enum Command {
         /// Longest chain, in links (1-12).
         #[arg(long, default_value_t = 8)]
         max_links: u32,
+        /// Also walk implied links (files tied only by matching names).
+        #[arg(long)]
+        implied: bool,
     },
     /// Where a file is placed: MarkerSets that place it (with marker positions) and global markers.
     Placements {
@@ -1197,6 +1210,7 @@ fn run(cli: Cli) -> Result<String> {
             groups,
             art,
             hub_limit,
+            no_implied,
         } => {
             let (_, conn) = open_build(build.as_deref())?;
             let root = resolve_key(&conn, &key)?;
@@ -1211,6 +1225,7 @@ fn run(cli: Cli) -> Result<String> {
                     groups,
                     hide_art: !art,
                     hub_limit,
+                    implied: !no_implied,
                     ..GraphRequest::default()
                 },
             )?)?
@@ -1224,6 +1239,7 @@ fn run(cli: Cli) -> Result<String> {
             hub_limit,
             avoid,
             max_links,
+            implied,
         } => {
             let (_, conn) = open_build(build.as_deref())?;
             let avoid = avoid
@@ -1240,6 +1256,7 @@ fn run(cli: Cli) -> Result<String> {
                     hub_limit,
                     avoid,
                     max_links,
+                    implied,
                     ..PathRequest::default()
                 },
             )?)?
@@ -1473,6 +1490,13 @@ fn run(cli: Cli) -> Result<String> {
             )?;
             dormant::filter(&mut r, verdict, new, pattern.as_ref(), text.as_deref());
             serde_json::to_string_pretty(&dormant::page(r, offset, limit))?
+        }
+        Command::Implied { key, build } => {
+            let (_, conn) = open_build(build.as_deref())?;
+            let sno = resolve_key(&conn, &key)?;
+            let rules = codex_core::dungeon::LinkRules::load(paths::app_data_dir().as_deref())?;
+            let map = codex_core::implied::cached(&conn, rules)?;
+            serde_json::to_string_pretty(&codex_core::implied::rows_for(&conn, &map, sno)?)?
         }
         Command::Versions { key, build } => {
             let (b, conn) = open_build(build.as_deref())?;

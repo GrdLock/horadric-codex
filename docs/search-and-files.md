@@ -23,7 +23,7 @@ Opening a file shows its group, SNO ID and display name, and a set of tabs:
 |---|---|
 | **Fields** | The file as a tree. References to other files are chips you can click. A chip also tells you when its target is encrypted, replaced, not exported or missing. |
 | **References** | Everything this file points at. |
-| **Referenced by** | Everything that points at this file, grouped by group and by the field that holds the reference. |
+| **Referenced by** | Everything that points at this file, grouped by group and by the field that holds the reference. Below, **Also linked by name** lists files tied to it only by their names (see [Name links](graph.md#name-links)). |
 | **Strings** | The file's text (names, descriptions, dialogue) with the game's colour and icon markup rendered. |
 | **Logic** | Plain-English logic, when the file has any (see below). |
 | **Placements** | Where it's placed in the world: marker sets, global markers, world coordinates and conditions. |

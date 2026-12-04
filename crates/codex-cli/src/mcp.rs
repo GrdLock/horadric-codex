@@ -697,6 +697,12 @@ const TOOLS: &[Tool] = &[
         ],
     },
     Tool {
+        name: "implied",
+        description: "Implied links of a file: files tied to it only by matching names, never by a reference field (a scene or world and its layer marker sets '<Scene> (<Layer>)', a world's own marker sets and tilesets, a file and its string list, a conversation and the sound bank of the same name). direction out = this file is the owner. Each link says why it was made and how sure it is (exact, prefix, inferred). The graph tool follows these links too (dashed, with 'why').",
+        command: &["implied"],
+        args: &[BUILD, KEY],
+    },
+    Tool {
         name: "versions",
         description: "Every version of a text: markers in a MarkerSet (or in the sets that place an Actor) that stand on the same spot with different gate conditions, so the game shows one of them. Each version has its actor, its conditions, the rule that picks it as one sentence and the actor's string list (Name first). Conversations aren't covered.",
         command: &["versions"],

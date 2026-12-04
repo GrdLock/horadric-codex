@@ -23,6 +23,8 @@ export interface CurveData {
   alpha?: number;
   /** Multiplies the colour (below 1 darkens it, for light backgrounds). */
   shade?: number;
+  /** Drawn dashed (an implied link: tied by name, not by a reference field). */
+  dashed?: boolean;
 }
 
 /** How far links bend by default. */
@@ -193,6 +195,7 @@ attribute float a_thickness;
 attribute float a_curve;
 attribute float a_alpha;
 attribute float a_shade;
+attribute float a_dash;
 attribute float a_t;
 attribute float a_side;
 attribute float a_head;
@@ -205,6 +208,8 @@ uniform float u_minEdgeThickness;
 varying vec4 v_color;
 varying float v_dist;
 varying float v_half;
+varying float v_along;
+varying float v_dash;
 
 const float bias = 255.0 / 254.0;
 
@@ -263,6 +268,9 @@ void main() {
     v_half = halfW;
   }
   gl_Position = vec4((u_matrix * vec3(pos, 1.0)).xy, 0.0, 1.0);
+  // distance along the line in pixels, for dashes
+  v_along = t * arc / px;
+  v_dash = a_head > 0.5 ? 0.0 : a_dash;
   #ifdef PICKING_MODE
   v_color = a_id;
   v_color.a *= bias;
@@ -281,11 +289,15 @@ precision mediump float;
 varying vec4 v_color;
 varying float v_dist;
 varying float v_half;
+varying float v_along;
+varying float v_dash;
 
 void main() {
   #ifdef PICKING_MODE
   gl_FragColor = v_color;
   #else
+  // dashed links: 6 px drawn, 5 px skipped
+  if (v_dash > 0.5 && mod(v_along, 11.0) > 6.0) discard;
   float a = clamp(v_half + 0.5 - abs(v_dist), 0.0, 1.0) * v_color.a;
   gl_FragColor = vec4(v_color.rgb * a, a);
   #endif
@@ -329,6 +341,7 @@ export class EdgeCurveProgram<
         { name: 'a_curve', size: 1, type: FLOAT },
         { name: 'a_alpha', size: 1, type: FLOAT },
         { name: 'a_shade', size: 1, type: FLOAT },
+        { name: 'a_dash', size: 1, type: FLOAT },
         { name: 'a_colorS', size: 4, type: UNSIGNED_BYTE, normalized: true },
         { name: 'a_colorT', size: 4, type: UNSIGNED_BYTE, normalized: true },
         { name: 'a_id', size: 4, type: UNSIGNED_BYTE, normalized: true },
@@ -364,6 +377,7 @@ export class EdgeCurveProgram<
     a[i++] = data.curve ?? DEFAULT_CURVE;
     a[i++] = self ? 0 : (data.alpha ?? 0.6);
     a[i++] = data.shade ?? 1;
+    a[i++] = data.dashed ? 1 : 0;
     a[i++] = solid ?? floatColor(source.color);
     a[i++] = solid ?? floatColor(target.color);
     a[i++] = edgeIndex;

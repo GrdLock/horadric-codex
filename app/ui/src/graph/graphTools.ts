@@ -227,6 +227,8 @@ export interface LayoutRequest {
   groups: string[];
   hideArt: boolean;
   kinds: RefKind[];
+  /** Implied links shown (missing in layouts saved before they existed: on). */
+  implied?: boolean;
 }
 
 /** A saved graph: graphology's serialized graph, the expansions, the camera and the settings. */
@@ -247,7 +249,8 @@ export function sameRequest(a: LayoutRequest, b: LayoutRequest): boolean {
     a.maxNodes === b.maxNodes &&
     a.hideArt === b.hideArt &&
     sorted(a.groups) === sorted(b.groups) &&
-    sorted(a.kinds) === sorted(b.kinds)
+    sorted(a.kinds) === sorted(b.kinds) &&
+    (a.implied ?? true) === (b.implied ?? true)
   );
 }
 

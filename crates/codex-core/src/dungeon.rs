@@ -291,8 +291,10 @@ impl LinkIndex {
         let mut portals: HashMap<i64, Vec<i64>> = HashMap::new();
         let mut portals_in: HashMap<i64, Vec<i64>> = HashMap::new();
         let mut stmt = conn.prepare(
-            "SELECT DISTINCT f.sno, r.dst FROM sno_ref r JOIN file f ON f.id = r.src JOIN path p ON p.id = r.path
-             WHERE f.grp = ?1 AND r.dst_grp = ?2 AND p.path LIKE '%ptPortalGizmoData[].snoSpecifiedWorld'",
+            // from the worlds in: SQLite otherwise walks every marker set's references (0.36 s → 0.08 s)
+            "SELECT DISTINCT f.sno, r.dst FROM file w CROSS JOIN sno_ref r ON r.dst = w.sno
+             JOIN file f ON f.id = r.src JOIN path p ON p.id = r.path
+             WHERE w.grp = ?2 AND f.grp = ?1 AND p.path LIKE '%ptPortalGizmoData[].snoSpecifiedWorld'",
         )?;
         for row in stmt.query_map([g_set, g_world], |r| {
             Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
@@ -322,10 +324,11 @@ impl LinkIndex {
         }
         let chunk_scenes: HashSet<i64> = conn
             .prepare(
-                "SELECT DISTINCT r.dst FROM sno_ref r JOIN path p ON p.id = r.path
-                 WHERE p.path = '.ptServerData[].ptSceneChunks[].snoname'",
+                // from the world files out: without CROSS JOIN this scanned all of sno_ref (cold: 21 s → 5 ms)
+                "SELECT DISTINCT r.dst FROM file w CROSS JOIN sno_ref r ON r.src = w.id JOIN path p ON p.id = r.path
+                 WHERE w.grp = ?1 AND p.path = '.ptServerData[].ptSceneChunks[].snoname'",
             )?
-            .query_map([], |r| r.get(0))?
+            .query_map([g_world], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(LinkIndex {
             rules,
@@ -399,6 +402,115 @@ impl LinkIndex {
             anyhow::bail!("SNO {world} isn't a World file in this build");
         };
         let (layout_type, chunk_scenes) = world_shape(conn, src, file_id, &rel)?;
+        let (mut tiles, content) = self.interior(conn, sno, file_id, &name, false)?;
+        let into_here: HashSet<i64> = self
+            .portals_in
+            .get(&sno)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        if read_exits {
+            let mut cache: HashMap<i64, Option<String>> = HashMap::new();
+            for t in tiles.iter_mut() {
+                let exits = match cache.get(&t.scene.sno) {
+                    Some(e) => e.clone(),
+                    None => {
+                        let e = self.scene_exits(src, &t.scene.name)?;
+                        cache.insert(t.scene.sno, e.clone());
+                        e
+                    }
+                };
+                t.exits = exits;
+            }
+        }
+
+        let mut entrances = Vec::new();
+        for (index, g) in globals.unwrap_or(&[]).iter().enumerate() {
+            let Some(p) = g.portal.as_ref().filter(|p| p.world == Some(sno)) else {
+                continue;
+            };
+            let opt = |s: Option<i64>| s.map(|s| self.named(conn, s)).transpose();
+            entrances.push(Entrance {
+                kind: "globalMarker",
+                index: Some(index),
+                from_world: opt(g.world)?,
+                set: opt(g.marker_set)?,
+                actor: opt(g.actor)?,
+                pos: g.pos.as_ref().map(|v| [v.x, v.y, v.z]),
+                enable: opt(g.condition)?,
+                visibility: opt(p.visibility_condition)?,
+                gizmo: opt(p.gizmo_condition)?,
+                evidence: format!("Global marker #{index} is a portal to this world."),
+            });
+        }
+        let listed: HashSet<i64> = entrances
+            .iter()
+            .filter_map(|e| e.set.as_ref().map(|s| s.sno))
+            .collect();
+        let mut via_sets: Vec<i64> = into_here
+            .iter()
+            .copied()
+            .filter(|s| !listed.contains(s))
+            .collect();
+        via_sets.sort();
+        for set in via_sets {
+            let named = self.named(conn, set)?;
+            let evidence = match self.by_set.get(&set) {
+                Some(&i) => format!(
+                    "The layer “{}” of the tile {} has a portal to this world.",
+                    self.layer_sets[i].layer, self.layer_sets[i].scene.name
+                ),
+                None => format!(
+                    "The marker set “{}” has a portal to this world.",
+                    named.name
+                ),
+            };
+            entrances.push(Entrance {
+                kind: "markerSet",
+                index: None,
+                from_world: None,
+                set: Some(named),
+                actor: None,
+                pos: None,
+                enable: None,
+                visibility: None,
+                gizmo: None,
+                evidence,
+            });
+        }
+
+        let subzone: Option<Named> = conn
+            .prepare_cached(
+                "SELECT f.sno, f.name FROM sno_ref r JOIN file f ON f.id = r.src JOIN grp g ON g.id = f.grp
+                 JOIN path p ON p.id = r.path WHERE r.dst = ?1 AND g.name = 'Subzone' AND p.path = '.snoPrimaryWorld'
+                 LIMIT 1",
+            )?
+            .query_row([sno], |r| Ok(Named { sno: r.get(0)?, name: r.get(1)? }))
+            .optional()?;
+
+        Ok(DungeonView {
+            world: Named { sno, name },
+            layout_type,
+            chunk_scenes,
+            subzone,
+            interior: tiles,
+            content,
+            entrances,
+        })
+    }
+
+    /// A world's interior tiles and own marker sets, by the name and reference rules only (no file is read).
+    /// `entrances` keeps layers that hold a portal into the world (the Dungeon view lists those as entrances).
+    pub fn interior(
+        &self,
+        conn: &Connection,
+        sno: i64,
+        file_id: i64,
+        name: &str,
+        entrances: bool,
+    ) -> Result<(Vec<InteriorTile>, Vec<ContentSet>)> {
+        let name = name.to_string();
         let lower = name.to_lowercase();
         let own = self.own_sets(&name);
         let own_snos: HashSet<i64> = own.iter().map(|o| o.0).collect();
@@ -417,7 +529,10 @@ impl LinkIndex {
                         scene: Named,
                         confidence: Confidence,
                         rule: &'static str,
-                        evidence: String| {
+                        mut evidence: String| {
+            if l.is_some_and(|l| into_here.contains(&l.set.sno)) {
+                evidence.push_str(" It holds a portal into this world.");
+            }
             if seen.insert((scene.sno, l.map(|l| l.set.sno))) {
                 tiles.push(InteriorTile {
                     scene,
@@ -453,7 +568,7 @@ impl LinkIndex {
             }
             for &i in &self.by_layer[*layer] {
                 let l = &self.layer_sets[i];
-                if into_here.contains(&l.set.sno) {
+                if into_here.contains(&l.set.sno) && !entrances {
                     continue;
                 }
                 push(
@@ -498,7 +613,9 @@ impl LinkIndex {
             for layer in &layers_here {
                 for &i in &self.by_layer[*layer] {
                     let l = &self.layer_sets[i];
-                    if into_here.contains(&l.set.sno) || self.chunk_scenes.contains(&l.scene.sno) {
+                    if (into_here.contains(&l.set.sno) && !entrances)
+                        || self.chunk_scenes.contains(&l.scene.sno)
+                    {
                         continue;
                     }
                     push(
@@ -544,7 +661,9 @@ impl LinkIndex {
             }
             for &i in self.by_layer.get(key).into_iter().flatten() {
                 let l = &self.layer_sets[i];
-                if into_here.contains(&l.set.sno) || self.chunk_scenes.contains(&l.scene.sno) {
+                if (into_here.contains(&l.set.sno) && !entrances)
+                    || self.chunk_scenes.contains(&l.scene.sno)
+                {
                     continue;
                 }
                 push(
@@ -669,21 +788,6 @@ impl LinkIndex {
                 b.layer.clone(),
             ))
         });
-        if read_exits {
-            let mut cache: HashMap<i64, Option<String>> = HashMap::new();
-            for t in &mut tiles {
-                let exits = match cache.get(&t.scene.sno) {
-                    Some(e) => e.clone(),
-                    None => {
-                        let e = self.scene_exits(src, &t.scene.name)?;
-                        cache.insert(t.scene.sno, e.clone());
-                        e
-                    }
-                };
-                t.exits = exits;
-            }
-        }
-
         let content = own
             .iter()
             .map(|(s, _, n, c)| ContentSet {
@@ -700,79 +804,27 @@ impl LinkIndex {
             })
             .collect();
 
-        let mut entrances = Vec::new();
-        for (index, g) in globals.unwrap_or(&[]).iter().enumerate() {
-            let Some(p) = g.portal.as_ref().filter(|p| p.world == Some(sno)) else {
-                continue;
-            };
-            let opt = |s: Option<i64>| s.map(|s| self.named(conn, s)).transpose();
-            entrances.push(Entrance {
-                kind: "globalMarker",
-                index: Some(index),
-                from_world: opt(g.world)?,
-                set: opt(g.marker_set)?,
-                actor: opt(g.actor)?,
-                pos: g.pos.as_ref().map(|v| [v.x, v.y, v.z]),
-                enable: opt(g.condition)?,
-                visibility: opt(p.visibility_condition)?,
-                gizmo: opt(p.gizmo_condition)?,
-                evidence: format!("Global marker #{index} is a portal to this world."),
-            });
-        }
-        let listed: HashSet<i64> = entrances
-            .iter()
-            .filter_map(|e| e.set.as_ref().map(|s| s.sno))
-            .collect();
-        let mut via_sets: Vec<i64> = into_here
-            .iter()
-            .copied()
-            .filter(|s| !listed.contains(s))
-            .collect();
-        via_sets.sort();
-        for set in via_sets {
-            let named = self.named(conn, set)?;
-            let evidence = match self.by_set.get(&set) {
-                Some(&i) => format!(
-                    "The layer “{}” of the tile {} has a portal to this world.",
-                    self.layer_sets[i].layer, self.layer_sets[i].scene.name
-                ),
-                None => format!(
-                    "The marker set “{}” has a portal to this world.",
-                    named.name
-                ),
-            };
-            entrances.push(Entrance {
-                kind: "markerSet",
-                index: None,
-                from_world: None,
-                set: Some(named),
-                actor: None,
-                pos: None,
-                enable: None,
-                visibility: None,
-                gizmo: None,
-                evidence,
-            });
-        }
+        Ok((tiles, content))
+    }
 
-        let subzone: Option<Named> = conn
-            .prepare_cached(
-                "SELECT f.sno, f.name FROM sno_ref r JOIN file f ON f.id = r.src JOIN grp g ON g.id = f.grp
-                 JOIN path p ON p.id = r.path WHERE r.dst = ?1 AND g.name = 'Subzone' AND p.path = '.snoPrimaryWorld'
-                 LIMIT 1",
-            )?
-            .query_row([sno], |r| Ok(Named { sno: r.get(0)?, name: r.get(1)? }))
-            .optional()?;
+    /// Every World file: (sno, file id, name).
+    pub fn worlds(&self) -> impl Iterator<Item = (i64, i64, &str)> {
+        self.worlds.iter().map(|w| (w.0, w.1, w.2.as_str()))
+    }
 
-        Ok(DungeonView {
-            world: Named { sno, name },
-            layout_type,
-            chunk_scenes,
-            subzone,
-            interior: tiles,
-            content,
-            entrances,
-        })
+    /// Every layer marker set "<Scene> (<Layer>)" on a known scene (standard layers left out): (set, scene, layer).
+    pub fn layer_sets(&self) -> impl Iterator<Item = (&Named, &Named, &str)> {
+        self.layer_sets
+            .iter()
+            .map(|l| (&l.set, &l.scene, l.layer.as_str()))
+    }
+
+    /// The world with this SNO: (file id, name), when it is a World file.
+    pub fn world(&self, sno: i64) -> Option<(i64, &str)> {
+        self.worlds
+            .iter()
+            .find(|w| w.0 == sno)
+            .map(|w| (w.1, w.2.as_str()))
     }
 
     fn scene_exits(&self, src: &Source, name: &str) -> Result<Option<String>> {

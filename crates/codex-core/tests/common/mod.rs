@@ -31,6 +31,7 @@ pub const GROUPS: &[(i64, &str, &str)] = &[
     (20, "WorldState", "wst"),
     (21, "Season", "sea"),
     (22, "Texture", "tex"),
+    (23, "wWiseSoundBank", "bnk"),
 ];
 
 pub fn gid(group: &str) -> i64 {

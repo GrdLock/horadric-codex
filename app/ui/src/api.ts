@@ -578,6 +578,8 @@ export interface GraphRequest {
   hideArt: boolean;
   hubLimit: number;
   kinds: RefKind[];
+  /** Also follow implied links (files tied only by matching names). */
+  implied: boolean;
 }
 
 export interface GraphNode {
@@ -598,6 +600,9 @@ export interface GraphEdge {
   kind: RefKind;
   paths: string[];
   count: number;
+  /** An implied link: why it was made (no reference field holds it). */
+  why?: string;
+  rule?: string;
 }
 
 export interface GraphSlice {
@@ -619,6 +624,8 @@ export interface PathRequest {
   /** SNOs the chain must not pass through. */
   avoid: number[];
   maxLinks: number;
+  /** Also walk implied links (off unless asked). */
+  implied?: boolean;
 }
 
 export type PathOutcome = 'found' | 'noPath' | 'limit';
@@ -2048,6 +2055,20 @@ export interface EmotesReport {
   responders: EmoteResponder[];
   gated: { row: TriggerRow; conditionText: string }[];
   elapsedMs: number;
+}
+
+export interface ImpliedRow {
+  other: RefTarget;
+  /** out: this file is the owner (a world and its layer); in: the other file is. */
+  direction: 'out' | 'in';
+  rule: string;
+  why: string;
+  confidence: 'exact' | 'prefix' | 'inferred';
+}
+
+export async function entityImplied(buildId: string, sno: number): Promise<ImpliedRow[]> {
+  requireTauri();
+  return invoke<ImpliedRow[]>('entity_implied', { buildId, sno });
 }
 
 export interface VersionInfo {

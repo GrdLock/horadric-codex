@@ -24,6 +24,7 @@ pub mod geom;
 pub mod graph;
 pub mod hash;
 pub mod history;
+pub mod implied;
 pub mod index;
 pub mod install;
 pub mod layout;
