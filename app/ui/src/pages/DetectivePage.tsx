@@ -1,7 +1,7 @@
 // Detective tools over the selected build: SNO ids next to one (the export has no timestamps, so neighbouring ids
 // are the best "created around the same time" proxy), every file holding a raw number with the fields holding it,
 // references that point at no exported file, and files nothing references.
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import {
   Badge,
   Body1,
@@ -186,6 +186,17 @@ function ErrorBar({ error }: { error: unknown }) {
 
 // ---- Nearby IDs ----
 
+/** The ids missing between two neighbouring known ids, as a line ("2618187: no file with this id"). */
+export function idGap(prev: number, next: number, center: number): string | null {
+  const n = next - prev - 1;
+  if (n <= 0) return null;
+  const first = prev + 1;
+  const last = next - 1;
+  const what = n === 1 ? `${first}: no file with this id` : `${first}–${last}: ${n.toLocaleString('en-US')} ids with no file`;
+  const mark = center > prev && center < next ? ` (including ${center}, the id you asked for)` : '';
+  return `${what}${mark}, not in the table of contents`;
+}
+
 function NeighbourLine({ row, center, onOpen }: { row: NeighbourRow; center: boolean; onOpen: Open }) {
   const styles = useStyles();
   const open = row.file ? () => onOpen(row.sno) : undefined;
@@ -322,17 +333,32 @@ function NearbyIds({
         {isFetching && !data && <Spinner size="tiny" label="Reading the table of contents…" />}
         {data && (
           <>
-            {data.rows.slice(0, data.before).map((r) => (
-              <NeighbourLine key={r.sno} row={r} center={false} onOpen={onOpen} />
-            ))}
-            {!centerKnown && (
+            {data.rows.map((r, i) => {
+              const prev = i > 0 ? data.rows[i - 1] : null;
+              // a gap in the id run is a clue too (only meaningful over every group)
+              const gap = !search.group && prev ? idGap(prev.sno, r.sno, data.center) : null;
+              const centerHere = !centerKnown && i === data.before;
+              return (
+                <Fragment key={r.sno}>
+                  {gap && (
+                    <div className={styles.gap}>
+                      <Caption1>{gap}</Caption1>
+                    </div>
+                  )}
+                  {centerHere && !gap && (
+                    <div className={styles.gap}>
+                      <Caption1>{data.center} isn't an id this build knows{search.group ? ` in ${search.group}` : ''}</Caption1>
+                    </div>
+                  )}
+                  <NeighbourLine row={r} center={r.sno === data.center} onOpen={onOpen} />
+                </Fragment>
+              );
+            })}
+            {!centerKnown && data.before === data.rows.length && (
               <div className={styles.gap}>
                 <Caption1>{data.center} isn't an id this build knows{search.group ? ` in ${search.group}` : ''}</Caption1>
               </div>
             )}
-            {data.rows.slice(data.before).map((r) => (
-              <NeighbourLine key={r.sno} row={r} center={r.sno === data.center} onOpen={onOpen} />
-            ))}
             {count < 500 && (
               <Button className={styles.more} size="small" disabled={isFetching} onClick={() => setCount(Math.min(500, count + 25))}>
                 Show 25 more on each side

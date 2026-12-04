@@ -5,6 +5,7 @@ import { App } from '../App';
 import { createAppRouter } from '../router';
 import * as api from '../api';
 import { readyBuild, useFakeLayout } from '../test/fixtures';
+import { idGap } from './DetectivePage';
 
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
@@ -45,6 +46,14 @@ afterEach(() => {
   localStorage.clear();
 });
 
+describe('id gaps', () => {
+  test('name the ids missing between two known ones', () => {
+    expect(idGap(10, 11, 5)).toBeNull();
+    expect(idGap(10, 12, 5)).toBe('11: no file with this id, not in the table of contents');
+    expect(idGap(10, 15, 12)).toBe('11–14: 4 ids with no file (including 12, the id you asked for), not in the table of contents');
+  });
+});
+
 describe('detective page', () => {
   test('lists the ids next to one, marking new and unexported ones', async () => {
     localStorage.setItem('hc.compareBase', 'older-build');
@@ -64,6 +73,8 @@ describe('detective page', () => {
     expect(screen.getAllByText('New')).toHaveLength(2);
     const center = screen.getByText('Test_Center').closest('[aria-current]');
     expect(center).not.toBeNull();
+    // 9003 isn't in the TOC: the gap is shown
+    expect(screen.getByText('9003: no file with this id, not in the table of contents')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Test_Before'));
     expect(router.state.location.pathname).toBe('/entity/test-build/9001');
