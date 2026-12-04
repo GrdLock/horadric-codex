@@ -683,6 +683,20 @@ const TOOLS: &[Tool] = &[
         ],
     },
     Tool {
+        name: "tripwires",
+        description: "The user's tripwires (saved facts about a build's contents: reference counts, field values, GameBalance row lists, logic text, label counts, file existence), each checked on the newest build (or build) and the one before it (or vs): status changed / stillTrue / unknown, what was found now and before, and the user's note. Changed first.",
+        command: &["tripwire"],
+        args: &[
+            BUILD,
+            opt(
+                "vs",
+                Kind::Str,
+                "--vs",
+                "The build to compare with (default: the one before).",
+            ),
+        ],
+    },
+    Tool {
         name: "emotes",
         description: "Emote responders: every Emote with its power and how many quest callbacks wait for it; each responder (a callback waiting for the emote's power) with its quest, where to stand (the marker of the 'marker reached' step in the same phase, its zone and world position) and the phases it leads to; plus callbacks gated by a condition whose name mentions emotes (spelled out). hashRefs counts hash fields holding the emote's name hash.",
         command: &["emotes"],

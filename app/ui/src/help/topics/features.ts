@@ -70,4 +70,21 @@ export const FEATURE_TOPICS: Record<string, HelpTopic> = {
     ],
     tryThis: { text: 'Click one of the emote buttons to see only its steps.', target: 'emotes-list' },
   },
+  'detective.tripwires': {
+    title: 'Tripwires',
+    looking: [
+      'Your [[tripwire|tripwires]]: facts you asked to hear about when they stop being true.',
+      'Each is checked on the newest [[build]] and compared with the build before it.',
+    ],
+    can: [
+      'Click New tripwire and fill in the sentence, such as "Tell me when the files referencing Item/Test_Gem stop being 0".',
+      'Use the eye button on a file, a GameBalance row or a selected field to start one there.',
+      'Edit why you set it, or remove it.',
+    ],
+    tells: [
+      '"Changed": the fact is no longer true; the found column shows both builds.',
+      'A warning badge: the app could not check it (the file is too large, or its folder is gone).',
+    ],
+    tryThis: { text: 'Click New tripwire and pick "the logic of" for a quest.', target: 'tripwires-new' },
+  },
 };

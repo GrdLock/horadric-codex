@@ -2055,6 +2055,84 @@ export async function detectiveEmotes(buildId: string): Promise<EmotesReport> {
   return invoke<EmotesReport>('detective_emotes', { buildId });
 }
 
+export type TripwireRule = { rule: 'zero' } | { rule: 'exactly'; count: number } | { rule: 'within'; files: string[] };
+
+/** One kind of fact a tripwire keeps. Every kind names its file by key (Group/Name, a name or an SNO id). */
+export type TripwireCheck =
+  | { kind: 'refCount'; file: string; rule: TripwireRule }
+  | { kind: 'fieldEquals'; file: string; path: string; value: string }
+  | { kind: 'rowList'; file: string; row: string; field: string; entries: string[] }
+  | { kind: 'logicText'; file: string; text: string }
+  | { kind: 'labelCount'; file: string; pattern: string; count: number }
+  | { kind: 'fileExists'; file: string; exists: boolean };
+
+export type TripwireKind = TripwireCheck['kind'];
+
+export interface Tripwire {
+  id: string;
+  check: TripwireCheck;
+  note: string;
+  created: number;
+  createdOn: string | null;
+}
+
+export interface TripwireFound {
+  holds: boolean;
+  text: string;
+  values: string[];
+}
+
+export interface TripwireRow {
+  tripwire: Tripwire;
+  sentence: string;
+  status: 'changed' | 'stillTrue' | 'unknown';
+  found: TripwireFound | null;
+  before: TripwireFound | null;
+  error: string | null;
+}
+
+export interface TripwireReport {
+  build: string;
+  before: string | null;
+  changed: number;
+  rows: TripwireRow[];
+  elapsedMs: number;
+}
+
+export async function tripwiresCheck(buildId?: string, vs?: string): Promise<TripwireReport> {
+  requireTauri();
+  return invoke<TripwireReport>('tripwires_check', { buildId: buildId ?? null, vs: vs ?? null });
+}
+
+export async function tripwireCapture(buildId: string, check: TripwireCheck): Promise<TripwireCheck> {
+  requireTauri();
+  return invoke<TripwireCheck>('tripwire_capture', { buildId, check });
+}
+
+export async function tripwireEvaluate(buildId: string, check: TripwireCheck): Promise<TripwireFound> {
+  requireTauri();
+  return invoke<TripwireFound>('tripwire_evaluate', { buildId, check });
+}
+
+export async function tripwireSave(tripwire: Tripwire): Promise<Tripwire[]> {
+  requireTauri();
+  return invoke<Tripwire[]>('tripwire_save', { tripwire });
+}
+
+export async function tripwireRemove(id: string): Promise<Tripwire[]> {
+  requireTauri();
+  return invoke<Tripwire[]>('tripwire_remove', { id });
+}
+
+/** After an index of the newest build: how many tripwires changed. Returns an unsubscribe function. */
+export async function onTripwiresEvent(
+  handler: (e: { buildId: string; changed: number; total: number }) => void,
+): Promise<() => void> {
+  if (!inTauri()) return () => undefined;
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<{ buildId: string; changed: number; total: number }>('tripwires', (e) => handler(e.payload));
+}
+
 export async function detectiveCalendar(buildId: string): Promise<CalendarReport> {
   requireTauri();
   return invoke<CalendarReport>('detective_calendar', { buildId });

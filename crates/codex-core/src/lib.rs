@@ -47,6 +47,7 @@ pub mod storage;
 pub mod tex;
 pub mod texview;
 pub mod triggers;
+pub mod tripwires;
 pub mod update;
 pub mod util;
 pub mod variables;

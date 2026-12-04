@@ -20,9 +20,9 @@ import {
   GamesRegular,
   ShieldCheckmarkRegular,
 } from '@fluentui/react-icons';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { groupCounts } from '../api';
+import { groupCounts, onTripwiresEvent, tripwiresCheck } from '../api';
 import { formatCount } from '../format';
 import { groupColor } from '../groups';
 import { clearRecent, usePinned, useRecent, type EntityRef } from '../recent';
@@ -163,6 +163,21 @@ export function HomePage() {
   const [fromGame, setFromGame] = useState(false);
   const extractJob = useFromGameJob();
   const { data: clones = [] } = useQuery({ queryKey: ['d4dataClones'], queryFn: d4dataClones, enabled: inTauri() });
+  const queryClient = useQueryClient();
+  const { data: trips } = useQuery({ queryKey: ['tripwires'], queryFn: () => tripwiresCheck(), enabled: inTauri() && builds.length > 0 });
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    let gone = false;
+    void onTripwiresEvent(() => void queryClient.invalidateQueries({ queryKey: ['tripwires'] })).then((fn) => {
+      if (gone) fn();
+      else off = fn;
+    });
+    return () => {
+      gone = true;
+      off?.();
+    };
+  }, [queryClient]);
+  const tripped = trips?.changed ?? 0;
   const cloneOf = (root: string) => clones.find((c) => insideClone(root, c.folder))?.folder ?? null;
   // clones the app made that no build reads from yet (e.g. the download finished while Home wasn't open)
   const unindexed = clones.filter(
@@ -199,8 +214,21 @@ export function HomePage() {
           <FromGameButton onClick={() => setFromGame(true)} />
         </div>
       )}
-      {(job || extractJob || unindexed.length > 0) && (
+      {(job || extractJob || unindexed.length > 0 || tripped > 0) && (
         <div className={styles.notices}>
+          {tripped > 0 && trips && (
+            <MessageBar intent="warning">
+              <MessageBarBody>
+                {tripped === 1 ? '1 tripwire changed' : `${tripped} tripwires changed`} in {trips.build}
+                {trips.before ? ` since ${trips.before}` : ''}.
+              </MessageBarBody>
+              <MessageBarActions>
+                <Button size="small" onClick={() => void navigate({ to: '/detective', search: { tool: 'tripwires' } })}>
+                  Show
+                </Button>
+              </MessageBarActions>
+            </MessageBar>
+          )}
           {job && (
             <MessageBar intent="info">
               <MessageBarBody>

@@ -465,8 +465,9 @@ fn spawn_index(
             );
             drop(guard);
             // A snapshot follows its index: update it once the index is ready.
-            let follow = result.as_ref().is_ok_and(|s| s.state == "ready")
-                && registry::info(&dir, &build_id).is_ok_and(|b| b.snapshot.is_some());
+            let ready = result.as_ref().is_ok_and(|s| s.state == "ready");
+            let follow =
+                ready && registry::info(&dir, &build_id).is_ok_and(|b| b.snapshot.is_some());
             let event = match result {
                 Ok(summary) => IndexEvent::Finished {
                     build_id: build_id.clone(),
@@ -478,12 +479,106 @@ fn spawn_index(
                 },
             };
             let _ = app.emit(INDEX_EVENT, event);
+            if ready {
+                emit_tripwires(&app, &build_id);
+            }
             if follow && let Err(e) = spawn_snapshot(&app, &build_id) {
                 log::warn!(target: "snapshot", "couldn't update the snapshot: {e}");
             }
         })
         .map_err(err)?;
     Ok(id)
+}
+
+const TRIPWIRES_EVENT: &str = "tripwires";
+
+/// After an index: re-checks the tripwires when `build_id` is the newest build and tells the page how many changed.
+fn emit_tripwires(app: &AppHandle, build_id: &str) {
+    let (Ok(dir), Some(home)) = (builds_dir(), paths::app_data_dir()) else {
+        return;
+    };
+    if codex_core::tripwires::read(&home).map_or(true, |t| t.is_empty()) {
+        return;
+    }
+    let newest = codex_core::history::ordered(registry::list(&dir)).pop();
+    if newest.as_ref().is_none_or(|b| b.id != build_id) {
+        return;
+    }
+    match codex_core::tripwires::check_saved(&dir, &home, Some(build_id), None) {
+        Ok(r) => {
+            log::info!(target: "index", "tripwires: {} of {} changed", r.changed, r.rows.len());
+            let _ = app.emit(
+                TRIPWIRES_EVENT,
+                serde_json::json!({"buildId": build_id, "changed": r.changed, "total": r.rows.len()}),
+            );
+        }
+        Err(e) => log::warn!(target: "index", "couldn't check the tripwires: {e:#}"),
+    }
+}
+
+/// Tripwires checked on a build (default the newest) against another (default the one before it).
+#[tauri::command]
+async fn tripwires_check(
+    build_id: Option<String>,
+    vs: Option<String>,
+) -> CmdResult<codex_core::tripwires::TripwireReport> {
+    blocking(move || {
+        let home = paths::app_data_dir().ok_or("no app data folder")?;
+        codex_core::tripwires::check_saved(
+            &builds_dir()?,
+            &home,
+            build_id.as_deref(),
+            vs.as_deref(),
+        )
+        .map_err(anyhow_err)
+    })
+    .await
+}
+
+/// A check with its expected answer taken from a build (the sentence builder's "use what this build says").
+#[tauri::command]
+async fn tripwire_capture(
+    build_id: String,
+    check: codex_core::tripwires::Check,
+) -> CmdResult<codex_core::tripwires::Check> {
+    blocking(move || {
+        let (conn, src) = open_build(&build_id)?;
+        codex_core::tripwires::capture(&conn, &src, &check).map_err(anyhow_err)
+    })
+    .await
+}
+
+/// What a build says about a check right now (the builder's preview).
+#[tauri::command]
+async fn tripwire_evaluate(
+    build_id: String,
+    check: codex_core::tripwires::Check,
+) -> CmdResult<codex_core::tripwires::Found> {
+    blocking(move || {
+        let (conn, src) = open_build(&build_id)?;
+        codex_core::tripwires::evaluate(&conn, &src, &check).map_err(anyhow_err)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn tripwire_save(
+    tripwire: codex_core::tripwires::Tripwire,
+) -> CmdResult<Vec<codex_core::tripwires::Tripwire>> {
+    blocking(move || {
+        let home = paths::app_data_dir().ok_or("no app data folder")?;
+        codex_core::tripwires::save(&home, tripwire).map_err(anyhow_err)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn tripwire_remove(id: String) -> CmdResult<Vec<codex_core::tripwires::Tripwire>> {
+    blocking(move || {
+        let home = paths::app_data_dir().ok_or("no app data folder")?;
+        codex_core::tripwires::remove(&home, &id).map_err(anyhow_err)
+    })
+    .await
 }
 
 /// Re-runs indexing for an existing build with its stored folder and label (update or resume).
@@ -2370,6 +2465,11 @@ pub fn run() {
             detective_server_text,
             detective_calendar,
             detective_emotes,
+            tripwires_check,
+            tripwire_capture,
+            tripwire_evaluate,
+            tripwire_save,
+            tripwire_remove,
             detective_dangling,
             detective_triggers,
             detective_orphans,

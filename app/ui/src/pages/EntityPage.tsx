@@ -56,6 +56,7 @@ import { WorldMapMenu } from './entity/WorldMapMenu';
 import { EntityIcon } from '../textures/EntityIcon';
 import { useBuildLabel } from '../builds';
 import { AddToNotebook } from '../notebooks/AddToNotebook';
+import { TripwireDialog, WatchThis, type TripwireSeed } from './detective/TripwireDialog';
 import { fileBlock } from '../notebooks/blocks';
 import { nameOf } from '../names';
 import { HelpButton } from '../help/HelpButton';
@@ -171,6 +172,7 @@ export function EntityPage() {
   const sno = Number(params.sno);
   const [clean, setClean] = useState(true);
   const treeRef = useRef<JsonTreeHandle | null>(null);
+  const [watchSeed, setWatchSeed] = useState<TripwireSeed | null>(null);
   const onTreeReady = useCallback((h: JsonTreeHandle) => {
     treeRef.current = h;
   }, []);
@@ -342,6 +344,14 @@ export function EntityPage() {
           onReady={onTreeReady}
           focus={spot.data ?? null}
           name={header.file ? `${header.file.group}/${header.file.name}` : undefined}
+          onWatch={(pointer) =>
+            header.file &&
+            setWatchSeed({
+              kind: 'fieldEquals',
+              file: `${header.file.group}/${header.file.name}`,
+              path: pointer.filter((k) => !/^\d+$/.test(k)).join('.'),
+            })
+          }
         />
       </>
     );
@@ -392,6 +402,12 @@ export function EntityPage() {
                 compact
                 newTitle={`Notes on ${titleOf(header)}`}
                 make={() => [fileBlock({ ...ref, display: ref.display && plainText(ref.display), buildLabel })]}
+              />
+            )}
+            {name && group && (
+              <WatchThis
+                buildId={buildId}
+                seed={{ kind: group === 'Condition' || group === 'Quest' ? 'logicText' : 'refCount', file: `${group}/${name}` }}
               />
             )}
             {name && (
@@ -516,6 +532,7 @@ export function EntityPage() {
         <HelpButton topic={`entity.${tab}`} kind={entityKind(group)} size="small" />
       </div>
       <div className={styles.body}>{body}</div>
+      {watchSeed && <TripwireDialog buildId={buildId} seed={watchSeed} open onClose={() => setWatchSeed(null)} />}
     </div>
   );
 }

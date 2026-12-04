@@ -50,6 +50,7 @@ import { Variables } from './detective/Variables';
 import { ServerText } from './detective/ServerText';
 import { Calendar } from './detective/Calendar';
 import { Emotes } from './detective/Emotes';
+import { Tripwires } from './detective/Tripwires';
 
 export { DETECTIVE_TOOLS, type DetectiveTool };
 
@@ -921,6 +922,7 @@ export function DetectivePage() {
         {tool === 'servertext' && <ServerText {...props} builds={ready} />}
         {tool === 'calendar' && <Calendar {...props} />}
         {tool === 'emotes' && <Emotes {...props} />}
+        {tool === 'tripwires' && <Tripwires build={props.build} />}
         {tool === 'dangling' && <Dangling {...props} />}
         {tool === 'orphans' && <Orphans {...props} />}
         {tool === 'coverage' && (

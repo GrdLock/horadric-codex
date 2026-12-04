@@ -3,6 +3,29 @@
 **Detective** has tools for following clues across a whole build, listed on the left in four groups: **Keep watch**,
 **Find**, **Check** and **Workbench**. It works on the build selected at the top left.
 
+## Tripwires
+
+A **tripwire** is a fact you want to hear about the moment it stops being true. Watch lists (in
+[Compare](compare.md)) match file names; tripwires check what is inside the files. There are six kinds:
+
+- **the files referencing** a file: tell me when anything starts referencing it, when the number changes, or when a
+  file outside today's list references it;
+- **a field of** a file: tell me when it stops being a value. Every value at that field path must match;
+- **a row list in** a GameBalance table: tell me when a row's list (its entries, by name) changes;
+- **the logic of** a condition or quest: tell me when its plain-English text changes. The text uses the app's
+  built-in enum names, so renaming an enum in Settings doesn't trip it;
+- **the labels matching a pattern in** a string list: `*` matches any text and `?` one character;
+- **whether a file exists**: tell me when it appears or disappears.
+
+Click **New tripwire** and fill in the sentence ("Tell me when the files referencing … stop being 0"), or click the
+eye button on a file's header, on a GameBalance row, or on a selected value in the Fields view. The expected answer
+comes from the build you are looking at; you can change the number or value before saving, and add a note on why you
+set it.
+
+Tripwires are checked on the newest build after every index, against the build before it, and whenever you open the
+page or click **Check again**. Changed ones come first, with what the app found in both builds. Home shows "N
+tripwires changed" while any are. They are saved in `tripwires.json` in the app data folder.
+
 ## Nearby IDs
 
 **Nearby IDs** lists the SNO ids on either side of one, exported or not. The export has no dates, but files made in

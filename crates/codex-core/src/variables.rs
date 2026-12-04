@@ -169,10 +169,7 @@ fn all_rows(conn: &Connection, src: &Source) -> Result<Vec<(FileBrief, Vec<RawRo
 type Readers = HashMap<i64, (i64, usize, Vec<FileBrief>)>;
 
 /// (gbid, gb type) -> reader count and the first readers.
-fn readers(
-    conn: &Connection,
-    table_ids: &[i64],
-) -> Result<Readers> {
+fn readers(conn: &Connection, table_ids: &[i64]) -> Result<Readers> {
     let ids = serde_json::to_string(table_ids)?;
     let mut stmt = conn.prepare(&format!(
         "SELECT b.gbid, b.gb_type, {BRIEF_COLS}

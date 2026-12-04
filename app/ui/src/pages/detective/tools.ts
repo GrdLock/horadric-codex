@@ -1,7 +1,7 @@
 // The Detective tools, grouped for the picker. A new tool adds its id to DETECTIVE_TOOLS, a row in TOOL_INFO and its
 // id in one section; DetectivePage renders it.
 
-export const DETECTIVE_TOOLS = ['near', 'values', 'triggers', 'variables', 'servertext', 'calendar', 'emotes', 'dangling', 'orphans', 'coverage'] as const;
+export const DETECTIVE_TOOLS = ['tripwires', 'near', 'values', 'triggers', 'variables', 'servertext', 'calendar', 'emotes', 'dangling', 'orphans', 'coverage'] as const;
 export type DetectiveTool = (typeof DETECTIVE_TOOLS)[number];
 
 export interface ToolInfo {
@@ -11,6 +11,7 @@ export interface ToolInfo {
 }
 
 export const TOOL_INFO: Record<DetectiveTool, ToolInfo> = {
+  tripwires: { label: 'Tripwires', hint: 'Facts you asked to hear about when they change' },
   near: { label: 'Nearby IDs', hint: 'Files made around the same time as one file' },
   values: { label: 'Values', hint: 'Every file that holds a number' },
   triggers: { label: 'Triggers', hint: 'What quests wait for, by event' },
@@ -30,7 +31,7 @@ export interface ToolSection {
 }
 
 export const TOOL_SECTIONS: readonly ToolSection[] = [
-  { id: 'watch', label: 'Keep watch', tools: [] },
+  { id: 'watch', label: 'Keep watch', tools: ['tripwires'] },
   { id: 'find', label: 'Find', tools: ['near', 'values', 'triggers', 'variables', 'servertext', 'calendar', 'emotes'] },
   { id: 'check', label: 'Check', tools: ['dangling', 'orphans', 'coverage'] },
   { id: 'workbench', label: 'Workbench', tools: [] },

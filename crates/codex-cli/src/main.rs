@@ -208,6 +208,25 @@ enum Command {
         #[arg(long)]
         text: Option<String>,
     },
+    /// Tripwires: saved facts re-checked on the newest build (or --build) against the one before it (or --vs).
+    /// --add saves a new one, with its expected answer taken from the build: a JSON check such as
+    /// '{"kind":"refCount","file":"Item/Example","rule":{"rule":"zero"}}' (kinds refCount, fieldEquals, rowList,
+    /// logicText, labelCount, fileExists).
+    Tripwire {
+        #[arg(long)]
+        build: Option<String>,
+        #[arg(long)]
+        vs: Option<String>,
+        /// A check (JSON) to save, its expected answer taken from the build.
+        #[arg(long)]
+        add: Option<String>,
+        /// Why you set it (with --add).
+        #[arg(long)]
+        note: Option<String>,
+        /// Remove the tripwire with this id.
+        #[arg(long)]
+        remove: Option<String>,
+    },
     /// Emote responders: quest steps that wait for an emote, where to stand and what happens next.
     Emotes {
         #[arg(long)]
@@ -1340,6 +1359,42 @@ fn run(cli: Cli) -> Result<String> {
             let mut r = codex_core::calendar::report(&conn, &root, &enums)?;
             codex_core::calendar::filter(&mut r, kind.as_deref(), rare, text.as_deref());
             serde_json::to_string_pretty(&r)?
+        }
+        Command::Tripwire {
+            build,
+            vs,
+            add,
+            note,
+            remove,
+        } => {
+            use codex_core::tripwires;
+            let home = paths::app_data_dir()
+                .context("can't find the app data folder (LOCALAPPDATA or HORADRIC_CODEX_HOME)")?;
+            if let Some(id) = remove {
+                tripwires::remove(&home, &id)?;
+            }
+            if let Some(json) = add {
+                let check: tripwires::Check =
+                    serde_json::from_str(&json).context("reading the check (JSON)")?;
+                let (b, conn) = open_build(build.as_deref())?;
+                let check = tripwires::capture(&conn, &src(&b)?, &check)?;
+                tripwires::save(
+                    &home,
+                    tripwires::Tripwire {
+                        id: String::new(),
+                        check,
+                        note: note.unwrap_or_default(),
+                        created: 0,
+                        created_on: Some(b.label.clone()),
+                    },
+                )?;
+            }
+            serde_json::to_string_pretty(&tripwires::check_saved(
+                &builds_dir()?,
+                &home,
+                build.as_deref(),
+                vs.as_deref(),
+            )?)?
         }
         Command::Emotes { build, text } => {
             let (b, conn) = open_build(build.as_deref())?;

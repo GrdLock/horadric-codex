@@ -18,6 +18,7 @@ import { entityRows, jsonChildren, rowReaders, type JsonNode, type RowIn } from 
 import { formatCount } from '../../format';
 import { RefChip, type OpenAt } from './RefChip';
 import { Paths } from './RefsOut';
+import { WatchThis } from '../detective/TripwireDialog';
 
 const useStyles = makeStyles({
   panel: {
@@ -192,6 +193,7 @@ export function RowPanel({
         <Caption1 className={styles.muted}>Row</Caption1>
         <span className={styles.title}>{row}</span>
         <span className={styles.grow} />
+        <WatchThis buildId={buildId} size="small" seed={{ kind: 'rowList', file: String(sno), row }} />
         <Tooltip content="Close the row" relationship="label">
           <Button size="small" appearance="subtle" icon={<DismissRegular />} onClick={onClear} />
         </Tooltip>

@@ -2,7 +2,7 @@
 // Rust (which parses only the levels it needs), so even the 79 MB files open instantly.
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from 'react';
 import { Button, Caption1, makeStyles, mergeClasses, Spinner, tokens } from '@fluentui/react-components';
-import { ChevronDownRegular, ChevronRightRegular } from '@fluentui/react-icons';
+import { ChevronDownRegular, ChevronRightRegular, EyeRegular } from '@fluentui/react-icons';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { jsonChildren, type JsonNode } from '../../api';
 import { useBusyTask } from '../../busy/Busy';
@@ -107,7 +107,10 @@ export function JsonTree({
   onReady,
   name,
   focus,
+  onWatch,
 }: {
+  /** "Watch this" on the selected value: called with its pointer. */
+  onWatch?: (pointer: string[]) => void;
   buildId: string;
   sno: number;
   clean: boolean;
@@ -420,6 +423,19 @@ export function JsonTree({
                   <span className={styles.key}>{node.key}</span>
                 )}
                 <Value node={node} onOpen={onOpen} />
+                {onWatch && !container && item.index === active && (
+                  <Button
+                    size="small"
+                    appearance="subtle"
+                    icon={<EyeRegular />}
+                    title="Watch this: set a tripwire on this field"
+                    aria-label="Watch this field"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onWatch(row.pointer);
+                    }}
+                  />
+                )}
               </div>
             );
           })}
