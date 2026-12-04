@@ -946,7 +946,10 @@ mod tests {
         assert_eq!(n, 1);
         assert_eq!(m[0].path, ".arRows[0].eType");
         let all = values_in(&v, &q, 5);
-        assert_eq!(all.iter().map(|m| m.value.as_str()).collect::<Vec<_>>(), vec!["2", "0"]);
+        assert_eq!(
+            all.iter().map(|m| m.value.as_str()).collect::<Vec<_>>(),
+            vec!["2", "0"]
+        );
     }
 
     #[test]
