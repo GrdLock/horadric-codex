@@ -170,6 +170,11 @@ Prefer not to install? Download `HoradricCodex-…-portable-x64.zip` instead, un
 The installer isn't code-signed, so Windows SmartScreen may say "Windows protected your PC". Choose **More info**,
 then **Run anyway**.
 
+**Updating.** When a newer version is out, **Update available** appears above **Settings**; it opens the release
+page, where you download the new installer (or zip). Running the new installer replaces the installed version in
+place, and your builds, indexes and settings are kept, since they live in the app data folder. For the portable
+zip, unzip the new one over the old folder. The check can be turned off in **Settings → Updates**.
+
 ### 3. Index a build
 
 1. On **Home**, choose **Add build…**, then **Choose folder…** and pick the `json` folder. For a d4data clone or a
@@ -441,9 +446,15 @@ Press **?** in the app for the full list. The most useful:
   and recent files), which WebView2 keeps in `%LOCALAPPDATA%\io.github.grdlock.horadriccodex`.
 - **Remove index…** on a build's card deletes that build's index and snapshot; **Remove snapshot…** deletes only
   the snapshot. To remove everything, uninstall the app and delete both folders.
-- It makes **no network connections** of its own: no telemetry, no update checks, no accounts. The one exception is
-  **Get d4data…** and **Update d4data…**, which run Git for Windows against `github.com/DiabloTools/d4data` only
-  after you confirm. A clone goes only into a new or empty folder you pick (or a new `d4data` folder inside it), never
+- It makes **two kinds of network request** and nothing else: no telemetry, no accounts.
+  - **The update check**: once a day at most, when the app starts, one request to GitHub's list of this project's
+    releases (`api.github.com/repos/GrdLock/horadric-codex/releases`), made with Windows' own `curl.exe`. Nothing
+    about you or your data is sent, and the answer is only compared with the app's version. The app never
+    downloads or installs an update itself; **Update available** just opens the release page in your browser.
+    Turn it off in **Settings → Updates** (the last result is kept in
+    `%LOCALAPPDATA%\HoradricCodex\update-check.json`).
+  - **Get d4data…** and **Update d4data…**, which run Git for Windows against `github.com/DiabloTools/d4data` only
+    after you confirm. A clone goes only into a new or empty folder you pick (or a new `d4data` folder inside it), never
   into your install or an existing export folder, and the app updates only clones it made itself (it lists them in
   `%LOCALAPPDATA%\HoradricCodex\d4data-clones.json`). The disclaimer's EULA link opens in your own browser.
 - **Build from your install…** writes JSON only into a new or empty folder you pick (or a new `export-<version>`

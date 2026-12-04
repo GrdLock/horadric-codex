@@ -31,6 +31,7 @@ mod activity;
 mod fromgame;
 mod getdata;
 mod map;
+mod update;
 
 type CmdResult<T> = Result<T, String>;
 
@@ -1940,6 +1941,9 @@ pub fn run() {
         .manage(Arc::new(map::MapState::default()))
         .invoke_handler(tauri::generate_handler![
             app_info,
+            update::update_check,
+            update::update_set_enabled,
+            update::update_open_release,
             list_builds,
             inspect_folder,
             start_index,

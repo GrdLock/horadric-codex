@@ -274,8 +274,9 @@ export function HomePage() {
       <div className={styles.readOnly}>
         <ShieldCheckmarkRegular className={styles.readOnlyIcon} aria-hidden />
         <Caption1>
-          Read-only: your JSON folders and game install are never changed, and the app makes no network calls unless you
-          ask it to get or update d4data. Indexes and caches are stored in <span className={styles.path}>{appDataDir ?? '%LOCALAPPDATA%\\HoradricCodex'}</span>.
+          Read-only: your JSON folders and game install are never changed. The app's only network requests are a daily
+          check for new versions (Settings → Updates, can be turned off) and getting or updating d4data when you ask.
+          Indexes and caches are stored in <span className={styles.path}>{appDataDir ?? '%LOCALAPPDATA%\\HoradricCodex'}</span>.
         </Caption1>
       </div>
       {selected && <ChangesSince build={selected} />}

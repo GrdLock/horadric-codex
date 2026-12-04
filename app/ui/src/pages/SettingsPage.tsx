@@ -3,6 +3,7 @@ import { Body1, Caption1, Field, makeStyles, Radio, RadioGroup, Subtitle2, token
 import { PageHeader } from './PageHeader';
 import { EnumEditor } from './settings/EnumEditor';
 import { MapSettings } from './settings/MapSettings';
+import { UpdateSettings } from './settings/UpdateSettings';
 import { useThemeMode, type ThemeMode } from '../theme';
 import { getAppInfo, inTauri, type AppInfo } from '../tauri';
 import logoUrl from '../../../../assets/logo/logo.webp';
@@ -88,6 +89,11 @@ export function SettingsPage() {
       </section>
 
       <section className={styles.section}>
+        <Subtitle2 as="h2">Updates</Subtitle2>
+        <UpdateSettings />
+      </section>
+
+      <section className={styles.section}>
         <Subtitle2 as="h2">About</Subtitle2>
         <div className={styles.about}>
           <img src={logoUrl} alt="Horadric Codex logo" className={styles.logo} />
@@ -110,7 +116,7 @@ export function SettingsPage() {
         </div>
         <Body1 className={styles.muted}>
           Horadric Codex only reads your JSON folders and game install; everything it writes goes to the app data
-          folder.
+          folder. Its only network requests are the daily update check (Updates, above) and Get or Update d4data.
         </Body1>
         <Caption1 className={styles.muted}>
           Fan-made tool. Not affiliated with, endorsed or sponsored by Blizzard Entertainment. Diablo, Diablo IV and the

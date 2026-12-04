@@ -17,7 +17,7 @@ import {
   tokens,
   Tooltip,
 } from '@fluentui/react-components';
-import { ArrowLeftRegular, ArrowRightRegular, KeyboardRegular } from '@fluentui/react-icons';
+import { ArrowDownloadRegular, ArrowLeftRegular, ArrowRightRegular, KeyboardRegular } from '@fluentui/react-icons';
 import {
   Outlet,
   useNavigate,
@@ -37,6 +37,10 @@ import { BusyHost, useBusyTask, type BusyTask } from '../busy/Busy';
 import { cancelIndex, type IndexProgress } from '../api';
 import { formatBytes, formatCount } from '../format';
 import { STEP_TEXT } from '../pages/home/BuildCard';
+import { openRelease, useUpdateStatus } from '../update/update';
+
+/** The nav value of the "Update available" entry: opens the release page instead of navigating. */
+const UPDATE_NAV = '#update';
 import markUrl from '../../../src-tauri/icons/64x64.png';
 
 const useStyles = makeStyles({
@@ -262,6 +266,8 @@ export function Shell() {
     };
   }, [navigate, router]);
 
+  const { data: update } = useUpdateStatus();
+
   const submitSearch = () => {
     const q = query.trim();
     void navigate({ to: '/search', search: q ? { q, open: true } : {} });
@@ -274,7 +280,13 @@ export function Shell() {
         type="inline"
         className={styles.nav}
         selectedValue={pathname}
-        onNavItemSelect={(_, data) => void navigate({ to: String(data.value) })}
+        onNavItemSelect={(_, data) => {
+          if (data.value === UPDATE_NAV) {
+            if (update?.newer && update.latest) void openRelease(update.latest.tag);
+            return;
+          }
+          void navigate({ to: String(data.value) });
+        }}
       >
         <NavDrawerHeader>
           <div className={styles.brand}>
@@ -290,6 +302,17 @@ export function Shell() {
           ))}
         </NavDrawerBody>
         <NavDrawerFooter>
+          {update?.newer && update.latest && (
+            <Tooltip
+              content={`Version ${update.latest.version} is out (you have ${update.current}). Opens the release page on GitHub.`}
+              relationship="description"
+              positioning="after"
+            >
+              <NavItem value={UPDATE_NAV} icon={<ArrowDownloadRegular />} className={styles.navItem}>
+                Update available
+              </NavItem>
+            </Tooltip>
+          )}
           <NavItem value={SETTINGS_NAV.path} icon={<SETTINGS_NAV.icon />} className={styles.navItem}>
             {SETTINGS_NAV.label}
           </NavItem>
