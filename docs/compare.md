@@ -85,3 +85,16 @@ Click a file to see its diff, or to open it when it's the same in both builds.
 **Across builds** compares several builds with the older build at once (up to four, such as the live build, the
 PTR and a release candidate), one column each, with the changed groups as rows. Each cell shows the files with real
 changes and the files added and removed; click it to open that pair's changes for the group.
+
+## Area history
+
+**Area history** follows one place through every indexed build, oldest first (snapshots included):
+
+- a marker set: its **History** tab starts with it;
+- a scene with all its layer sets (listed by the scene or named "<scene> (<layer>)"): also on its **History** tab;
+- a box of a world: **History of this area** in the Map's side panel uses the area on screen.
+
+Each build shows how many markers the place holds and the most common kinds. Each step between two builds says
+"No change" or what happened: markers added or removed (with their nID), moved, or with changed fields, and sets
+that appeared or went. Marker sets are compared like [Markers](#markers); a box compares the placed actors and
+prefabs inside it by name and position.

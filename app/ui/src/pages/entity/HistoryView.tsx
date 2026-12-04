@@ -3,7 +3,8 @@
 import { Fragment, useState } from 'react';
 import { Badge, Body1, Caption1, makeStyles, Spinner, Subtitle2, Switch, tokens } from '@fluentui/react-components';
 import { useQuery } from '@tanstack/react-query';
-import { entityHistory, type HistoryPresence, type HistoryStatus, type HistoryStep } from '../../api';
+import { entityHistory, type AreaPlace, type HistoryPresence, type HistoryStatus, type HistoryStep } from '../../api';
+import { AreaHistoryView } from './AreaHistoryView';
 import { formatCount } from '../../format';
 import { DiffRowList, TextChanges } from '../compare/ChangeDetail';
 
@@ -110,7 +111,7 @@ function StepView({ step, showNoise, title }: { step: HistoryStep; showNoise: bo
   );
 }
 
-export function HistoryView({ buildId, sno, name }: { buildId: string; sno: number; name: string }) {
+export function HistoryView({ buildId, sno, name, area }: { buildId: string; sno: number; name: string; area?: AreaPlace }) {
   const styles = useStyles();
   const [showNoise, setShowNoise] = useState(false);
   const [showSame, setShowSame] = useState(false);
@@ -137,6 +138,8 @@ export function HistoryView({ buildId, sno, name }: { buildId: string; sno: numb
         <Switch checked={showNoise} onChange={(_, d) => setShowNoise(d.checked)} label={`Show noise (${formatCount(noise)})`} />
         <Switch checked={showSame} onChange={(_, d) => setShowSame(d.checked)} label="Show unchanged steps" />
       </div>
+      {area && <AreaHistoryView buildId={buildId} place={area} />}
+      {area && <Subtitle2>The file's fields</Subtitle2>}
       {data.builds.map((p, i) => {
         const step = i > 0 ? data.steps[i - 1] : undefined;
         return (

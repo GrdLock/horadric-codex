@@ -578,3 +578,56 @@ fn finds_the_world_of_a_world_coordinate_set() {
         None
     );
 }
+
+#[test]
+fn lists_what_is_near_a_spot() {
+    use codex_core::nearspot::{self, SpotQuery};
+    let (_tmp, root, conn) = export();
+    let src = Source::folder(&root);
+    // the rotated prefab in the Game layer stands at (20, 20, 5), facing +y
+    let r = nearspot::near(
+        &conn,
+        &src,
+        &SpotQuery {
+            world: Some(9001),
+            scene: None,
+            at: [20.0, 20.0, 5.0],
+            radius: 15.0,
+            anchor: Some((9010, 0)),
+        },
+    )
+    .unwrap();
+    let origin = r.origin.as_ref().expect("the prefab");
+    assert_eq!(origin.target.name.as_deref(), Some("Test_Prefab"));
+    assert!((origin.facing - 90.0).abs() < 1e-6, "{}", origin.facing);
+    let got: Vec<(String, String, String)> = r
+        .items
+        .iter()
+        .map(|i| {
+            (
+                i.target.name.clone().unwrap_or_default(),
+                format!("{:.1}", i.distance),
+                format!("{:.1}", i.dz),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("Test_Actor".into(), "2.0".into(), "0.0".into()),
+            ("Test_Actor".into(), "14.1".into(), "-5.0".into()),
+        ],
+        "the actor inside the prefab, then the one beside it; the missing actor isn't listed"
+    );
+    assert_eq!(r.items[0].chain, "Test_Tile_A (Game) › Test_Prefab");
+    // the actor 2 m along +y lies on the facing line
+    assert_eq!(r.along.len(), 1);
+    assert!(r.along[0].ahead && r.along[0].off < 1e-6);
+
+    // a marker of a world-coordinate set gives its world and position
+    assert_eq!(
+        nearspot::marker_spot(&conn, &src, 9017, 0).unwrap(),
+        (9001, [100.0, 10.0, 0.0])
+    );
+    assert!(nearspot::marker_spot(&conn, &src, 9010, 0).is_err());
+}

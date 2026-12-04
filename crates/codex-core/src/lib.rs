@@ -1,6 +1,7 @@
 //! Horadric Codex core: indexing, queries, diffs and logic rendering shared by the app, CLI and MCP server.
 
 pub mod areacache;
+pub mod areahistory;
 pub mod assets;
 pub mod badges;
 pub mod calendar;
@@ -33,6 +34,7 @@ pub mod map;
 pub mod mapfind;
 pub mod markerdiff;
 pub mod mesh;
+pub mod nearspot;
 pub mod noise;
 pub mod notebook;
 pub mod paths;

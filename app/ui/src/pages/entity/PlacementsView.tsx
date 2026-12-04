@@ -1,13 +1,14 @@
 // "Placements": where a file is put into the world. Global markers carry world positions; MarkerSets are
 // read on demand, a page at a time, and list the markers that name the file.
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
 import { Badge, Body1, Button, Caption1, Link, makeStyles, Spinner, Subtitle2, tokens, Tooltip } from '@fluentui/react-components';
 import { MapRegular } from '@fluentui/react-icons';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { zoneKeyOf } from '../../map/globals';
 import { placeOnMap } from '../../map/links';
-import { entityPlacements, type RefTarget, type Vec3 } from '../../api';
+import { NearButton, NearSpotDialog } from '../../map/NearSpot';
+import { entityPlacements, type NearQuery, type RefTarget, type Vec3 } from '../../api';
 import { formatCount } from '../../format';
 import { ConditionChip } from './logic/ConditionTree';
 import { LogicContext } from './logic/Sentence';
@@ -118,6 +119,10 @@ export function PlacementsView({
     initialPageParam: 0,
     getNextPageParam: (last) => (last.setsOffset + last.sets.length < last.setsTotal ? last.setsOffset + PAGE : undefined),
   });
+  const [near, setNear] = useState<{ query: NearQuery; title: string } | null>(null);
+  const nearDialog = near && (
+    <NearSpotDialog buildId={buildId} query={near.query} title={near.title} onClose={() => setNear(null)} onOpen={(s) => onOpen(s)} />
+  );
   if (isLoading) return <Spinner size="small" label="Reading placements…" />;
   if (error) return <Body1>{String(error)}</Body1>;
   const first = data?.pages[0];
@@ -172,7 +177,17 @@ export function PlacementsView({
                 <span className={styles.pos}>
                   {formatPos(g.pos)}
                   {g.pos && g.world && g.world.sno !== null && (
-                    <ShowOnMap buildId={buildId} world={g.world.sno} pos={g.pos} zone={g.markerSet?.name} />
+                    <>
+                      <ShowOnMap buildId={buildId} world={g.world.sno} pos={g.pos} zone={g.markerSet?.name} />
+                      <NearButton
+                        onClick={() =>
+                          setNear({
+                            query: { world: g.world!.sno!, at: [g.pos!.x, g.pos!.y, g.pos!.z] },
+                            title: `global marker #${g.index}`,
+                          })
+                        }
+                      />
+                    </>
                   )}
                 </span>
                 <span className={styles.cell}>
@@ -228,7 +243,22 @@ export function PlacementsView({
                     at {formatPos(m.pos)}
                     {m.kind ? ` · ${m.kind}` : ''}
                     {s.worldCoords && s.world !== null && (
-                      <ShowOnMap buildId={buildId} world={s.world} pos={m.pos} zone={s.markerSet.name} />
+                      <>
+                        <ShowOnMap buildId={buildId} world={s.world} pos={m.pos} zone={s.markerSet.name} />
+                        <NearButton
+                          onClick={() =>
+                            setNear({
+                              query: {
+                                world: s.world!,
+                                at: [m.pos.x, m.pos.y, m.pos.z],
+                                anchorSet: s.markerSet.sno,
+                                anchorNid: m.nid,
+                              },
+                              title: `marker #${m.nid} in ${s.markerSet.name}`,
+                            })
+                          }
+                        />
+                      </>
                     )}
                     {m.gates && (
                       <span className={styles.gates}>
@@ -249,6 +279,7 @@ export function PlacementsView({
         </section>
       )}
     </div>
+    {nearDialog}
     </LogicContext.Provider>
   );
 }

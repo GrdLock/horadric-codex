@@ -23,10 +23,10 @@ import {
   TabList,
   tokens,
 } from '@fluentui/react-components';
-import { ArrowLeftRegular, DocumentRegular, SearchRegular } from '@fluentui/react-icons';
+import { ArrowLeftRegular, DocumentRegular, HistoryRegular, LocationRippleRegular, SearchRegular } from '@fluentui/react-icons';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { resolveEntity } from '../api';
+import { resolveEntity, type NearQuery } from '../api';
 import { useBuilds } from '../builds';
 import { useBusyTask } from '../busy/Busy';
 import { PageHeader } from './PageHeader';
@@ -62,6 +62,8 @@ import { coverageLine } from '../map/CoverageReport';
 import { placeOnMap } from '../map/links';
 import { useMinimaps } from '../map/useMinimaps';
 import { pickedFromLabel, type Picked } from '../map/pick';
+import { NearSpotDialog } from '../map/NearSpot';
+import { AreaHistoryDialog } from './entity/AreaHistoryView';
 import { startView, useMapPrefs, type MapView } from '../map/prefs';
 import { areaAround, labelSearchText, MARKER_COLOURS, MAX_TILES, tagColour, TILE } from '../map/view2d';
 import { AddToNotebook } from '../notebooks/AddToNotebook';
@@ -577,6 +579,7 @@ function AreaPanel({
   canTexture,
   picked,
   onOpen,
+  onNear,
   pin,
   onClearPin,
   top,
@@ -594,6 +597,8 @@ function AreaPanel({
   canTexture: boolean;
   picked: Picked | null;
   onOpen: (sno: number) => void;
+  /** Opens "What's near this?" for the picked thing. */
+  onNear?: () => void;
   pin: [number, number, number | undefined] | null;
   onClearPin: () => void;
   /** Shown first (the found place). */
@@ -657,6 +662,11 @@ function AreaPanel({
             {picked.set !== 0 && (
               <Button size="small" icon={<DocumentRegular />} onClick={() => onOpen(picked.set)}>
                 Open marker set
+              </Button>
+            )}
+            {onNear && (
+              <Button size="small" icon={<LocationRippleRegular />} onClick={onNear} data-help="near-spot-button">
+                What's near this?
               </Button>
             )}
           </div>
@@ -934,6 +944,8 @@ export function MapPage() {
   const [layers, setLayers] = useState<Layers2D>({ minimap: true, outlines: true, scenery: false });
   const [query, setQuery] = useState('');
   const [selectedLabel, setSelectedLabel] = useState<{ key: string; index: number } | null>(null);
+  const [near, setNear] = useState<{ query: NearQuery; title: string } | null>(null);
+  const [areaHistoryOpen, setAreaHistoryOpen] = useState(false);
   const [extras, setExtras] = useState<Extras3D>({ labels: true, helpers: false, greybox: false });
   const [picked3d, setPicked3d] = useState<{ key: string; picked: Picked | null } | null>(null);
   const areaKey = JSON.stringify(spec);
@@ -1224,6 +1236,21 @@ export function MapPage() {
               canTexture={canTexture}
               picked={picked}
               onOpen={openEntity}
+              onNear={
+                picked
+                  ? () =>
+                      setNear({
+                        query: {
+                          ...(spec.kind === 'world' ? { world: spec.world } : { scene: spec.scene }),
+                          at: [picked.p[0], picked.p[1], picked.p[2]],
+                          ...(picked.set !== 0 && picked.actor !== 0 && picked.nid !== undefined
+                            ? { anchorSet: picked.set, anchorNid: picked.nid }
+                            : {}),
+                        },
+                        title: picked.title,
+                      })
+                  : undefined
+              }
               pin={pin}
               onClearPin={() => go(noPin, true)}
               rot={!prefs.rawAxes}
@@ -1232,10 +1259,25 @@ export function MapPage() {
                 <>
                   {spec.kind === 'world' ? placeInfo : null}
                   {markerCard}
+                  {spec.kind === 'world' && (
+                    <Button size="small" icon={<HistoryRegular />} onClick={() => setAreaHistoryOpen(true)} data-help="map-area-history">
+                      History of this area
+                    </Button>
+                  )}
                 </>
               }
             />
           </div>
+        )}
+        {areaHistoryOpen && area && spec.kind === 'world' && (
+          <AreaHistoryDialog
+            buildId={buildId}
+            place={{ world: spec.world, bounds: [area.bounds[0], area.bounds[1], area.bounds[2], area.bounds[3]] }}
+            onClose={() => setAreaHistoryOpen(false)}
+          />
+        )}
+        {near && buildId && (
+          <NearSpotDialog buildId={buildId} query={near.query} title={near.title} onClose={() => setNear(null)} onOpen={openEntity} />
         )}
       </div>
     );

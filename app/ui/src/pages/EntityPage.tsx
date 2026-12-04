@@ -374,7 +374,14 @@ export function EntityPage() {
   else if (tab === 'unusual' && file) body = <UnusualView buildId={buildId} sno={sno} onOpen={open} />;
   else if (tab === 'model' && file) body = <ModelTab buildId={buildId} sno={sno} group={file.group} onOpen={open} />;
   else if (tab === 'history')
-    body = <HistoryView buildId={buildId} sno={sno} name={group && name ? `${group}/${name}` : `SNO ${sno}`} />;
+    body = (
+      <HistoryView
+        buildId={buildId}
+        sno={sno}
+        name={group && name ? `${group}/${name}` : `SNO ${sno}`}
+        area={group === 'MarkerSet' && name ? { set: name } : group === 'Scene' && name ? { scene: name } : undefined}
+      />
+    );
   else if (tab === 'raw' && file) body = <RawView buildId={buildId} sno={sno} name={group && name ? `${group}/${name}` : `SNO ${sno}`} />;
   else if (tab === 'graph')
     body = (

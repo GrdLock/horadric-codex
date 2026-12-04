@@ -47,6 +47,24 @@ The panel on the right turns each tile layer and zone marker set on or off.
 trigger volumes, spawn points and blockers that designers placed but the game never draws, and **Greybox blockout**
 shows leftover level-design shapes.
 
+## What's near this?
+
+Pick a marker or model on the map and press **What's near this?** in the panel, or press the ripple button next to a
+position on a file's **Placements** tab. It lists everything placed within a radius (15 m to start, up to 60 m),
+nearest first:
+
+- what it is, how far away across, and how far above or below;
+- the tile layer or zone set it's on, marked "(off)" when the map starts with that layer off;
+- the prefab chain that placed it and its gate conditions.
+
+A small plot shows the spot from above (+x right, +y up). When you started from a placed object, it also shows which
+way the object faces (its local +x is taken as forward) and what lies within 6° of that line, ahead or behind, up
+to 120 m. Only placed markers are listed, not static scenery, and generated worlds have no tiles to read. **Add to
+notebook** saves the list as a table.
+
+**History of this area** in the side panel shows what changed in the area on screen, build by build (see
+[Area history](compare.md#area-history)).
+
 ## What needs an install
 
 Minimaps, scenery, 3D and textures need a Diablo IV install (live or PTR) of the same version as the build.

@@ -703,6 +703,66 @@ const TOOLS: &[Tool] = &[
         args: &[BUILD, KEY],
     },
     Tool {
+        name: "area_history",
+        description: "What changed at one place, build by build, across every indexed build (oldest first): a marker set (set, by name), a scene with all its layer sets (scene), or a box of a world (world + box 'x0,y0,x1,y1'). Each build lists its marker count and most common kinds; each step says 'no change' or what was added, removed (with nIDs), moved or changed, per set. Uses the marker diff; a box compares the placed actors and prefabs inside it.",
+        command: &["area-history"],
+        args: &[
+            opt("set", Kind::Str, "--set", "MarkerSet name."),
+            opt(
+                "scene",
+                Kind::Str,
+                "--scene",
+                "Scene name (all its layer sets).",
+            ),
+            opt("world", Kind::Str, "--world", "World name, with box."),
+            opt(
+                "box",
+                Kind::Str,
+                "--box",
+                "x0,y0,x1,y1 in world coordinates.",
+            ),
+        ],
+    },
+    Tool {
+        name: "near_spot",
+        description: "Everything placed near a spot, on every tile layer and zone set including ones the map starts with off, sorted by distance: what it is, distance across, height above (+) or below (−), its layer, its prefab chain and its gate conditions. Give world + at (x,y or x,y,z), scene + at for a standalone scene, or set + marker for a marker of a world-coordinate set (a zone set such as '<Subzone> (<Layer>)'). With set + marker it also gives the object's facing (degrees from +x, local +x taken as forward) and what lies within 6° of that line, ahead or behind, up to 120 m. Reads marker sets only (no static scenery); generated worlds have no tiles, so they aren't covered.",
+        command: &["near-spot"],
+        args: &[
+            BUILD,
+            opt(
+                "world",
+                Kind::Str,
+                "--world",
+                "World (SNO, World/Name or name).",
+            ),
+            opt(
+                "scene",
+                Kind::Str,
+                "--scene",
+                "A standalone scene instead of a world.",
+            ),
+            opt("at", Kind::Str, "--at", "The spot: x,y or x,y,z."),
+            opt(
+                "set",
+                Kind::Str,
+                "--set",
+                "The MarkerSet holding the object on the spot.",
+            ),
+            opt(
+                "marker",
+                Kind::Int,
+                "--marker",
+                "The object's marker nID in that set.",
+            ),
+            opt(
+                "radius",
+                Kind::Str,
+                "--radius",
+                "Metres (default 15, at most 60).",
+            ),
+        ],
+    },
+    Tool {
         name: "unusual",
         description: "What makes a file unusual: fields that few files of its group fill in (with the others that do), words in its text that at most 2 lines in the whole game use (with a related word, e.g. one prefix off, and where that appears), and lists whose length differs from its 3 closest siblings (same group and type, most shared fields). Each card has a big number, a sentence and links.",
         command: &["unusual"],

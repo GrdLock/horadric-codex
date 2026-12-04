@@ -2071,6 +2071,107 @@ export async function entityImplied(buildId: string, sno: number): Promise<Impli
   return invoke<ImpliedRow[]>('entity_implied', { buildId, sno });
 }
 
+export interface AreaBuildState {
+  build: string;
+  label: string;
+  version: string | null;
+  present: boolean;
+  markers: number;
+  kinds: [string, number][];
+  error: string | null;
+}
+
+export interface AreaMarked {
+  name: string;
+  at: [number, number, number];
+  nids: number[];
+}
+
+export interface AreaSetStep {
+  set: string;
+  status: 'same' | 'changed' | 'added' | 'removed';
+  markersBefore: number;
+  markersAfter: number;
+  added: AreaMarked[];
+  removed: AreaMarked[];
+  moved: number;
+  changed: number;
+  top: { path: string; old: string; new: string }[];
+}
+
+export interface AreaStep {
+  from: string;
+  to: string;
+  status: 'same' | 'changed' | 'appeared' | 'gone' | 'absent';
+  summary: string;
+  sets: AreaSetStep[];
+}
+
+export interface AreaHistory {
+  title: string;
+  sets: string[];
+  builds: AreaBuildState[];
+  steps: AreaStep[];
+  elapsedMs: number;
+}
+
+export type AreaPlace = { set: string } | { scene: string } | { world: number; bounds: [number, number, number, number] };
+
+export async function areaHistory(buildId: string, place: AreaPlace): Promise<AreaHistory> {
+  requireTauri();
+  return invoke<AreaHistory>('area_history', { buildId, ...place });
+}
+
+export interface NearItem {
+  target: RefTarget;
+  markerSet: RefTarget;
+  nid: number;
+  p: [number, number, number];
+  /** Metres across (x, y). */
+  distance: number;
+  /** Metres above (+) or below (-) the spot. */
+  dz: number;
+  /** Degrees counter-clockwise from +x. */
+  facing: number;
+  layer: string;
+  layerOn: boolean;
+  chain: string;
+  gates: [string, RefTarget][];
+}
+
+export interface AlongItem {
+  item: NearItem;
+  ahead: boolean;
+  off: number;
+}
+
+export interface NearSpot {
+  world: RefTarget | null;
+  scene: RefTarget | null;
+  at: [number, number, number];
+  radius: number;
+  areaTitle: string;
+  origin: NearItem | null;
+  items: NearItem[];
+  more: number;
+  along: AlongItem[];
+  elapsedMs: number;
+}
+
+export interface NearQuery {
+  world?: number;
+  scene?: number;
+  at: [number, number, number];
+  radius?: number;
+  anchorSet?: number;
+  anchorNid?: number;
+}
+
+export async function mapNearSpot(buildId: string, q: NearQuery): Promise<NearSpot> {
+  requireTauri();
+  return invoke<NearSpot>('map_near_spot', { buildId, ...q });
+}
+
 export interface UnusualCard {
   kind: 'rareField' | 'rareWord' | 'shape';
   big: string;

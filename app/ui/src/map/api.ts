@@ -163,6 +163,8 @@ export interface AreaLabel {
   name: string;
   source: number;
   model: boolean;
+  /** The marker's nID in its set (`sources[source].set`). */
+  nid?: number;
 }
 
 export interface MaterialColor {

@@ -188,6 +188,8 @@ struct MarkerSetDoc {
 
 #[derive(Debug, Default, Deserialize)]
 struct Marker {
+    #[serde(rename = "nID", default)]
+    nid: i64,
     #[serde(default)]
     snoname: Option<Ref>,
     #[serde(default)]
@@ -353,6 +355,27 @@ pub struct Label {
     pub source: u32,
     /// The actor has a model (it's also in the instance buffer).
     pub model: bool,
+    /// The marker's nID in its set ([`Source::set`]).
+    #[serde(default)]
+    pub nid: i64,
+}
+
+/// A placed actor or prefab (a MarkerSet inside a MarkerSet) in world space, for "near this spot".
+#[derive(Debug, Clone, PartialEq)]
+pub struct Point {
+    pub p: [f64; 3],
+    pub q: [f64; 4],
+    pub sno: i64,
+    pub name: String,
+    /// Actor or MarkerSet.
+    pub group: &'static str,
+    /// The MarkerSet holding the marker, and the marker's nID in it.
+    pub set: i64,
+    pub nid: i64,
+    /// The area tag key (`layer:<name>`, `zone:<set>`).
+    pub tag: String,
+    /// The MarkerSets from the layer or zone set down to `set`, joined with " › ".
+    pub chain: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -415,6 +438,9 @@ pub struct Area {
     /// `instance_count` × [`INSTANCE_BYTES`].
     #[serde(skip)]
     pub instances: Vec<u8>,
+    /// Every placed actor and prefab the walk met, off tags included (not cached or sent to the page).
+    #[serde(skip)]
+    pub points: Vec<Point>,
 }
 
 // ---- worlds ---------------------------------------------------------------------------------------------
@@ -840,6 +866,8 @@ struct Builder<'a, 'b> {
     instances: Vec<RawInstance>,
     labels: Vec<Label>,
     label_tags: Vec<u32>,
+    /// (point, tag, chain) before the tag and chain are named.
+    points: Vec<(Point, u32, u32)>,
     chunk_sets: Vec<ChunkSet>,
     /// Sets reached from a tile layer other than "(Merged)" (the layer set and the prefabs inside it), per tile →
     /// that layer's tag and the chain down to the set: where a Merged set's instances came from.
@@ -959,12 +987,27 @@ impl Builder<'_, '_> {
         for m in &doc.markers {
             let Some(target) = &m.snoname else { continue };
             let w = parent.compose(&m.transform.unwrap_or_default().to_transform(m.scale));
+            let point = |group| Point {
+                p: w.p,
+                q: w.q,
+                sno: target.sno,
+                name: target.name.clone(),
+                group,
+                set: r.sno,
+                nid: m.nid,
+                tag: String::new(),
+                chain: String::new(),
+            };
             match target.group.as_str() {
-                "MarkerSet" => self.walk(target, w, tag, chain),
+                "MarkerSet" => {
+                    self.points.push((point("MarkerSet"), tag, chain_id));
+                    self.walk(target, w, tag, chain)
+                }
                 "Actor" => {
                     let Some((name, app)) = self.actor(target) else {
                         continue;
                     };
+                    self.points.push((point("Actor"), tag, chain_id));
                     let source = self.source(Source {
                         tag,
                         chain: chain_id,
@@ -976,6 +1019,7 @@ impl Builder<'_, '_> {
                         name,
                         source,
                         model: app.is_some(),
+                        nid: m.nid,
                     });
                     self.label_tags.push(tag);
                     if let Some(model) = app {
@@ -1215,6 +1259,7 @@ pub fn build_area_with(
         instances: Vec::new(),
         labels: Vec::new(),
         label_tags: Vec::new(),
+        points: Vec::new(),
         chunk_sets: Vec::new(),
         set_layer: HashMap::new(),
         scene: u32::MAX,
@@ -1488,7 +1533,16 @@ pub fn build_area_with(
         .filter_map(|t| t.key.strip_prefix("zone:").map(str::to_string))
         .collect();
 
+    let points = std::mem::take(&mut b.points)
+        .into_iter()
+        .map(|(mut pt, tag, chain)| {
+            pt.tag = b.tag_keys[tag as usize].clone();
+            pt.chain = b.chains[chain as usize].clone();
+            pt
+        })
+        .collect();
     let area = Area {
+        points,
         spec: spec.clone(),
         title,
         interior,

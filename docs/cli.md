@@ -70,6 +70,10 @@ hcodex calendar --kind timer --rare --build "3.3.0 live"                # what d
 hcodex emotes --text wave --build "3.3.0 live"                         # quest steps that wait for an emote
 hcodex versions MarkerSet/Example --build "3.3.0 live"                # markers on one spot picked by condition
 hcodex unusual Item/Example --build "3.3.0 live"                      # rare fields, rare words, lists unlike its siblings
+hcodex area-history --set "Example_Tile (Game)"                         # what changed at one place, build by build
+hcodex area-history --world World_Example --box 0,0,96,96
+hcodex near-spot --world World_Example --at 120,-40 --radius 20         # everything placed near a spot
+hcodex near-spot --set "Zone_Example (Game)" --marker 12                # near a marker, with its facing line
 hcodex dormant --verdict blocked --vs "3.2.4 live" --build "3.3.0 live"  # placed things waiting on a condition
 hcodex tripwire                                                        # your tripwires, newest build vs the one before
 hcodex tripwire --add '{"kind":"refCount","file":"Item/Example","rule":{"rule":"zero"}}' --note "why"

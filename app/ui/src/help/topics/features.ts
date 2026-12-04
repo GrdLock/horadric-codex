@@ -121,6 +121,33 @@ export const FEATURE_TOPICS: Record<string, HelpTopic> = {
     ],
     tryThis: { text: 'Click a condition chip under a version to read when it shows.', target: 'entity-versions' },
   },
+  'map.history': {
+    title: 'History of this area',
+    looking: [
+      'The area on screen in every indexed [[build]], oldest first: how many [[marker|markers]] it holds and what kinds.',
+      'Between two builds: "No change", or what was added, removed or moved, per [[markerset|marker set]].',
+    ],
+    can: ['Read the nID of each added or removed marker, then open its set at that marker.'],
+    tells: ['Whether a patch touched a spot you are watching, like an invented Test_Shrine that gained one marker.'],
+    tryThis: { text: 'Read the badge between two builds: it says whether anything changed.', target: 'area-history' },
+  },
+  'map.near': {
+    title: `What's near this?`,
+    looking: [
+      `Everything placed within a radius of a spot, on every [[layer|layer]] and zone set, even ones the map starts with off.`,
+      'Distance across, height above or below, the layer, and its [[condition|gate conditions]].',
+    ],
+    can: [
+      'Change the radius (up to 60 m).',
+      'Click a name to open that [[actor]] or [[markerset|marker set]].',
+      'Add the list to a notebook as a table.',
+    ],
+    tells: [
+      'Hidden objects next to a landmark, like an invented Test_Chest under a bridge.',
+      'What an object faces: things lying along its facing line.',
+    ],
+    tryThis: { text: 'Change the radius and watch the list grow.', target: 'near-spot' },
+  },
   'entity.unusual': {
     title: 'File: Unusual',
     looking: [

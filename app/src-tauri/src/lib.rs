@@ -809,6 +809,39 @@ async fn entity_history(sno: i64) -> CmdResult<codex_core::history::History> {
     .await
 }
 
+/// What changed at one place across every indexed build: a marker set, a scene's layer sets, or a box of a world
+/// (`world` is an SNO in `build_id`).
+#[tauri::command]
+async fn area_history(
+    build_id: String,
+    set: Option<String>,
+    scene: Option<String>,
+    world: Option<i64>,
+    bounds: Option<[f64; 4]>,
+) -> CmdResult<codex_core::areahistory::AreaHistory> {
+    use codex_core::areahistory::{self, Place};
+    blocking(move || {
+        let place = match (set, scene, world, bounds) {
+            (Some(s), ..) => Place::Set(s),
+            (None, Some(s), ..) => Place::Scene(s),
+            (None, None, Some(w), Some(b)) => {
+                let (conn, _) = open_build(&build_id)?;
+                let name = entity::file_by_sno(&conn, w)
+                    .map_err(anyhow_err)?
+                    .ok_or_else(|| format!("World {w} isn't in this build"))?
+                    .name;
+                Place::Box {
+                    world: name,
+                    bounds: b,
+                }
+            }
+            _ => return Err("give a marker set, a scene, or a world and a box".to_string()),
+        };
+        areahistory::history(&builds_dir()?, &place).map_err(anyhow_err)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn entity_incoming_groups(build_id: String, sno: i64) -> CmdResult<Vec<entity::InGroup>> {
     blocking(move || {
@@ -1762,6 +1795,32 @@ async fn entity_implied(
     .await
 }
 
+/// Everything placed near a spot (Map → What's near this?, Placements → What's near this?).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn map_near_spot(
+    build_id: String,
+    world: Option<i64>,
+    scene: Option<i64>,
+    at: [f64; 3],
+    radius: Option<f64>,
+    anchor_set: Option<i64>,
+    anchor_nid: Option<i64>,
+) -> CmdResult<codex_core::nearspot::NearSpot> {
+    blocking(move || {
+        let (conn, src) = open_build(&build_id)?;
+        let q = codex_core::nearspot::SpotQuery {
+            world,
+            scene,
+            at,
+            radius: radius.unwrap_or(codex_core::nearspot::DEFAULT_RADIUS),
+            anchor: anchor_set.zip(anchor_nid),
+        };
+        codex_core::nearspot::near(&conn, &src, &q).map_err(anyhow_err)
+    })
+    .await
+}
+
 /// What makes a file unusual: rare fields, rare words, lists sized unlike its closest siblings (file page → Unusual).
 #[tauri::command]
 async fn entity_unusual(
@@ -2545,6 +2604,7 @@ pub fn run() {
             entity_header,
             entity_outgoing,
             entity_history,
+            area_history,
             entity_badges,
             entity_incoming_groups,
             entity_incoming,
@@ -2605,6 +2665,7 @@ pub fn run() {
             entity_versions,
             entity_implied,
             entity_unusual,
+            map_near_spot,
             tripwires_check,
             tripwire_capture,
             tripwire_evaluate,

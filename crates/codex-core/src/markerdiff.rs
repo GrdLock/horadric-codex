@@ -257,6 +257,31 @@ fn add_placed(
     }
 }
 
+/// The nIDs of the markers of `set` named `name` (`Group:Name` or `typeN`) at `at` (rounded to 0.1, as in
+/// [`Placed::at`]).
+pub fn nids_at(set: &Value, name: &str, at: [f64; 3]) -> Vec<i64> {
+    set["tMarkerSet"]
+        .as_array()
+        .map(|l| {
+            l.iter()
+                .filter(|m| marker_name(m) == name && round1(position(m)) == at)
+                .map(|m| m["nID"].as_i64().unwrap_or(0))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// How many markers of each kind a set holds (`Group:Name` or `typeN`), most first.
+pub fn marker_kinds(set: &Value) -> Vec<(String, usize)> {
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for m in set["tMarkerSet"].as_array().into_iter().flatten() {
+        *counts.entry(marker_name(m)).or_default() += 1;
+    }
+    let mut out: Vec<(String, usize)> = counts.into_iter().collect();
+    out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    out
+}
+
 /// Compares two versions of a MarkerSet file.
 pub fn diff_marker_sets(a: &Value, b: &Value) -> MarkerDiff {
     let empty = Vec::new();

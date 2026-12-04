@@ -227,6 +227,41 @@ enum Command {
         #[arg(long)]
         remove: Option<String>,
     },
+    /// What changed at one place, build by build, across every indexed build: a marker set (--set), a scene with
+    /// its layer sets (--scene), or a box of a world (--world and --box x0,y0,x1,y1). Uses the marker diff.
+    AreaHistory {
+        #[arg(long)]
+        set: Option<String>,
+        #[arg(long)]
+        scene: Option<String>,
+        #[arg(long)]
+        world: Option<String>,
+        /// x0,y0,x1,y1 (with --world).
+        #[arg(long = "box")]
+        bounds: Option<String>,
+    },
+    /// Everything placed near a spot (every layer and zone set, off ones too), sorted by distance, with height,
+    /// layer and gate conditions; with --set/--marker, also which way that object faces and what lies along the line.
+    /// Give --world and --at, --scene and --at, or a marker of a world-coordinate set (--set and --marker).
+    NearSpot {
+        #[arg(long)]
+        world: Option<String>,
+        #[arg(long)]
+        scene: Option<String>,
+        /// x,y or x,y,z.
+        #[arg(long)]
+        at: Option<String>,
+        /// The MarkerSet holding the object on the spot.
+        #[arg(long)]
+        set: Option<String>,
+        /// The object's marker nID in --set.
+        #[arg(long)]
+        marker: Option<i64>,
+        #[arg(long, default_value_t = codex_core::nearspot::DEFAULT_RADIUS)]
+        radius: f64,
+        #[arg(long)]
+        build: Option<String>,
+    },
     /// What makes a file unusual: fields few files of its group fill in, rare words in its text, and lists whose size
     /// differs from its closest siblings.
     Unusual {
@@ -1497,6 +1532,94 @@ fn run(cli: Cli) -> Result<String> {
             )?;
             dormant::filter(&mut r, verdict, new, pattern.as_ref(), text.as_deref());
             serde_json::to_string_pretty(&dormant::page(r, offset, limit))?
+        }
+        Command::AreaHistory {
+            set,
+            scene,
+            world,
+            bounds,
+        } => {
+            use codex_core::areahistory::{self, Place};
+            let strip = |s: String, g: &str| {
+                s.strip_prefix(&format!("{g}/"))
+                    .map(str::to_string)
+                    .unwrap_or(s)
+            };
+            let place = match (set, scene, world, bounds) {
+                (Some(s), None, None, None) => Place::Set(strip(s, "MarkerSet")),
+                (None, Some(s), None, None) => Place::Scene(strip(s, "Scene")),
+                (None, None, Some(w), Some(b)) => {
+                    let v: Vec<f64> = b
+                        .split(',')
+                        .map(|x| x.trim().parse::<f64>())
+                        .collect::<std::result::Result<_, _>>()
+                        .with_context(|| format!("--box wants x0,y0,x1,y1, not {b:?}"))?;
+                    let [x0, y0, x1, y1] = v[..] else {
+                        bail!("--box wants x0,y0,x1,y1, not {b:?}")
+                    };
+                    Place::Box {
+                        world: strip(w, "World"),
+                        bounds: [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)],
+                    }
+                }
+                _ => bail!("give one of --set, --scene, or --world with --box"),
+            };
+            serde_json::to_string_pretty(&areahistory::history(&builds_dir()?, &place)?)?
+        }
+        Command::NearSpot {
+            world,
+            scene,
+            at,
+            set,
+            marker,
+            radius,
+            build,
+        } => {
+            use codex_core::nearspot;
+            let (b, conn) = open_build(build.as_deref())?;
+            let root = src(&b)?;
+            let set = set
+                .map(|s| resolve_in(&conn, &s, "MarkerSet"))
+                .transpose()?;
+            let anchor = match (set, marker) {
+                (Some(s), Some(m)) => Some((s, m)),
+                (None, None) => None,
+                _ => bail!("--set and --marker go together"),
+            };
+            let at = at
+                .map(|a| -> Result<[f64; 3]> {
+                    let v: Vec<f64> = a
+                        .split(',')
+                        .map(|x| x.trim().parse::<f64>())
+                        .collect::<std::result::Result<_, _>>()
+                        .with_context(|| format!("--at wants x,y or x,y,z, not {a:?}"))?;
+                    match v[..] {
+                        [x, y] => Ok([x, y, 0.0]),
+                        [x, y, z] => Ok([x, y, z]),
+                        _ => bail!("--at wants x,y or x,y,z, not {a:?}"),
+                    }
+                })
+                .transpose()?;
+            let world = world.map(|w| resolve_in(&conn, &w, "World")).transpose()?;
+            let scene = scene.map(|s| resolve_in(&conn, &s, "Scene")).transpose()?;
+            let (world, at) = match (world, scene, at, anchor) {
+                (_, _, Some(at), _) if world.is_some() || scene.is_some() => (world, at),
+                (None, None, None, Some((s, m))) => {
+                    let (w, p) = nearspot::marker_spot(&conn, &root, s, m)?;
+                    (Some(w), p)
+                }
+                _ => bail!(
+                    "give --world (or --scene) with --at, or --set and --marker of a world-coordinate set"
+                ),
+            };
+            let q = nearspot::SpotQuery {
+                world,
+                scene,
+                at,
+                radius,
+                anchor,
+            };
+            serde_json::to_string_pretty(&nearspot::near(&conn, &root, &q)?)?
         }
         Command::Unusual { key, build } => {
             let (b, conn) = open_build(build.as_deref())?;

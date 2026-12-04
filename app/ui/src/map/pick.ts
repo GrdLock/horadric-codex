@@ -15,6 +15,8 @@ export interface Picked {
   /** Actor and marker set SNOs to open (0 when there is none). */
   actor: number;
   set: number;
+  /** The marker's nID in `set`, when it is a placed marker. */
+  nid?: number;
 }
 
 export function pickedFromLabel(area: Area, index: number): Picked | null {
@@ -28,6 +30,7 @@ export function pickedFromLabel(area: Area, index: number): Picked | null {
     p: l.p,
     actor: src?.actor ?? 0,
     set: src?.set ?? 0,
+    nid: l.nid,
   };
 }
 
@@ -50,6 +53,7 @@ export function pickedFromInstance(area: Area, inst: Instances, batch: number, i
     p: [inst.floats[k], inst.floats[k + 1], inst.floats[k + 2]],
     actor: src?.actor ?? 0,
     set: src?.set ?? 0,
+    nid: marker?.nid,
   };
 }
 

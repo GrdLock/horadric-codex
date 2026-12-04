@@ -29,6 +29,7 @@ Opening a file shows its group, SNO ID and display name, and a set of tabs:
 | **Placements** | Where it's placed in the world: marker sets, global markers, world coordinates and conditions. |
 | **Versions** | Marker sets and actors: markers that stand on the same spot but show under different conditions, side by side (see below). |
 | **Unusual** | What sets the file apart: rare fields, rare words and lists sized unlike its closest siblings (see below). |
+| **History** | The file in every indexed build, oldest first, and what changed at each step. Marker sets and scenes start with their [area history](compare.md#area-history). |
 | **Raw** | The JSON exactly as exported. |
 | **Graph** | A reference graph starting from this file (see [The graph](graph.md)). |
 
