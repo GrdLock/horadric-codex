@@ -30,6 +30,7 @@ import { resolveEntity, type NearQuery } from '../api';
 import { useBuilds } from '../builds';
 import { useBusyTask } from '../busy/Busy';
 import { PageHeader } from './PageHeader';
+import { HelpButton } from '../help/HelpButton';
 import {
   mapArea,
   mapAreaInstances,
@@ -1213,6 +1214,7 @@ export function MapPage() {
             <AddToNotebook compact newTitle={`Notes on ${area.title}`} make={mapPicture(`${area.title} (2D map)`)} />
           )}
           {viewSwitch}
+          <HelpButton topic="map.area" size="small" />
         </div>
         {banner}
         {areaQuery.error && (
@@ -1372,6 +1374,7 @@ export function MapPage() {
           {pinnedBadge}
           <div className={styles.spacer} />
           <PlaceFinder buildId={buildId} onPick={pickPlace} />
+          <HelpButton topic="map.dungeon" size="small" />
         </div>
         {dungeon && (
           <Caption1 className={styles.muted}>
@@ -1418,6 +1421,7 @@ export function MapPage() {
             />
           )}
           {viewSwitch}
+          <HelpButton topic="map.world" size="small" />
         </div>
         {banner}
         {overviewQuery.error && (

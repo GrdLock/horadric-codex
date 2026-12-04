@@ -1,6 +1,8 @@
 # Horadric Codex documentation
 
 The full guide to Horadric Codex. New here? Start with the first two pages, in order.
+In the app, the **?** button on each screen explains that screen, and words with a dotted underline explain
+themselves (all of them are in the [Glossary](glossary.md)).
 
 | Page | What it covers |
 |---|---|
@@ -17,5 +19,6 @@ The full guide to Horadric Codex. New here? Start with the first two pages, in o
 | [The command-line tool](cli.md) | Every `hcodex` command, grouped by task |
 | [Use it from an AI assistant](mcp.md) | `hcodex mcp` and how to add it to each assistant |
 | [Questions](faq.md) | Why JSON exports, map accuracy, encrypted content, inferred names |
+| [Glossary](glossary.md) | The words the app uses, one line each |
 
 Building from source and contributing: [CONTRIBUTING.md](../CONTRIBUTING.md).

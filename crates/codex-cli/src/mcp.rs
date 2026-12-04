@@ -552,7 +552,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "messages",
-        description: "Server messages (ScriptEventParamString text, e.g. EVENT_WORLD_SECRET_KILL) containing the text, with the files that send or listen for each. For the quest callbacks waiting on a message, use triggers with param.",
+        description: "Server messages (ScriptEventParamString text, e.g. EVENT_TEST_SIGNAL) containing the text, with the files that send or listen for each. For the quest callbacks waiting on a message, use triggers with param.",
         command: &["search", "--scope=messages"],
         args: &[
             pos("query", "Part of a message."),

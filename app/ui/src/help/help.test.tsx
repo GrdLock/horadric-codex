@@ -7,7 +7,8 @@ import { DETECTIVE_TOOLS } from '../pages/detective/tools';
 import { MAIN_NAV, SETTINGS_NAV } from '../nav';
 import { HELP_TOPICS, resolveTopic } from './topics';
 import { HELP_MAX_BULLETS, HELP_MAX_WORDS, topicWords } from './types';
-import { isTermId } from './glossary';
+import glossaryPage from '../../../../docs/glossary.md?raw';
+import { GLOSSARY, isTermId } from './glossary';
 import { HelpButton } from './HelpButton';
 import { HelpPanel } from './HelpPanel';
 import { openHelp, resetHelpForTests, toggleHelp } from './store';
@@ -130,5 +131,15 @@ describe('help panel', () => {
     expect(localStorage.getItem('hc.helpOpened')).toBeNull();
     openHelp({ key: 'page.home' });
     expect(localStorage.getItem('hc.helpOpened')).toBe('1');
+  });
+});
+
+describe('glossary page', () => {
+  it('lists every glossary word with the same line as the app', () => {
+    const page = glossaryPage.replace(/\r\n/g, '\n');
+    const missing = Object.values(GLOSSARY)
+      .filter((g) => !page.includes(`- **${g.term}**: ${g.short}`))
+      .map((g) => g.term);
+    expect(missing).toEqual([]);
   });
 });

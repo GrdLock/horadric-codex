@@ -63,7 +63,7 @@ hcodex near QST_Example --vs "3.2.4 live" --build "3.3.0 live"     # ids made ar
 hcodex values 1250 --build "3.3.0 live"                            # files holding a number, with fields
 hcodex dangling --status missing --build "3.3.0 live"
 hcodex orphans --group Item --build "3.3.0 live"                   # files nothing references
-hcodex triggers --param EVENT_WORLD_SECRET_KILL --build "3.3.0 live"   # quest callbacks waiting on it
+hcodex triggers --param EVENT_TEST_SIGNAL --build "3.3.0 live"   # quest callbacks waiting on it
 hcodex variables --flag unread --vs "3.2.4 live" --build "3.3.0 live"  # designer variables, flagged
 hcodex server-text --no-sender --new-since "3.2.4 live" --build "3.3.0 live"  # lines no file sends
 hcodex calendar --kind timer --rare --build "3.3.0 live"                # what depends on the clock

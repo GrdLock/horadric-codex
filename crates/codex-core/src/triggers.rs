@@ -45,7 +45,7 @@ struct Raw {
     /// Indexes into arQuestPhases / arCallbackSets / arCallbacks, to find it again.
     at: (usize, usize, usize),
     event: i64,
-    /// The filters that name something, as plain text ("EVENT_WORLD_SECRET_KILL", "actor NPC_X").
+    /// The filters that name something, as plain text ("EVENT_TEST_SIGNAL", "actor NPC_X").
     param: String,
     condition: Option<String>,
     /// xxh3 of the callback without its type hashes: equal means unchanged.

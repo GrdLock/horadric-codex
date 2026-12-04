@@ -46,7 +46,7 @@ the same batch get neighbouring ids, so this is the best clue to what was made t
 started, and the rest), with its parameter (the message, actor, item or marker it filters on), its quest, phase and
 condition.
 
-- Filter by parameter (`EVENT_WORLD_SECRET_KILL`) or quest, and pick event types.
+- Filter by parameter (`EVENT_TEST_SIGNAL`) or quest, and pick event types.
 - Pick an older build to list only the callbacks that are new or changed since then.
 
 Event names are inferred.

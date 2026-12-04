@@ -568,7 +568,7 @@ function Triggers({
           <Input
             className={styles.input}
             contentBefore={<SearchRegular />}
-            placeholder="Parameter or condition, e.g. EVENT_WORLD_SECRET_KILL"
+            placeholder="Parameter or condition, e.g. EVENT_TEST_SIGNAL"
             aria-label="Filter by parameter"
             value={param}
             onChange={(_, d) => setParam(d.value)}

@@ -31,7 +31,7 @@ What counts as noise is covered in [Tips for dataminers](dataminer-notes.md#nois
 ## Patterns
 
 **Patterns** groups the files with real changes by their first five changes, so files edited the same way sit
-together ("40 files: changed `eRefundCostCurrencyType` 0 → 98, …").
+together ("40 files: changed `nExampleCount` 0 → 12, …").
 
 - Turn on **Group by changed fields only** to ignore the values and group files that changed the same fields in
   different ways.

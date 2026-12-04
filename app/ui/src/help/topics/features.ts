@@ -138,6 +138,48 @@ export const FEATURE_TOPICS: Record<string, HelpTopic> = {
     ],
     tryThis: { text: 'Click a condition chip under a version to read when it shows.', target: 'entity-versions' },
   },
+  'map.world': {
+    title: 'Map: a whole world',
+    looking: [
+      'A [[world]] drawn from its tiles, with every [[globalmarker|global marker]] on it (portals, waypoints, caches).',
+      'Your pin layers, if any are on.',
+    ],
+    can: [
+      'Click a marker for its card: where it leads and the [[condition|conditions]] that show it.',
+      'Click anywhere else to open the tiles around that spot; pick how many with the size list.',
+      'Find a place by name, or add a picture of the map to a notebook.',
+    ],
+    tells: ['Where things sit across the whole world, including corners players never reach.'],
+    tryThis: { text: 'Pick a size, then click a spot on the map to open the area around it.', target: 'map-find-place' },
+  },
+  'map.area': {
+    title: 'Map: an area',
+    looking: [
+      'The tiles around one spot (or one [[scene]]) with everything placed on them, in 2D or 3D.',
+      'On the left, the [[layer|layers]] and [[markerset|marker sets]] of the area, each with a switch.',
+    ],
+    can: [
+      'Turn layers and marker sets on and off; some only show under a [[condition]].',
+      'Click a marker or model to see what it is and open its file.',
+      `Use What's near this? and the History button to see what sits around a spot and how the area changed.`,
+    ],
+    tells: ['Which parts of an area appear only for a quest, an event or a season.'],
+    tryThis: { text: 'Open the History of this area to see what changed here, build by build.', target: 'map-area-history' },
+  },
+  'map.dungeon': {
+    title: 'Map: a world built by the server',
+    looking: [
+      'A [[world]] with no fixed tiles: the server puts it together from a set of tiles each time.',
+      'The tiles it can use, its rules, and every way in found in the files.',
+    ],
+    can: [
+      'Open any tile to see it on its own, with its layers.',
+      'Click an entrance to see where it stands on its world map.',
+      'Open the world file for the raw rules.',
+    ],
+    tells: ['What a dungeon can be made of, and how players reach it.'],
+    tryThis: { text: 'Click a tile in the list to open it on its own.' },
+  },
   'map.history': {
     title: 'History of this area',
     looking: [
