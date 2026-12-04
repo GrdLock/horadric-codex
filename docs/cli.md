@@ -1,0 +1,92 @@
+# The command-line tool
+
+`hcodex` uses the same index as the app and prints JSON, which makes it handy for scripts and AI assistants. This
+page lists its commands, grouped by task.
+
+## Get it
+
+The installer puts `hcodex.exe` next to the app, and the portable zip has it too (see
+[Install the app](install-and-index.md#install)). To build it yourself:
+
+```powershell
+cargo build --release -p codex-cli
+$env:Path += ";$PWD\target\release"
+```
+
+`hcodex --help` and `hcodex <command> --help` describe every option. Set `HORADRIC_CODEX_HOME` to use a different
+data folder, for example to keep test indexes apart from your real ones.
+
+## Builds
+
+```powershell
+hcodex index D:\d4data\json --label "3.3.0 live"         # Ctrl+C stops; run again to resume
+hcodex builds
+hcodex snapshot --build "3.3.0 live"                       # keep a compressed copy (run again to update/resume)
+hcodex validate --build "3.3.0 live"                      # check references against d4data's list
+```
+
+## Search and read
+
+```powershell
+hcodex search "humming lantern" --build "3.3.0 live"
+hcodex get Quest/QST_Example --build "3.3.0 live"         # header, strings and references
+hcodex refs Actor/Example --in --build "3.3.0 live"       # who references it, per group
+hcodex graph QST_Example --depth 2 --build "3.3.0 live"
+hcodex path Quest/QST_Example LevelArea/Example --build "3.3.0 live"   # shortest reference chain
+hcodex placements Actor/Example --explain --build "3.3.0 live"     # with the gating conditions in English
+hcodex cond Some_Condition --text --build "3.3.0 live"    # also: quest, entrances (aliases of logic)
+hcodex enums                                              # enum names in use; enum-set to rename one
+hcodex hash Alpha_Row                                     # the ×33 hash used for GBIDs and labels
+hcodex row PopupRift --build "3.3.0 live"                 # GameBalance rows by part of a name
+```
+
+## Compare
+
+```powershell
+hcodex compare "3.2.4 live" "3.3.0 live" --fields         # pair the files, then diff the modified ones
+hcodex compare "3.2.4 live" "3.3.0 live" --verdict real --group Quest
+hcodex compare "3.2.4 live" "3.3.0 live" --patterns --group Quest   # files grouped by what changed
+hcodex compare "3.2.4 live" "3.3.0 live" --markers                  # marker sets with gameplay changes
+hcodex compare "3.2.4 live" "3.3.0 live" --global-markers           # entrances added, removed, changed
+hcodex watch "New seasons" "^S1[0-9]_"                              # save a watch list (no arguments: list them)
+hcodex compare "3.2.4 live" "3.3.0 live" --watch "New seasons"      # matching files by what happened to them
+hcodex compare "3.2.4 live" "3.3.0 live" --report new-dangling      # also unreferenced, newly-referenced,
+                                                                    # refs-changed
+hcodex diff QST_Example --build "3.3.0 live" --vs "3.2.4 live"
+```
+
+## Detective
+
+```powershell
+hcodex near QST_Example --vs "3.2.4 live" --build "3.3.0 live"     # ids made around the same time
+hcodex values 1250 --build "3.3.0 live"                            # files holding a number, with fields
+hcodex dangling --status missing --build "3.3.0 live"
+hcodex orphans --group Item --build "3.3.0 live"                   # files nothing references
+hcodex triggers --param EVENT_WORLD_SECRET_KILL --build "3.3.0 live"   # quest callbacks waiting on it
+```
+
+## Map and textures
+
+These read your Diablo IV install, read-only, and only print.
+
+```powershell
+hcodex casc installs                                      # Diablo IV installs found on this PC
+hcodex map worlds --build "3.3.0 live"                    # worlds made of tiles, largest first
+hcodex map find "some town" --build "3.3.0 live"          # worlds, zones, areas and scenes by name
+hcodex map place LevelArea/Example --build "3.3.0 live"   # the tiles and markers where a place is
+hcodex map area --world Some_World --center -400,-240 --tiles 3 --build "3.3.0 live"
+hcodex map texture Texture/Example --info --build "3.3.0 live"     # mips, atlas frames, decode check
+hcodex map formats --candidates --build "3.3.0 live"               # how well each texture format decodes
+```
+
+## Extract
+
+```powershell
+hcodex extract --defs D:\d4data --out E:\d4-export # build JSON from your install (disclaimer first)
+```
+
+This is the command-line version of [Build from your install](getting-data.md#build-from-your-install).
+
+## AI assistants
+
+`hcodex mcp` serves the read-only commands to AI assistants; see [Use it from an AI assistant](mcp.md).

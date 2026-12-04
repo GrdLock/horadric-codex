@@ -1,0 +1,71 @@
+# Search and read files
+
+This page covers finding a file, reading it tab by tab, reading its logic in plain English, and the keyboard
+shortcuts.
+
+## Find something
+
+Pick your build in the switcher at the top, then type in the search box (Ctrl+K jumps there). You can type:
+
+- part of a file name: `Lantern`, `QST_`, `Bounty`
+- an in-game name or a phrase from item, quest or dialogue text
+- an SNO ID (the number every game file has) or a `Group/Name` such as `Quest/QST_Example`
+- a number that appears in a file
+
+Results are grouped by kind (Files, Display names, Text, GBIDs & hashes, Numbers), and the chips at the top filter
+them. Move with the arrow keys or J/K and press Enter to open one.
+
+## Read a file
+
+Opening a file shows its group, SNO ID and display name, and a set of tabs:
+
+| Tab | What it shows |
+|---|---|
+| **Fields** | The file as a tree. References to other files are chips you can click. A chip also tells you when its target is encrypted, replaced, not exported or missing. |
+| **References** | Everything this file points at. |
+| **Referenced by** | Everything that points at this file, grouped by group and by the field that holds the reference. |
+| **Strings** | The file's text (names, descriptions, dialogue) with the game's colour and icon markup rendered. |
+| **Logic** | Plain-English logic, when the file has any (see below). |
+| **Placements** | Where it's placed in the world: marker sets, global markers, world coordinates and conditions. |
+| **Raw** | The JSON exactly as exported. |
+| **Graph** | A reference graph starting from this file (see [The graph](graph.md)). |
+
+The Logic tab appears only on files that have logic. Alt+← and Alt+→ (or the mouse side buttons) go back and
+forward, and **P** pins the file to Home.
+
+## Read logic in plain English
+
+The Logic tab changes with the kind of file:
+
+- **Conditions** read as a tree: "All of", "Any of", "None of", each test in words. A condition that uses another
+  condition can be expanded in place. **Show fields** reveals the raw values behind each line.
+- **Quests** show a **Quest flow**: a diagram of the phases and the links between them, then a card per phase.
+  - Each card has its journal text, the events it waits for (with counts, filters and conditions) and the phase it
+    leads to.
+  - Click a phase in the diagram to jump to its card.
+- **Worlds** answer **How do I get in?**: the portals that lead into the world, where they stand, what makes them
+  visible or usable, and where you arrive. It also lists other markers, quests and conditions that mention the
+  world.
+- **Other files** that contain conditions (items, actors, and so on) list them under **Conditions**.
+
+### About the names in these views
+
+The export stores many settings as plain numbers. Some of their meanings come from d4data's enum files; the rest the
+app infers from how the data uses them.
+
+- Guesses are marked with an orange **?**.
+- If you know better, rename a value in **Settings → Enum names**. Your names take priority and apply everywhere.
+- A number with no known name stays a number, so nothing is hidden.
+
+## Keyboard shortcuts
+
+Press **?** in the app for the full list. The most useful:
+
+| Keys | Action |
+|---|---|
+| Ctrl+K | Search |
+| Ctrl+1 … Ctrl+9 | Switch section |
+| Alt+← / Alt+→ | Back / forward |
+| J / K or ↑ / ↓, Enter | Move through results and open one |
+| F, O, I, S, C, L, R, G | On a file: Fields, References, Referenced by, Strings, Logic, Placements, Raw, Graph |
+| P | Pin the open file |

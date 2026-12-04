@@ -4,8 +4,9 @@
 
 .DESCRIPTION
   Builds hcodex (the CLI and MCP server), then the app with `tauri build`, which also makes the NSIS installer
-  (per-user, no admin rights; it includes hcodex.exe). The portable zip holds the app, hcodex.exe, the README and
-  the license; it runs without installing and keeps its data in the same app data folder as the installed app.
+  (per-user, no admin rights; it includes hcodex.exe). The portable zip holds the app, hcodex.exe, the README, the
+  docs (with the images they show, so their links work offline), CONTRIBUTING, the license and NOTICE; it runs
+  without installing and keeps its data in the same app data folder as the installed app.
 
   Tauri downloads its NSIS tools from its GitHub releases the first time it makes an installer. Use -NoInstaller to
   build only the portable zip.
@@ -51,7 +52,13 @@ try {
   New-Item -ItemType Directory $stage | Out-Null
   Copy-Item 'target/release/horadric-codex.exe' (Join-Path $stage 'Horadric Codex.exe')
   Copy-Item 'target/release/hcodex.exe' $stage
-  Copy-Item 'README.md', 'LICENSE' $stage
+  Copy-Item 'README.md', 'CONTRIBUTING.md', 'LICENSE', 'NOTICE' $stage
+  # The docs, and the images the README shows, keep their relative paths so the links work in the unzipped folder.
+  New-Item -ItemType Directory (Join-Path $stage 'docs'), (Join-Path $stage 'assets/logo'),
+    (Join-Path $stage 'assets/screenshots') | Out-Null
+  Copy-Item 'docs/*.md' (Join-Path $stage 'docs')
+  Copy-Item 'assets/logo/logo.webp' (Join-Path $stage 'assets/logo')
+  Copy-Item 'assets/screenshots/*' (Join-Path $stage 'assets/screenshots')
   $zip = Join-Path $dist "$name.zip"
   if (Test-Path $zip) { Remove-Item $zip }
   Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
