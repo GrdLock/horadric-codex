@@ -87,6 +87,10 @@ struct Jobs {
 struct Job {
     cancel: Arc<AtomicBool>,
     progress: Option<index::Progress>,
+    /// Name and folder of the build, so the list can show it while its index file is briefly gone (a run
+    /// over an index made by an older version deletes the old file before it writes the new one).
+    label: String,
+    folder: String,
 }
 
 #[derive(Serialize, Clone)]
@@ -124,7 +128,7 @@ fn list_builds(jobs: State<Jobs>, snaps: State<SnapJobs>) -> CmdResult<Vec<Build
     let dir = builds_dir()?;
     let jobs = jobs.inner.lock().map_err(err)?;
     let snaps = snaps.inner.lock().map_err(err)?;
-    Ok(registry::list(&dir)
+    let mut rows: Vec<BuildRow> = registry::list(&dir)
         .into_iter()
         .map(|info| {
             let job = jobs.get(&info.id);
@@ -137,7 +141,22 @@ fn list_builds(jobs: State<Jobs>, snaps: State<SnapJobs>) -> CmdResult<Vec<Build
                 info,
             }
         })
-        .collect())
+        .collect();
+    // A build being indexed whose index file can't be read yet (just deleted to start fresh, or not created)
+    // stays in the list, so its card and progress don't vanish.
+    for (id, job) in jobs.iter() {
+        if !rows.iter().any(|r| &r.info.id == id) {
+            rows.push(BuildRow {
+                info: registry::BuildInfo::starting(id, &job.label, &job.folder),
+                running: true,
+                progress: job.progress.clone(),
+                snapshot_running: false,
+                snapshot_progress: None,
+            });
+        }
+    }
+    rows.sort_by_key(|r| r.info.label.to_lowercase());
+    Ok(rows)
 }
 
 /// Snapshot jobs in progress, keyed by build id.
@@ -412,6 +431,8 @@ fn spawn_index(
             Job {
                 cancel: cancel.clone(),
                 progress: None,
+                label: label.clone(),
+                folder: folder.display().to_string(),
             },
         );
     }

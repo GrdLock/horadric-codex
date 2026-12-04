@@ -118,6 +118,30 @@ pub fn info(builds_dir: &Path, id: &str) -> Result<BuildInfo> {
     })
 }
 
+impl BuildInfo {
+    /// A build whose index file doesn't exist yet (its first run is starting, or an outdated index was just
+    /// deleted to start fresh): shown as indexing, with nothing counted.
+    pub fn starting(id: &str, label: &str, folder: &str) -> BuildInfo {
+        BuildInfo {
+            id: id.to_owned(),
+            label: label.to_owned(),
+            folder: folder.to_owned(),
+            root: folder.to_owned(),
+            version: None,
+            state: "indexing".into(),
+            files: 0,
+            bytes: 0,
+            index_bytes: 0,
+            indexed_at: None,
+            index_ms: None,
+            partial: false,
+            encrypted: 0,
+            folder_missing: false,
+            snapshot: None,
+        }
+    }
+}
+
 /// Where a build's export files are read from: its folder, plus its snapshot if it has one.
 pub fn source(builds_dir: &Path, b: &BuildInfo) -> Source {
     Source::for_build(&builds_dir.join(&b.id), Path::new(&b.root), b.indexed_at)

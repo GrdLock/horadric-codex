@@ -46,7 +46,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     ],
     fixed: [
       'Adding a build under a name another build already uses no longer replaces that build; the dialog asks for another name.',
-      'Fixes for notebooks, refreshing pages after a re-index, stopping d4data downloads and field searches, graphs after a theme change, and how the app checks folders and saves its settings.',
+      'Fixes for notebooks, refreshing pages after a re-index, a build card vanishing while it re-indexes, stopping d4data downloads and field searches, graphs after a theme change, and how the app checks folders and saves its settings.',
     ],
   },
   {

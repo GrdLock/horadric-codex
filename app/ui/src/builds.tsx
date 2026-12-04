@@ -1,6 +1,6 @@
 // Shared state for indexed builds: the list (refreshed on index events), live progress, and the build
 // currently selected in the top bar.
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
   listBuilds,
@@ -45,6 +45,9 @@ interface BuildsState {
 
 const BuildsContext = createContext<BuildsState | null>(null);
 
+/** How often the list is re-read while an index runs for a build it doesn't show. */
+const MISSING_REFRESH_MS = 2000;
+
 /** A build can be searched once one index run has finished (an update keeps the previous index usable). */
 export function isSearchable(build: BuildRow): boolean {
   return build.indexedAt !== null && build.state !== 'outdated';
@@ -71,16 +74,24 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
     void queryClient.invalidateQueries({ queryKey: ['builds'] });
   }, [queryClient]);
 
+  // Ids in the list as last read, and when the list was last re-read for a build missing from it.
+  const listedIds = useRef<Set<string>>(new Set());
+  const lastMissingRefresh = useRef(0);
+  useEffect(() => {
+    listedIds.current = new Set((data ?? []).map((b) => b.id));
+  }, [data]);
+
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let disposed = false;
-    let sawNewBuild = false;
     void onIndexEvent((event) => {
       if (event.kind === 'progress') {
         setProgress((prev) => ({ ...prev, [event.buildId]: event.progress }));
-        // A brand-new build appears in the list once its index file exists.
-        if (!sawNewBuild) {
-          sawNewBuild = true;
+        // A build being indexed that the list doesn't show (a new build, or one whose outdated index was just
+        // deleted to start fresh): read the list again, at most every 2 s, until it's there.
+        const now = Date.now();
+        if (!listedIds.current.has(event.buildId) && now - lastMissingRefresh.current > MISSING_REFRESH_MS) {
+          lastMissingRefresh.current = now;
           refresh();
         }
       } else {

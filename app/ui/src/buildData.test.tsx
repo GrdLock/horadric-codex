@@ -56,6 +56,44 @@ describe('build data refresh', () => {
     expect(notebook).toHaveBeenCalledTimes(1);
   });
 
+  test('a build being indexed that the list misses is read again, also later in the session', async () => {
+    let listed = [{ id: 'first' }];
+    vi.mocked(invoke).mockImplementation((cmd: string) =>
+      cmd === 'list_builds' ? Promise.resolve(listed) : Promise.reject(new Error(`not mocked: ${cmd}`)),
+    );
+    const listCalls = () => vi.mocked(invoke).mock.calls.filter(([c]) => c === 'list_builds').length;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    render(
+      <QueryClientProvider client={client}>
+        <BuildsProvider>{null}</BuildsProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(listCalls()).toBe(1));
+    await waitFor(() => expect(handlers.has('index-event')).toBe(true));
+    const progress = (buildId: string) =>
+      handlers.get('index-event')!({ payload: { kind: 'progress', buildId, progress: { phase: 'scanning' } } });
+
+    // A listed build's progress doesn't re-read the list.
+    progress('first');
+    now += 5000;
+    progress('first');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(listCalls()).toBe(1);
+
+    // A second build whose index file was just deleted (re-index after an app update) isn't listed: read again.
+    listed = [{ id: 'first' }, { id: 'second' }];
+    progress('second');
+    await waitFor(() => expect(listCalls()).toBe(2));
+    await waitFor(() => expect(client.getQueryData<{ id: string }[]>(['builds'])?.length).toBe(2));
+    now += 5000;
+    progress('second');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(listCalls()).toBe(2);
+    clock.mockRestore();
+  });
+
   test('a removed build loses its cached answers', () => {
     const client = new QueryClient();
     client.setQueryData(['header', 'gone', 1], 'old');
