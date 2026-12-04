@@ -173,6 +173,9 @@ pub struct Node {
     /// Objects: a short label such as a row name, `UID 12` or `#4`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
+    /// The reference a summary was made from ("Name × 2"), so the resolver can show its display name.
+    #[serde(skip)]
+    pub summary_link: Option<Link>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<Link>,
     /// Filled when children were requested eagerly (`depth > 1`). May hold only the first page.
@@ -554,6 +557,7 @@ fn node_of(key: String, raw: &str, clean: bool) -> anyhow::Result<Node> {
         count: None,
         type_name: None,
         summary: None,
+        summary_link: None,
         link: None,
         children: None,
     };
@@ -570,6 +574,13 @@ fn node_of(key: String, raw: &str, clean: bool) -> anyhow::Result<Node> {
                 node.type_name = get_str(&entries, "__type__");
                 node.link = link_of(node.type_name.as_deref(), &entries);
                 node.summary = summary_of(&entries);
+                if node.summary.is_none()
+                    && node.link.is_none()
+                    && let Some((text, link)) = ref_summary(&entries)
+                {
+                    node.summary = Some(text);
+                    node.summary_link = Some(link);
+                }
             }
         }
         b'[' => {
@@ -694,6 +705,50 @@ fn summary_of(entries: &[(String, &RawValue)]) -> Option<String> {
         }
     }
     None
+}
+
+/// Objects with more fields than this get no reference summary (they are more than a reference).
+const REF_SUMMARY_MAX_FIELDS: usize = 16;
+
+/// A count next to the reference: `nQuantity`, `nCount`, `nStackCount`, `nAmount`, ...
+fn is_quantity_key(key: &str) -> bool {
+    key.starts_with('n')
+        && ["Quantity", "Count", "Amount", "Stack"]
+            .iter()
+            .any(|w| key.contains(w))
+}
+
+/// A short label for a small struct that holds a named reference: "Item_Name × 1" (the resolver swaps in the
+/// display name). Returns the label and the reference.
+fn ref_summary(entries: &[(String, &RawValue)]) -> Option<(String, Link)> {
+    if entries.len() > REF_SUMMARY_MAX_FIELDS {
+        return None;
+    }
+    let link = entries
+        .iter()
+        .filter(|(k, _)| !k.starts_with("__"))
+        .find_map(|(_, raw)| {
+            if first_byte(raw.get()) != b'{' {
+                return None;
+            }
+            let Ok(Level::Object(inner)) = level(raw.get()) else {
+                return None;
+            };
+            let link = link_of(get_str(&inner, "__type__").as_deref(), &inner)?;
+            (matches!(link.kind, RefKind::Sno | RefKind::Gbid) && link.name.is_some())
+                .then_some(link)
+        })?;
+    let name = link.name.clone()?;
+    let name = name.rsplit('/').next().unwrap_or(&name).to_string();
+    let quantity = entries
+        .iter()
+        .find(|(k, _)| is_quantity_key(k))
+        .and_then(|(k, _)| get_i64(entries, k));
+    let text = match quantity {
+        Some(q) => format!("{name} × {q}"),
+        None => name,
+    };
+    Some((cut_chars(&text, SUMMARY_MAX).0.to_owned(), link))
 }
 
 /// Recently opened files, newest first, up to a total size.
@@ -883,6 +938,32 @@ mod tests {
             (link.kind, link.sno, link.value),
             (RefKind::Marker, Some(50), Some(3))
         );
+    }
+
+    #[test]
+    fn small_structs_are_summed_up_by_their_reference() {
+        let d = Doc::from_bytes(
+            br#"{"__synthetic__": true, "arIngredients": [
+                {"__type__": "RecipeIngredient", "snoCondition": null,
+                 "snoItem": {"__raw__": 77, "__type__": "DT_SNO", "groupName": "Item", "name": "Test_Rusty_Pole"},
+                 "nQuantity": 3},
+                {"__type__": "Holder", "gbidRow": {"__raw__": 5, "__type__": "DT_GBID", "group": 7, "name": "Test_Row"}},
+                {"__type__": "Empty", "snoItem": null, "nQuantity": 1}
+            ]}"#
+            .to_vec(),
+        )
+        .unwrap();
+        let rows = d.children(&ptr(&["arIngredients"]), &opts(true)).unwrap();
+        assert_eq!(
+            rows.nodes[0].summary.as_deref(),
+            Some("Test_Rusty_Pole × 3")
+        );
+        assert_eq!(
+            rows.nodes[0].summary_link.as_ref().and_then(|l| l.sno),
+            Some(77)
+        );
+        assert_eq!(rows.nodes[1].summary.as_deref(), Some("Test_Row"));
+        assert_eq!(rows.nodes[2].summary, None);
     }
 
     #[test]

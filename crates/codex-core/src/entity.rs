@@ -923,6 +923,18 @@ fn resolve_rec(
                 node.link = None;
             }
         }
+        // "Item_Name × 1" → "Rusted Bardiche × 1"
+        if let (Some(mut link), Some(summary)) = (node.summary_link.take(), node.summary.as_mut()) {
+            let name = link.name.clone().unwrap_or_default();
+            let name = name.rsplit('/').next().unwrap_or(&name).to_string();
+            resolve_link(conn, file_id, &mut link, seen)?;
+            if let Some(display) = link.display.as_deref().map(crate::mapfind::plain)
+                && !display.trim().is_empty()
+                && summary.starts_with(&name)
+            {
+                *summary = format!("{}{}", display.trim(), &summary[name.len()..]);
+            }
+        }
         if let Some(children) = node.children.as_mut() {
             resolve_rec(conn, file_id, children, seen)?;
         }
