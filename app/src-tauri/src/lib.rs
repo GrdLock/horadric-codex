@@ -517,7 +517,12 @@ fn cancel_index(jobs: State<Jobs>, build_id: String) -> CmdResult<()> {
 
 /// Deletes a build's index (never the export folder).
 #[tauri::command]
-fn remove_build(jobs: State<Jobs>, snaps: State<SnapJobs>, build_id: String) -> CmdResult<()> {
+fn remove_build(
+    jobs: State<Jobs>,
+    snaps: State<SnapJobs>,
+    maps: State<Arc<map::MapState>>,
+    build_id: String,
+) -> CmdResult<()> {
     if jobs.inner.lock().map_err(err)?.contains_key(&build_id) {
         return Err("Cancel indexing before removing this build.".into());
     }
@@ -525,7 +530,9 @@ fn remove_build(jobs: State<Jobs>, snaps: State<SnapJobs>, build_id: String) -> 
         return Err("Stop the snapshot before removing this build.".into());
     }
     let dir = builds_dir()?;
-    registry::remove(&dir, checked_id(&build_id)?).map_err(anyhow_err)
+    registry::remove(&dir, checked_id(&build_id)?).map_err(anyhow_err)?;
+    maps.forget_build(&build_id);
+    Ok(())
 }
 
 #[derive(Serialize)]

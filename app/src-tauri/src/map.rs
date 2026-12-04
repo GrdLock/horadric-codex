@@ -85,6 +85,20 @@ impl<K: Eq + Hash + Clone, V> ByteLru<K, V> {
         self.order.clear();
         self.bytes = 0;
     }
+
+    /// Keeps only the entries whose key passes `keep`.
+    fn retain(&mut self, keep: impl Fn(&K) -> bool) {
+        let mut freed = 0;
+        self.map.retain(|k, (_, size)| {
+            let ok = keep(k);
+            if !ok {
+                freed += *size;
+            }
+            ok
+        });
+        self.bytes -= freed;
+        self.order.retain(|k| keep(k));
+    }
 }
 
 type ModelKey = (String, i64);
@@ -94,11 +108,13 @@ const LEVEL: u32 = 1 << 31;
 
 /// Map state shared by the commands.
 pub struct MapState {
-    /// The install each build uses (resolved once; cleared when the user changes it).
-    installs: Mutex<HashMap<String, Option<BuildInstall>>>,
+    /// The install each build uses (resolved once; cleared when the user changes it). "None found" is looked for
+    /// again after [`NO_INSTALL_RECHECK`], so a game installed while the app runs is picked up.
+    installs: Mutex<HashMap<String, (Instant, Option<BuildInstall>)>>,
     /// Open installs by folder (their TVFS tables take a few seconds to read).
     cascs: Mutex<HashMap<PathBuf, Arc<Casc>>>,
-    shared: Mutex<HashMap<String, Arc<SharedPayloads>>>,
+    /// Each build's shared-payload table, with the index time it was read at (a re-index reads it again).
+    shared: Mutex<HashMap<String, (i64, Arc<SharedPayloads>)>>,
     /// The last areas built: (build id, spec, area).
     areas: Mutex<VecDeque<(String, AreaSpec, Arc<Area>)>>,
     models: Mutex<ByteLru<ModelKey, LoadedModel>>,
@@ -128,19 +144,24 @@ impl Default for MapState {
     }
 }
 
+/// How long "this build has no install" is trusted before looking again.
+const NO_INSTALL_RECHECK: Duration = Duration::from_secs(30);
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl MapState {
     fn install(&self, build_id: &str) -> CmdResult<Option<BuildInstall>> {
-        if let Some(i) = lock(&self.installs).get(build_id) {
+        if let Some((at, i)) = lock(&self.installs).get(build_id)
+            && (i.is_some() || at.elapsed() < NO_INSTALL_RECHECK)
+        {
             return Ok(i.clone());
         }
         let info = registry::info(&builds_dir()?, build_id).map_err(anyhow_err)?;
         let home = paths::app_data_dir();
         let found = install::install_for_build(home.as_deref(), build_id, info.version.as_deref());
-        lock(&self.installs).insert(build_id.to_string(), found.clone());
+        lock(&self.installs).insert(build_id.to_string(), (Instant::now(), found.clone()));
         Ok(found)
     }
 
@@ -157,6 +178,10 @@ impl MapState {
             }
             log::info!(target: "map", "the install at {} was patched; reading it again", path.display());
             cascs.remove(&path);
+            drop(cascs);
+            // the decoded models and textures came from the old files
+            self.clear_assets();
+            cascs = lock(&self.cascs);
         }
         log::info!(target: "map", "opening the install at {}", path.display());
         let casc =
@@ -172,11 +197,16 @@ impl MapState {
         Ok(Some(casc))
     }
 
-    fn shared(&self, build_id: &str, root: &Source) -> Arc<SharedPayloads> {
-        lock(&self.shared)
-            .entry(build_id.to_string())
-            .or_insert_with(|| Arc::new(SharedPayloads::load(root)))
-            .clone()
+    fn shared(&self, build_id: &str, indexed_at: i64, root: &Source) -> Arc<SharedPayloads> {
+        let mut shared = lock(&self.shared);
+        if let Some((at, s)) = shared.get(build_id)
+            && *at == indexed_at
+        {
+            return s.clone();
+        }
+        let s = Arc::new(SharedPayloads::load(root));
+        shared.insert(build_id.to_string(), (indexed_at, s.clone()));
+        s
     }
 
     fn cached_area(&self, build_id: &str, spec: &AreaSpec) -> Option<Arc<Area>> {
@@ -199,10 +229,29 @@ impl MapState {
     fn forget_install(&self, build_id: &str) {
         lock(&self.installs).remove(build_id);
         lock(&self.areas).retain(|(b, _, _)| b != build_id);
+        self.clear_assets();
+    }
+
+    /// Drops the decoded models, textures and heightfields (they come from an install's files).
+    fn clear_assets(&self) {
+        lock(&self.areas).clear();
         lock(&self.models).clear();
         lock(&self.textures).clear();
         lock(&self.icons).clear();
         lock(&self.heightfields).clear();
+    }
+
+    /// Forgets everything kept for a build (it was removed).
+    pub fn forget_build(&self, build_id: &str) {
+        lock(&self.installs).remove(build_id);
+        lock(&self.shared).remove(build_id);
+        lock(&self.areas).retain(|(b, _, _)| b != build_id);
+        lock(&self.links).remove(build_id);
+        lock(&self.coverage).remove(build_id);
+        lock(&self.models).retain(|k| k.0 != build_id);
+        lock(&self.textures).retain(|k| k.0 != build_id);
+        lock(&self.icons).retain(|k| k.0 != build_id);
+        lock(&self.heightfields).retain(|k| k.0 != build_id);
     }
 }
 
@@ -221,7 +270,14 @@ fn ctx(state: &MapState, build_id: &str, with_install: bool) -> CmdResult<Ctx> {
     } else {
         None
     };
-    let shared = state.shared(build_id, &root);
+    let indexed_at: i64 = conn
+        .query_row("SELECT value FROM meta WHERE key = 'indexed_at'", [], |r| {
+            r.get::<_, String>(0)
+        })
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let shared = state.shared(build_id, indexed_at, &root);
     Ok(Ctx {
         conn,
         root,
@@ -918,6 +974,37 @@ pub async fn map_heightfields(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn model_stub() -> LoadedModel {
+        LoadedModel {
+            sno: 1,
+            name: "__synthetic__".into(),
+            payload_sno: 1,
+            model: None,
+            problem: None,
+        }
+    }
+
+    #[test]
+    fn caches_follow_a_reindex_and_forget_a_removed_build() {
+        let state = MapState::default();
+        // a folder that isn't there: the table reads as empty, which is all this needs
+        let root = Source::folder(std::env::temp_dir().join("hc-__synthetic__-no-export"));
+        let first = state.shared("a", 1, &root);
+        assert!(Arc::ptr_eq(&first, &state.shared("a", 1, &root)));
+        // indexed again: read again
+        assert!(!Arc::ptr_eq(&first, &state.shared("a", 2, &root)));
+
+        state.shared("b", 1, &root);
+        for build in ["a", "b"] {
+            lock(&state.models).put((build.into(), 1), Arc::new(model_stub()), 10);
+        }
+        state.forget_build("a");
+        assert!(lock(&state.shared).get("a").is_none() && lock(&state.shared).get("b").is_some());
+        let mut models = lock(&state.models);
+        assert!(models.get(&("a".into(), 1)).is_none() && models.get(&("b".into(), 1)).is_some());
+        assert_eq!(models.bytes, 10);
+    }
 
     #[test]
     fn lru_drops_the_oldest_past_its_cap() {
