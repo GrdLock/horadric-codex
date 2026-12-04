@@ -31,6 +31,8 @@ pub struct Exported {
     /// The images folder, when any image was written.
     pub images_dir: Option<String>,
     pub images: usize,
+    /// Pictures the notebook names that its images folder doesn't have.
+    pub missing: Vec<String>,
 }
 
 pub fn dir(home: &Path) -> PathBuf {
@@ -74,7 +76,8 @@ fn images_named(text: &str) -> BTreeSet<String> {
         let tail = &rest[at..];
         let digits = tail[4..].bytes().take_while(u8::is_ascii_digit).count();
         let name_len = 4 + digits + 4;
-        if digits > 0 && tail.len() >= name_len && &tail[4 + digits..name_len] == ".png" {
+        // compare bytes: the 4 bytes after the digits may cut a multi-byte character
+        if digits > 0 && tail.as_bytes().get(4 + digits..name_len) == Some(b".png".as_slice()) {
             out.insert(tail[..name_len].to_owned());
         }
         rest = &tail[4..];
@@ -119,20 +122,54 @@ pub fn list(home: &Path) -> Result<Vec<NotebookInfo>> {
     Ok(out)
 }
 
+/// Unused pictures younger than this stay, so a block removed and brought back with Undo keeps its picture.
+const PRUNE_AFTER: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Reads a notebook, and deletes pictures no block names that haven't changed for [`PRUNE_AFTER`].
 pub fn load(home: &Path, id: &str) -> Result<Option<Value>> {
     let path = file(home, id)?;
     match std::fs::read(&path) {
         Ok(bytes) => {
-            Ok(Some(serde_json::from_slice(&bytes).with_context(|| {
-                format!("notebook {id} isn't valid JSON")
-            })?))
+            let value: Value = serde_json::from_slice(&bytes)
+                .with_context(|| format!("notebook {id} isn't valid JSON"))?;
+            prune_images(
+                home,
+                id,
+                &images_named(&String::from_utf8_lossy(&bytes)),
+                PRUNE_AFTER,
+            );
+            Ok(Some(value))
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }
 }
 
-/// Writes a notebook (an object with a `title` and a `blocks` array) and deletes images no block mentions.
+/// Deletes pictures of a notebook that `used` doesn't name and that are older than `age`.
+fn prune_images(home: &Path, id: &str, used: &BTreeSet<String>, age: std::time::Duration) {
+    let Ok(dir) = image_dir(home, id) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !valid_image(&name) || used.contains(&name) {
+            continue;
+        }
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|e| e >= age);
+        if old {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Writes a notebook (an object with a `title` and a `blocks` array). Pictures no block names are left for
+/// [`load`] to clean up later, so Undo can still bring their blocks back.
 pub fn save(home: &Path, id: &str, notebook: &Value) -> Result<()> {
     let path = file(home, id)?;
     if !notebook["title"].is_string() || !notebook["blocks"].is_array() {
@@ -143,15 +180,6 @@ pub fn save(home: &Path, id: &str, notebook: &Value) -> Result<()> {
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, &text)?;
     std::fs::rename(&tmp, &path)?;
-    let used = images_named(&text);
-    if let Ok(entries) = std::fs::read_dir(image_dir(home, id)?) {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if valid_image(&name) && !used.contains(&name) {
-                let _ = std::fs::remove_file(entry.path());
-            }
-        }
-    }
     Ok(())
 }
 
@@ -168,14 +196,17 @@ pub fn delete(home: &Path, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Stores a PNG for a notebook and returns its name (`img-<n>.png`, the next free number).
+/// Stores a PNG for a notebook and returns its name, `img-<n>.png` with `n` from the clock, so a name is never used
+/// twice (the UI caches pictures by name).
 pub fn add_image(home: &Path, id: &str, png: &[u8]) -> Result<String> {
     if !png.starts_with(PNG_MAGIC) {
         bail!("notebook images must be PNG");
     }
     let images = image_dir(home, id)?;
     std::fs::create_dir_all(&images)?;
-    let mut n = 1;
+    let mut n = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_millis() as u64);
     let name = loop {
         let name = format!("img-{n}.png");
         if !images.join(&name).exists() {
@@ -223,6 +254,7 @@ pub fn export(home: &Path, id: &str, markdown: &str, target: &Path) -> Result<Ex
     let folder = format!("{stem} images");
     let parent = target.parent().unwrap_or(Path::new("."));
     let mut copied = 0;
+    let mut missing = Vec::new();
     if !named.is_empty() {
         let from = image_dir(home, id)?;
         let to = parent.join(&folder);
@@ -232,6 +264,8 @@ pub fn export(home: &Path, id: &str, markdown: &str, target: &Path) -> Result<Ex
             if src.is_file() {
                 std::fs::copy(&src, to.join(name))?;
                 copied += 1;
+            } else {
+                missing.push(name.clone());
             }
         }
     }
@@ -241,6 +275,7 @@ pub fn export(home: &Path, id: &str, markdown: &str, target: &Path) -> Result<Ex
         path: target.display().to_string(),
         images_dir: (copied > 0).then(|| parent.join(&folder).display().to_string()),
         images: copied,
+        missing,
     })
 }
 
@@ -275,10 +310,11 @@ mod tests {
 
         let a = add_image(home, "nb-1", PNG).unwrap();
         let b = add_image(home, "nb-1", PNG).unwrap();
-        assert_eq!((a.as_str(), b.as_str()), ("img-1.png", "img-2.png"));
+        assert!(valid_image(&a) && valid_image(&b) && a != b, "{a} {b}");
         assert!(add_image(home, "nb-1", b"GIF89a").is_err());
 
-        let nb = json!({"title": "Findings", "updated": 5, "blocks": [{"type": "image", "image": "img-2.png"}]});
+        let nb =
+            json!({"title": "Findings", "updated": 5, "blocks": [{"type": "image", "image": b}]});
         save(home, "nb-1", &nb).unwrap();
         save(
             home,
@@ -287,9 +323,9 @@ mod tests {
         )
         .unwrap();
         assert!(save(home, "nb-3", &json!({"blocks": []})).is_err());
-        // img-1 isn't used by any block, so saving dropped it
-        assert!(image(home, "nb-1", "img-1.png").is_err());
-        assert_eq!(image(home, "nb-1", "img-2.png").unwrap(), PNG);
+        // `a` isn't used by any block; it stays until it is old and the notebook is opened again
+        assert_eq!(image(home, "nb-1", &a).unwrap(), PNG);
+        assert_eq!(image(home, "nb-1", &b).unwrap(), PNG);
 
         let all = list(home).unwrap();
         assert_eq!(
@@ -306,21 +342,70 @@ mod tests {
         let done = export(
             home,
             "nb-1",
-            "# Findings\n\n![x]({{images}}/img-2.png)\n",
+            &format!("# Findings\n\n![x]({{{{images}}}}/{b})\n![y]({{{{images}}}}/img-7.png)\n"),
             &target,
         )
         .unwrap();
         assert_eq!(done.images, 1);
+        assert_eq!(done.missing, ["img-7.png"]);
         let text = std::fs::read_to_string(&target).unwrap();
         assert!(
-            text.contains("![x](My%20notes%20images/img-2.png)"),
+            text.contains(&format!("![x](My%20notes%20images/{b})")),
             "{text}"
         );
-        assert!(out_dir.join("My notes images").join("img-2.png").is_file());
+        assert!(out_dir.join("My notes images").join(&b).is_file());
 
         delete(home, "nb-1").unwrap();
         assert!(load(home, "nb-1").unwrap().is_none());
         assert!(!dir(home).join("nb-1").exists());
         assert!(delete(home, "../evil").is_err());
+    }
+
+    /// Sets a file's modified time `secs` seconds into the past.
+    fn age(path: &Path, secs: u64) {
+        let f = std::fs::File::options().write(true).open(path).unwrap();
+        f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(secs))
+            .unwrap();
+    }
+
+    #[test]
+    fn a_removed_picture_survives_until_it_is_old() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let pic = add_image(home, "nb-1", PNG).unwrap();
+        let with = json!({"title": "T", "blocks": [{"type": "image", "image": pic}]});
+        let without = json!({"title": "T", "blocks": []});
+
+        // Remove the block (autosave), reopen, then Undo (autosave again): the picture is still there.
+        save(home, "nb-1", &without).unwrap();
+        assert!(load(home, "nb-1").unwrap().is_some());
+        assert_eq!(image(home, "nb-1", &pic).unwrap(), PNG);
+        save(home, "nb-1", &with).unwrap();
+        assert_eq!(image(home, "nb-1", &pic).unwrap(), PNG);
+
+        // Still named: an old picture stays.
+        let path = image_dir(home, "nb-1").unwrap().join(&pic);
+        age(&path, 3600);
+        load(home, "nb-1").unwrap();
+        assert!(path.is_file());
+
+        // Removed for good and old: a later open deletes it.
+        save(home, "nb-1", &without).unwrap();
+        age(&path, 3600);
+        load(home, "nb-1").unwrap();
+        assert!(!path.is_file());
+    }
+
+    #[test]
+    fn image_names_next_to_multibyte_text() {
+        // the 4 bytes after "img-1" end inside "—"; this used to panic
+        assert!(images_named("img-1 a\u{2014}b").is_empty());
+        assert!(images_named("x img-1\u{2014}").is_empty());
+        assert_eq!(
+            images_named("\u{2014}img-12.png\u{2014}")
+                .into_iter()
+                .collect::<Vec<_>>(),
+            ["img-12.png"]
+        );
     }
 }

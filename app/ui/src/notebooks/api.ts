@@ -50,6 +50,8 @@ export interface Exported {
   path: string;
   imagesDir: string | null;
   images: number;
+  /** Pictures the notebook names that are no longer on disk. */
+  missing: string[];
 }
 
 /** Asks where to save the notebook's Markdown and writes it there with its images. Null when cancelled. */

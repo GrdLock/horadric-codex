@@ -69,6 +69,27 @@ describe('notebooks page', () => {
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Saved'));
   });
 
+  test('a slow save is never overlapped by the next one, and the last edit wins', async () => {
+    let running = 0;
+    let most = 0;
+    vi.mocked(nbApi.notebookSave).mockImplementation(async () => {
+      running++;
+      most = Math.max(most, running);
+      await new Promise((r) => setTimeout(r, 900));
+      running--;
+    });
+    renderAt('/notebooks?id=nb-test-1');
+    const title = await screen.findByRole('textbox', { name: 'Notebook title' });
+    fireEvent.change(title, { target: { value: 'First' } });
+    await waitFor(() => expect(nbApi.notebookSave).toHaveBeenCalledTimes(1), { timeout: 2000 });
+    // a new edit while the first save is still running
+    fireEvent.change(title, { target: { value: 'Second' } });
+    await waitFor(() => expect(nbApi.notebookSave).toHaveBeenCalledTimes(2), { timeout: 4000 });
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Saved'), { timeout: 4000 });
+    expect(most).toBe(1);
+    expect(vi.mocked(nbApi.notebookSave).mock.calls[1][0].title).toBe('Second');
+  });
+
   test('blocks move and go, and the Markdown and Posts tabs show the result', async () => {
     renderAt('/notebooks?id=nb-test-1');
     const first = await screen.findByRole('region', { name: 'Note 1' });

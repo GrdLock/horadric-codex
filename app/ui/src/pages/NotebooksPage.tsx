@@ -201,9 +201,10 @@ export function NotebooksPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const pending = useRef<Notebook | null>(null);
   const timer = useRef<number | undefined>(undefined);
+  const inFlight = useRef<Promise<void> | null>(null);
 
   const toast = useCallback(
-    (title: string, body?: string, intent: 'success' | 'error' | 'info' = 'success') =>
+    (title: string, body?: string, intent: 'success' | 'error' | 'warning' | 'info' = 'success') =>
       dispatchToast(
         <Toast>
           <ToastTitle>{title}</ToastTitle>
@@ -214,22 +215,35 @@ export function NotebooksPage() {
     [dispatchToast],
   );
 
-  /** Writes the latest unsaved edit now. */
-  const flush = useCallback(async () => {
+  /** Writes the latest unsaved edit now; one save at a time, the newest edit written last. */
+  const flush = useCallback(async (): Promise<void> => {
     window.clearTimeout(timer.current);
+    if (inFlight.current) {
+      await inFlight.current;
+      if (pending.current) return flush();
+      return;
+    }
     const nb = pending.current;
     if (!nb) return;
     pending.current = null;
     setSaveState('saving');
+    const run = (async () => {
+      try {
+        await notebookSave(nb);
+        client.setQueryData(notebookKey(nb.id), nb);
+        void client.invalidateQueries({ queryKey: NOTEBOOKS_KEY });
+        setSaveState(pending.current ? 'saving' : 'saved');
+        setSaveError(null);
+      } catch (e) {
+        setSaveState('error');
+        setSaveError(e instanceof Error ? e.message : String(e));
+      }
+    })();
+    inFlight.current = run;
     try {
-      await notebookSave(nb);
-      client.setQueryData(notebookKey(nb.id), nb);
-      void client.invalidateQueries({ queryKey: NOTEBOOKS_KEY });
-      setSaveState(pending.current ? 'saving' : 'saved');
-      setSaveError(null);
-    } catch (e) {
-      setSaveState('error');
-      setSaveError(e instanceof Error ? e.message : String(e));
+      await run;
+    } finally {
+      inFlight.current = null;
     }
   }, [client]);
 
@@ -353,11 +367,18 @@ export function NotebooksPage() {
     await flush();
     try {
       const done = await notebookExport(draft.id, notebookMarkdown(draft, 'folder'), `${draft.title.trim() || 'notebook'}.md`);
-      if (done)
+      if (done) {
         toast(
           'Saved the notebook',
           done.images > 0 ? `${done.path}, with ${done.images} picture${done.images === 1 ? '' : 's'} in ${done.imagesDir}` : done.path,
         );
+        if (done.missing.length > 0)
+          toast(
+            `${done.missing.length} picture${done.missing.length === 1 ? ' is' : 's are'} missing`,
+            `Not found in the notebook's folder: ${done.missing.join(', ')}`,
+            'warning',
+          );
+      }
     } catch (e) {
       toast('Couldn’t save the notebook', String(e), 'error');
     }
