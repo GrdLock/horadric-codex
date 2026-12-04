@@ -447,8 +447,10 @@ Press **?** in the app for the full list. The most useful:
   `%LOCALAPPDATA%\HoradricCodex`, except files you save yourself (PNG, SVG and Markdown exports) where you pick. The
   only other exception is the window's own browser data (your theme and your pinned
   and recent files), which WebView2 keeps in `%LOCALAPPDATA%\io.github.grdlock.horadriccodex`.
-- **Remove index…** on a build's card deletes that build's index and snapshot; **Remove snapshot…** deletes only
-  the snapshot. To remove everything, uninstall the app and delete both folders.
+- **Remove index…** on a build's card deletes that build's index and snapshot, its compares with other builds, its
+  map cache and its install choice; its saved graph layouts go too only if you tick that box. **Remove snapshot…**
+  deletes only the snapshot. **Settings → Storage** lists anything still kept for builds that are gone, each with its
+  own Remove button. To remove everything, uninstall the app and delete both folders.
 - It makes **three kinds of network request** and nothing else: no telemetry, no accounts.
   - **The update check**: once a day at most, when the app starts, one request to GitHub's list of this project's
     releases (`api.github.com/repos/GrdLock/horadric-codex/releases`), made with Windows' own `curl.exe`. Nothing

@@ -39,6 +39,7 @@ pub mod schema;
 pub mod search;
 pub mod snapshot;
 pub mod source;
+pub mod storage;
 pub mod tex;
 pub mod texview;
 pub mod triggers;

@@ -19,6 +19,8 @@ vi.mock('../api', async (importOriginal) => {
     groupCounts: vi.fn(),
     startSnapshot: vi.fn(),
     removeSnapshot: vi.fn(),
+    removeBuild: vi.fn(),
+    buildData: vi.fn(),
   };
 });
 
@@ -286,5 +288,31 @@ describe('home page', () => {
     fireEvent.click(cards[1]);
     expect(await screen.findByRole('menuitem', { name: 'Remove snapshot…' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Keep a compressed copy…' })).toBeNull();
+  });
+
+  test('removing a build says what else goes, and keeps saved layouts unless asked', async () => {
+    vi.mocked(api.buildData).mockResolvedValue([
+      { kind: 'compare', builds: ['test-build', 'other-build'], path: 'X:/hc/compare/a.sqlite', bytes: 2_000_000, files: 0 },
+      { kind: 'map', builds: ['test-build'], path: 'X:/hc/map/test-build', bytes: 1_000_000, files: 0 },
+      { kind: 'layouts', builds: ['test-build'], path: 'X:/hc/layouts/test-build', bytes: 2_000, files: 3 },
+    ]);
+    vi.mocked(api.removeBuild).mockResolvedValue({ items: 2, bytes: 3_000_000, keptLayouts: 3 });
+    renderAt('/');
+    const openRemove = async () => {
+      fireEvent.click((await screen.findAllByRole('button', { name: 'More actions' }))[0]);
+      fireEvent.click(await screen.findByRole('menuitem', { name: /Remove index/ }));
+      return screen.findByRole('dialog');
+    };
+    let dialog = await openRemove();
+    expect(await within(dialog).findByText(/1 compare with other builds, its map cache/)).toBeInTheDocument();
+    const keep = within(dialog).getByRole('checkbox', { name: /Also delete its 3 saved graph layouts/ });
+    expect(keep).not.toBeChecked();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove index' }));
+    expect(api.removeBuild).toHaveBeenLastCalledWith('test-build', true);
+
+    dialog = await openRemove();
+    fireEvent.click(await within(dialog).findByRole('checkbox', { name: /saved graph layouts/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove index' }));
+    expect(api.removeBuild).toHaveBeenLastCalledWith('test-build', false);
   });
 });

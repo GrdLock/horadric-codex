@@ -231,9 +231,46 @@ export async function cancelIndex(buildId: string): Promise<void> {
   await invoke('cancel_index', { buildId });
 }
 
-export async function removeBuild(buildId: string): Promise<void> {
+/** Something the app keeps for a build besides its index (see storage.rs). */
+export interface StoredItem {
+  kind: 'compare' | 'map' | 'layouts' | 'install';
+  /** The builds it belongs to (two for a compare). */
+  builds: string[];
+  /** File or folder; for an install choice, the install folder. */
+  path: string;
+  bytes: number;
+  /** Saved layouts in a layouts folder. */
+  files: number;
+}
+
+export interface RemovedData {
+  items: number;
+  bytes: number;
+  keptLayouts: number;
+}
+
+/** Removes a build's index and snapshot, and what the app kept for it elsewhere (saved graph layouts only when
+ * `keepLayouts` is false). */
+export async function removeBuild(buildId: string, keepLayouts = true): Promise<RemovedData> {
   requireTauri();
-  await invoke('remove_build', { buildId });
+  return invoke<RemovedData>('remove_build', { buildId, keepLayouts });
+}
+
+/** What the app keeps for a build besides its index: compares, map cache, saved layouts, install choice. */
+export async function buildData(buildId: string): Promise<StoredItem[]> {
+  if (!inTauri()) return [];
+  return invoke<StoredItem[]>('build_data', { buildId });
+}
+
+/** Data kept for builds that are no longer indexed. */
+export async function storageLeftovers(): Promise<StoredItem[]> {
+  if (!inTauri()) return [];
+  return invoke<StoredItem[]>('storage_leftovers');
+}
+
+export async function removeLeftover(item: StoredItem): Promise<number> {
+  requireTauri();
+  return invoke<number>('storage_remove_leftover', { kind: item.kind, builds: item.builds, path: item.path });
 }
 
 export async function buildLog(buildId: string, limit = 200): Promise<LogEntry[]> {

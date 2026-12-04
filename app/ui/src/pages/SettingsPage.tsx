@@ -5,6 +5,7 @@ import { PageHeader } from './PageHeader';
 import { EnumEditor } from './settings/EnumEditor';
 import { MapSettings } from './settings/MapSettings';
 import { NoiseRulesEditor } from './settings/NoiseRulesEditor';
+import { StorageSettings } from './settings/StorageSettings';
 import { UpdateSettings } from './settings/UpdateSettings';
 import { useThemeMode, type ThemeMode } from '../theme';
 import { getAppInfo, inTauri, openCommunity, type AppInfo } from '../tauri';
@@ -96,6 +97,11 @@ export function SettingsPage() {
       <section className={styles.section}>
         <Subtitle2 as="h2">Map</Subtitle2>
         <MapSettings />
+      </section>
+
+      <section className={styles.section}>
+        <Subtitle2 as="h2">Storage</Subtitle2>
+        <StorageSettings />
       </section>
 
       <section className={styles.section}>

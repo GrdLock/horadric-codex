@@ -6,6 +6,7 @@ import {
   Caption1,
   Card,
   CardHeader,
+  Checkbox,
   Dialog,
   DialogActions,
   DialogBody,
@@ -35,6 +36,7 @@ import {
 } from '@fluentui/react-icons';
 import {
   cancelIndex,
+  buildData,
   cancelSnapshot,
   reindexBuild,
   removeBuild,
@@ -44,13 +46,14 @@ import {
   type IndexProgress,
   type SnapshotProgress,
 } from '../../api';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { refreshBuildData, useBuildProgress, useBuilds, useSnapshotProgress } from '../../builds';
 import { formatAgo, formatBytes, formatCount, formatDuration } from '../../format';
 import { LogDialog } from './LogDialog';
 
 const useStyles = makeStyles({
   card: { padding: '20px', gap: '12px' },
+  removeBody: { display: 'flex', flexDirection: 'column', gap: '8px' },
   icon: { fontSize: '28px', color: tokens.colorBrandForeground1 },
   badges: { display: 'flex', gap: '6px', flexWrap: 'wrap' },
   facts: {
@@ -216,6 +219,17 @@ export function BuildCard({
   const [confirmSnapshot, setConfirmSnapshot] = useState(false);
   const [confirmDropSnapshot, setConfirmDropSnapshot] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [dropLayouts, setDropLayouts] = useState(false);
+  const { data: stored = [] } = useQuery({
+    queryKey: ['buildData', build.id],
+    queryFn: () => buildData(build.id),
+    enabled: confirmRemove,
+    staleTime: 0,
+  });
+  const storedOthers = stored.filter((i) => i.kind !== 'layouts');
+  const layouts = stored.find((i) => i.kind === 'layouts');
+  const otherBytes = storedOthers.reduce((n, i) => n + i.bytes, 0);
+  const compares = stored.filter((i) => i.kind === 'compare').length;
   const [logOpen, setLogOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const failed = lastEvent[build.id]?.kind === 'failed' ? lastEvent[build.id] : null;
@@ -421,10 +435,32 @@ export function BuildCard({
         <DialogSurface>
           <DialogBody>
             <DialogTitle>Remove the index for {build.label}?</DialogTitle>
-            <DialogContent>
-              This deletes {formatBytes(build.indexBytes + (snap?.diskBytes ?? 0))} from the app data folder
-              {snap ? ', the snapshot included' : ''}. Your export folder isn't touched, and you can index it again at
-              any time.
+            <DialogContent className={styles.removeBody}>
+              <Body1>
+                This deletes {formatBytes(build.indexBytes + (snap?.diskBytes ?? 0) + otherBytes + (dropLayouts ? (layouts?.bytes ?? 0) : 0))}{' '}
+                from the app data folder{snap ? ', the snapshot included' : ''}. Your export folder isn't touched, and
+                you can index it again at any time.
+              </Body1>
+              {storedOthers.length > 0 && (
+                <Body1>
+                  Also removed:{' '}
+                  {[
+                    compares > 0 && `${compares} compare${compares === 1 ? '' : 's'} with other builds`,
+                    stored.some((i) => i.kind === 'map') && 'its map cache',
+                    stored.some((i) => i.kind === 'install') && 'its install choice in Settings → Map',
+                  ]
+                    .filter(Boolean)
+                    .join(', ')}
+                  .
+                </Body1>
+              )}
+              {layouts && (
+                <Checkbox
+                  checked={dropLayouts}
+                  onChange={(_, d) => setDropLayouts(Boolean(d.checked))}
+                  label={`Also delete its ${formatCount(layouts.files)} saved graph layout${layouts.files === 1 ? '' : 's'} (kept otherwise; Settings → Storage can remove them later)`}
+                />
+              )}
             </DialogContent>
             <DialogActions>
               <Button appearance="secondary" onClick={() => setConfirmRemove(false)}>
@@ -434,7 +470,7 @@ export function BuildCard({
                 appearance="primary"
                 onClick={() => {
                   setConfirmRemove(false);
-                  act(() => removeBuild(build.id).then(() => refreshBuildData(queryClient, build.id)));
+                  act(() => removeBuild(build.id, !dropLayouts).then(() => refreshBuildData(queryClient, build.id)));
                 }}
               >
                 Remove index

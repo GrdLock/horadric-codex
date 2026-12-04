@@ -17,8 +17,12 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       "This What's new list. It opens once after each update; Settings → About opens it again.",
       'Closing the app while something is running asks whether to stop it first.',
       'Updates install from inside the app: Update available downloads the new version, checks its signature and installs it when you click.',
+      'Settings → Storage lists data kept for builds you removed, with a Remove button for each.',
     ],
-    improved: ['Compares redo their field diffs on their own after the noise rules change.'],
+    improved: [
+      'Compares redo their field diffs on their own after the noise rules change.',
+      'Removing a build also removes its compares, map cache and install choice; its saved graph layouts only if you ask.',
+    ],
     fixed: [
       'Adding a build under a name another build already uses no longer replaces that build; the dialog asks for another name.',
       'Fixes for notebooks, refreshing pages after a re-index, and stopping d4data downloads.',

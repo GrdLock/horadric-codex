@@ -22,7 +22,7 @@ use codex_core::rusqlite::Connection;
 use codex_core::source::Source;
 use codex_core::{
     index, layout, markerdiff, notebook, paths, patterns, registry, reports, schema, search,
-    snapshot,
+    snapshot, storage,
 };
 use serde::{Deserialize, Serialize};
 use tauri::window::{Effect, EffectsBuilder};
@@ -520,19 +520,66 @@ fn cancel_index(jobs: State<Jobs>, build_id: String) -> CmdResult<()> {
 fn remove_build(
     jobs: State<Jobs>,
     snaps: State<SnapJobs>,
+    compares: State<CompareJobs>,
     maps: State<Arc<map::MapState>>,
     build_id: String,
-) -> CmdResult<()> {
+    keep_layouts: Option<bool>,
+) -> CmdResult<storage::Removed> {
     if jobs.inner.lock().map_err(err)?.contains_key(&build_id) {
         return Err("Cancel indexing before removing this build.".into());
     }
     if snaps.inner.lock().map_err(err)?.contains_key(&build_id) {
         return Err("Stop the snapshot before removing this build.".into());
     }
+    if compares
+        .inner
+        .lock()
+        .map_err(err)?
+        .values()
+        .any(|j| j.a == build_id || j.b == build_id)
+    {
+        return Err("Stop the field compare with this build before removing it.".into());
+    }
     let dir = builds_dir()?;
     registry::remove(&dir, checked_id(&build_id)?).map_err(anyhow_err)?;
     maps.forget_build(&build_id);
-    Ok(())
+    // what the app kept for it elsewhere: compares, map cache, install choice (layouts only if asked)
+    let home = paths::app_data_dir().ok_or("Can't find the app data folder.")?;
+    storage::remove_build_data(&home, &build_id, keep_layouts.unwrap_or(true)).map_err(anyhow_err)
+}
+
+/// What the app keeps for a build besides its index (shown before removing it).
+#[tauri::command]
+async fn build_data(build_id: String) -> CmdResult<Vec<storage::Item>> {
+    blocking(move || {
+        let home = paths::app_data_dir().ok_or("Can't find the app data folder.")?;
+        Ok(storage::build_data(&home, checked_id(&build_id)?))
+    })
+    .await
+}
+
+/// Data kept for builds that are no longer indexed (Settings → Storage).
+#[tauri::command]
+async fn storage_leftovers() -> CmdResult<Vec<storage::Item>> {
+    blocking(move || {
+        let home = paths::app_data_dir().ok_or("Can't find the app data folder.")?;
+        Ok(storage::leftovers(&home))
+    })
+    .await
+}
+
+/// Removes one leftover listed by `storage_leftovers` (anything else is refused).
+#[tauri::command]
+async fn storage_remove_leftover(
+    kind: storage::Kind,
+    builds: Vec<String>,
+    path: String,
+) -> CmdResult<u64> {
+    blocking(move || {
+        let home = paths::app_data_dir().ok_or("Can't find the app data folder.")?;
+        storage::remove_leftover(&home, kind, &builds, &path).map_err(anyhow_err)
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -2128,6 +2175,9 @@ pub fn run() {
             files_with_string,
             field_query,
             field_query_cancel,
+            build_data,
+            storage_leftovers,
+            storage_remove_leftover,
             group_fields,
             group_counts,
             json_children,
