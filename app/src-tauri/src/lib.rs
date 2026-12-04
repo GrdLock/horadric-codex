@@ -1944,6 +1944,7 @@ pub fn run() {
             update::update_check,
             update::update_set_enabled,
             update::update_open_release,
+            update::open_community,
             list_builds,
             inspect_folder,
             start_index,

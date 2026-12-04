@@ -21,6 +21,11 @@ export async function getAppInfo(): Promise<AppInfo | null> {
   return invoke<AppInfo>('app_info');
 }
 
+/** Opens the community Discord invite in the user's browser. */
+export function openCommunity(): Promise<void> {
+  return invoke('open_community');
+}
+
 /** Makes the window frame and Mica follow the chosen theme (`system` follows Windows). */
 export async function setWindowTheme(mode: 'system' | 'light' | 'dark'): Promise<void> {
   if (!inTauri()) return;

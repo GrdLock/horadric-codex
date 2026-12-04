@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Body1, Caption1, Field, makeStyles, Radio, RadioGroup, Subtitle2, tokens } from '@fluentui/react-components';
+import { Body1, Caption1, Field, Link, makeStyles, Radio, RadioGroup, Subtitle2, tokens } from '@fluentui/react-components';
 import { PageHeader } from './PageHeader';
 import { EnumEditor } from './settings/EnumEditor';
 import { MapSettings } from './settings/MapSettings';
 import { UpdateSettings } from './settings/UpdateSettings';
 import { useThemeMode, type ThemeMode } from '../theme';
-import { getAppInfo, inTauri, type AppInfo } from '../tauri';
+import { getAppInfo, inTauri, openCommunity, type AppInfo } from '../tauri';
 import logoUrl from '../../../../assets/logo/logo.webp';
 
 const useStyles = makeStyles({
@@ -117,6 +117,10 @@ export function SettingsPage() {
         <Body1 className={styles.muted}>
           Horadric Codex only reads your JSON folders and game install; everything it writes goes to the app data
           folder. Its only network requests are the daily update check (Updates, above) and Get or Update d4data.
+        </Body1>
+        <Body1>
+          Thanks to the <strong>D4 - Not Finding A Cow Level</strong> Discord community.{' '}
+          <Link onClick={() => void openCommunity().catch(() => undefined)}>Join on Discord</Link>
         </Body1>
         <Caption1 className={styles.muted}>
           Fan-made tool. Not affiliated with, endorsed or sponsored by Blizzard Entertainment. Diablo, Diablo IV and the

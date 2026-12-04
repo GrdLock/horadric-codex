@@ -138,6 +138,19 @@ pub fn update_set_enabled(enabled: bool) -> CmdResult<UpdateStatus> {
 #[tauri::command]
 pub fn update_open_release(tag: String) -> CmdResult<()> {
     let url = update::release_page(&tag).ok_or_else(|| format!("{tag:?} isn't a release tag"))?;
+    open_in_browser(&url)
+}
+
+/// The community invite shown under Settings → About.
+const COMMUNITY_URL: &str = "https://discord.gg/HQQ3QUyJHz";
+
+/// Opens the community invite in the user's browser (a fixed address; the app itself makes no request).
+#[tauri::command]
+pub fn open_community() -> CmdResult<()> {
+    open_in_browser(COMMUNITY_URL)
+}
+
+fn open_in_browser(url: &str) -> CmdResult<()> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

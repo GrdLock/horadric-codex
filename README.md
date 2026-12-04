@@ -677,3 +677,8 @@ made from real files belong in the git-ignored `fixtures/local/`.
 ## License
 
 [MIT](LICENSE). Third-party credits are in [NOTICE](NOTICE).
+
+## Thanks
+
+Thanks to the [D4 - Not Finding A Cow Level](https://discord.gg/HQQ3QUyJHz) Discord community for their support, and
+for sharing what they find in the game data.

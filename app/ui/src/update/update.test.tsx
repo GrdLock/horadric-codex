@@ -39,6 +39,7 @@ function mockBackend(status: UpdateStatus) {
       case 'update_set_enabled':
         return Promise.resolve({ ...status, enabled: a.enabled as boolean });
       case 'update_open_release':
+      case 'open_community':
       case 'show_window':
       case 'set_window_theme':
         return Promise.resolve(undefined);
@@ -84,5 +85,12 @@ describe('update check', () => {
     renderAt('/settings');
     expect(await screen.findByText('You have the latest version (0.2.0).')).toBeInTheDocument();
     expect(screen.queryByText('Update available')).not.toBeInTheDocument();
+  });
+
+  test('About thanks the community and opens its invite', async () => {
+    mockBackend({ ...newer, newer: false, current: '0.2.0' });
+    renderAt('/settings');
+    fireEvent.click(await screen.findByText('Join on Discord'));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('open_community'));
   });
 });
