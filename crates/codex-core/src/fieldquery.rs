@@ -471,25 +471,7 @@ pub fn run(
                 skipped.fetch_add(1, Ordering::Relaxed);
                 return None;
             };
-            let mut matches = Vec::new();
-            let mut count = 0usize;
-            walk(
-                &v,
-                &mut Vec::new(),
-                &mut String::new(),
-                &mut |keys, path, leaf| {
-                    if q.path_matches(keys) && q.test(&leaf) {
-                        count += 1;
-                        if matches.len() < MATCHES_PER_FILE {
-                            matches.push(FieldMatch {
-                                path: path.to_string(),
-                                value: leaf.show(),
-                                old: None,
-                            });
-                        }
-                    }
-                },
-            );
+            let (matches, count) = match_file(&v, q, MATCHES_PER_FILE);
             (count > 0).then(|| FieldFile {
                 file,
                 more: count - matches.len(),
@@ -514,6 +496,40 @@ pub fn run(
         cancelled: done.load(Ordering::Relaxed) < total_n,
         elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
     })
+}
+
+/// The query's matches in one parsed file (the group isn't checked): up to `max` listed, and how many there are.
+pub fn match_file(v: &Value, q: &FieldQuery, max: usize) -> (Vec<FieldMatch>, usize) {
+    let mut matches = Vec::new();
+    let mut count = 0usize;
+    walk(
+        v,
+        &mut Vec::new(),
+        &mut String::new(),
+        &mut |keys, path, leaf| {
+            if q.path_matches(keys) && q.test(&leaf) {
+                count += 1;
+                if matches.len() < max {
+                    matches.push(FieldMatch {
+                        path: path.to_string(),
+                        value: leaf.show(),
+                        old: None,
+                    });
+                }
+            }
+        },
+    );
+    (matches, count)
+}
+
+/// Every value at the query's field path in one parsed file (the operator and value are ignored), up to `max`.
+pub fn values_in(v: &Value, q: &FieldQuery, max: usize) -> Vec<FieldMatch> {
+    let any = FieldQuery {
+        op: Op::Exists,
+        value: None,
+        ..q.clone()
+    };
+    match_file(v, &any, max).0
 }
 
 fn group_id(conn: &Connection, name: &str) -> Result<Option<(i64, String)>> {
@@ -916,6 +932,21 @@ mod tests {
         assert_eq!(q.text(), "World.ptServerData");
         assert!(FieldQuery::parse("bRecipeIsHidden = 1").is_err());
         assert!(FieldQuery::parse("Recipe.x =").is_err());
+    }
+
+    #[test]
+    fn one_file_matches_and_values() {
+        let v = serde_json::json!({
+            "__synthetic__": true,
+            "__snoID__": 9001,
+            "arRows": [ { "eType": 2, "nValue": 5 }, { "eType": 0, "nValue": 7 } ]
+        });
+        let q = FieldQuery::parse("Thing.eType = 2").unwrap();
+        let (m, n) = match_file(&v, &q, 5);
+        assert_eq!(n, 1);
+        assert_eq!(m[0].path, ".arRows[0].eType");
+        let all = values_in(&v, &q, 5);
+        assert_eq!(all.iter().map(|m| m.value.as_str()).collect::<Vec<_>>(), vec!["2", "0"]);
     }
 
     #[test]
