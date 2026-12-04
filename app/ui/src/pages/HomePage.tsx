@@ -259,8 +259,8 @@ export function HomePage() {
               header={<Subtitle2>No builds indexed yet</Subtitle2>}
             />
             <Body1 className={styles.body}>
-              Pick a d4data JSON folder (the one that contains base, enUS_Text and enUS_Speech) and give it a name.
-              The first index of a full export reads about 900,000 files and takes several minutes.
+              Pick a Diablo IV data JSON export folder (the one that contains base, enUS_Text and enUS_Speech) and give it
+              a name. The first index of a full export reads about 900,000 files and takes several minutes.
               {inTauri() && ' No export yet? Get d4data downloads the community export for you (about 21 GB).'}
             </Body1>
             <div className={styles.cardActions}>

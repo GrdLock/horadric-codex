@@ -49,7 +49,7 @@ enum Command {
     },
     /// List indexed builds.
     Builds,
-    /// Index a d4data export folder (or update/resume an existing index with the same label).
+    /// Index a Diablo IV data JSON export folder (or update/resume an existing index with the same label).
     /// Writes only to the app data folder. Ctrl+C cancels; run again to resume.
     Index {
         /// The export's `json` folder or its parent.

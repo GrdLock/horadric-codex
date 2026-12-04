@@ -51,7 +51,7 @@ pub fn detect(path: &Path) -> Result<BuildLayout> {
         path.join("json")
     } else {
         bail!(
-            "{} doesn't look like a d4data export: expected a base\\meta folder in it or in its json subfolder",
+            "{} doesn't look like a Diablo IV data JSON export: expected a base\\meta folder in it or in its json subfolder",
             path.display()
         );
     };

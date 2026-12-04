@@ -20,7 +20,7 @@ const PROTOCOLS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-
 /// by characters); only a single item longer than this is cut.
 const MAX_TEXT: usize = 60_000;
 
-const INSTRUCTIONS: &str = "Read-only access to Horadric Codex indexes of Diablo IV d4data exports. Files are \
+const INSTRUCTIONS: &str = "Read-only access to Horadric Codex indexes of Diablo IV data JSON exports. Files are \
 named by SNO id, Group/Name (e.g. Quest/QST_Example) or a bare name. Most tools take `build` (a build label or \
 id from `builds`); it can be left out when only one build is indexed or the server was started with --build. \
 Start with `search` to find files, `get` to read one, `refs` (incoming with `incoming: true`) for what references \

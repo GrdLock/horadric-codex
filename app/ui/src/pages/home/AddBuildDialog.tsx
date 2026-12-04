@@ -149,8 +149,8 @@ export function AddBuildDialog({
           <DialogTitle>Add a build</DialogTitle>
           <DialogContent className={styles.content}>
             <Body1>
-              Pick a d4data export: the <b>json</b> folder (with base, enUS_Text and enUS_Speech in it) or the folder
-              above it. It is only read, never changed.
+              Pick a Diablo IV data JSON export: the <b>json</b> folder (with base, enUS_Text and enUS_Speech in it) or
+              the folder above it. It is only read, never changed.
             </Body1>
             <div className={styles.row}>
               <Button icon={<FolderOpenRegular />} onClick={() => void choose()} disabled={busy}>
