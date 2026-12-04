@@ -562,6 +562,16 @@ async fn entity_outgoing(build_id: String, sno: i64) -> CmdResult<Vec<entity::Ou
     .await
 }
 
+/// Header badges (Season N, placeholder, unreferenced, voiced, ...) and the speech link.
+#[tauri::command]
+async fn entity_badges(build_id: String, sno: i64) -> CmdResult<codex_core::badges::FileBadges> {
+    blocking(move || {
+        let (conn, root) = open_build(&build_id)?;
+        codex_core::badges::badges(&conn, &root, sno).map_err(anyhow_err)
+    })
+    .await
+}
+
 /// One file across every indexed build (oldest first), with the field rows of each change.
 #[tauri::command]
 async fn entity_history(sno: i64) -> CmdResult<codex_core::history::History> {
@@ -1874,6 +1884,7 @@ pub fn run() {
             entity_header,
             entity_outgoing,
             entity_history,
+            entity_badges,
             entity_incoming_groups,
             entity_incoming,
             entity_strings,

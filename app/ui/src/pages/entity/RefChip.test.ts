@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { chipLabel, openAtOf } from './RefChip';
+import { chipLabel, chipTags, openAtOf } from './RefChip';
 
 describe('reference chips', () => {
   test('row and marker chips point inside their target', () => {
@@ -32,5 +32,14 @@ describe('outgoing references', () => {
     expect(outAt({ ...base, kind: 'gbid', detail: 'GBID 5 (type 41)', value: 5 })).toBeNull();
     expect(outAt({ ...base, kind: 'marker', detail: 'marker #28', value: 28 })).toEqual({ marker: 28 });
     expect(outAt({ ...base, kind: 'sno', detail: null, value: null })).toBeNull();
+  });
+});
+
+describe('chip tags', () => {
+  test('mark PTR / cheat files and placeholders by name', () => {
+    expect(chipTags('PTR_CheatVendor_Test', null)).toEqual(['PTR']);
+    expect(chipTags('Test', '[PH] Test Vendor')).toEqual(['PH']);
+    expect(chipTags('Test', 'Test Tracker (PH)')).toEqual(['PH']);
+    expect(chipTags('Test', 'Phalanx')).toEqual([]);
   });
 });

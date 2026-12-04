@@ -27,13 +27,7 @@ pub struct KeyList {
     pub conditions: Vec<FileBrief>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Badge {
-    pub label: String,
-    /// What it was read from.
-    pub why: String,
-}
+pub use crate::badges::Badge;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

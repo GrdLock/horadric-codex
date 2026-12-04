@@ -41,6 +41,14 @@ const useStyles = makeStyles({
   },
 });
 
+/** Tags read from a chip's own name: PTR / cheat files and placeholders ("PH" in the display name). */
+export function chipTags(name: string | null, display: string | null): string[] {
+  const out: string[] = [];
+  if (name && (name.startsWith('PTR_') || name.includes('Cheat'))) out.push('PTR');
+  if (display && /(^|[\s[(])PH([\s\]):_-]|$)/.test(display.trim())) out.push('PH');
+  return out;
+}
+
 export interface RefChipProps {
   kind: RefKind;
   sno: number | null;
@@ -129,6 +137,11 @@ export function RefChip(props: RefChipProps) {
       <span className={styles.label}>{label}</span>
       {sub && <span className={styles.sub}>{sub}</span>}
       {ghost && <span className={styles.status}>{STATUS_TEXT[status] ?? status}</span>}
+      {kind === 'sno' && chipTags(name, display).map((t) => (
+        <span key={t} className={styles.status}>
+          {t}
+        </span>
+      ))}
     </>
   );
   return clickable ? (

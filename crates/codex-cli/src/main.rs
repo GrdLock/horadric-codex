@@ -588,6 +588,8 @@ struct GetResult {
     /// The --marker marker's conditions, lock and linked markers.
     #[serde(skip_serializing_if = "Option::is_none")]
     gates: Option<codex_core::placement::MarkerGates>,
+    /// Season N, seasonal item, placeholder, unreferenced, voiced, ... and the speech link.
+    badges: codex_core::badges::FileBadges,
     elapsed_ms: f64,
 }
 
@@ -864,6 +866,7 @@ fn run(cli: Cli) -> Result<String> {
                 at,
                 readers,
                 gates,
+                badges: codex_core::badges::badges(&conn, &src(&b)?, sno)?,
                 elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
             })?
         }

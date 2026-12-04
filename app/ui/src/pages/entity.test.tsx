@@ -24,6 +24,7 @@ vi.mock('../api', async (importOriginal) => {
     rowReaders: vi.fn(),
     markerGates: vi.fn(),
     entityHistory: vi.fn(),
+    entityBadges: vi.fn(async () => ({ badges: [], speech: null })),
   };
 });
 
@@ -239,6 +240,22 @@ describe('entity page', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Show noise (1)' }));
     expect(screen.getByText('.dwType')).toBeInTheDocument();
     expect(screen.getByText('(open build)')).toBeInTheDocument();
+  });
+
+  test('header badges say what they were read from, and a Conversation links its voice lines', async () => {
+    vi.mocked(api.entityBadges).mockResolvedValue({
+      badges: [
+        { label: 'Season 15', why: 'arSeasons names Season/Season 15' },
+        { label: 'Voiced', why: 'wWiseSoundBank/Test_Lantern_01 has the same name' },
+      ],
+      speech: { sno: 1077, group: 'wWiseSoundBank', name: 'Test_Lantern_01', display: null, status: 'ok' },
+    });
+    renderAt('/entity/test-build/1001');
+    const row = await screen.findByLabelText('Badges');
+    expect(within(row).getByText('Season 15')).toBeInTheDocument();
+    expect(within(row).getByText('Voiced')).toBeInTheDocument();
+    expect(within(row).getByText('Voice lines in')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: /wWiseSoundBank/ })).toBeInTheDocument();
   });
 
   test('an unknown SNO says so', async () => {

@@ -1077,6 +1077,23 @@ export interface StringDiff {
   changes: LabelChange[];
 }
 
+export interface FileBadge {
+  label: string;
+  /** What it was read from. */
+  why: string;
+}
+
+export interface FileBadges {
+  badges: FileBadge[];
+  /** A Conversation's sound bank (same name), or a sound bank's Conversation. */
+  speech: RefTarget | null;
+}
+
+export async function entityBadges(buildId: string, sno: number): Promise<FileBadges> {
+  requireTauri();
+  return invoke<FileBadges>('entity_badges', { buildId, sno });
+}
+
 export type HistoryState = 'file' | 'encrypted' | 'notExported' | 'absent';
 export type HistoryStatus =
   | 'added'

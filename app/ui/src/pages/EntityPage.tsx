@@ -39,6 +39,7 @@ import { groupColor, STATUS_TEXT } from '../groups';
 import { plainText } from '../markup';
 import { addRecent, togglePin, useIsPinned } from '../recent';
 import { EXPAND_ALL_MAX_BYTES, JsonTree, type JsonTreeHandle } from './entity/JsonTree';
+import { FileBadges } from './entity/FileBadges';
 import { HistoryView } from './entity/HistoryView';
 import { LOGIC_TAB_LABEL, LogicView } from './entity/LogicView';
 import { PlacementsView } from './entity/PlacementsView';
@@ -448,6 +449,7 @@ export function EntityPage() {
           )}
           {file?.parseError && <Caption1>could not be parsed</Caption1>}
         </div>
+        <FileBadges buildId={buildId} sno={sno} onOpen={open} />
         {(header.stringLists.length > 0 || header.entity) && (
           <div className={styles.chips}>
             {header.entity && (
