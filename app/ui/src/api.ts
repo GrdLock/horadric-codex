@@ -2071,6 +2071,29 @@ export async function entityImplied(buildId: string, sno: number): Promise<Impli
   return invoke<ImpliedRow[]>('entity_implied', { buildId, sno });
 }
 
+export interface UnusualCard {
+  kind: 'rareField' | 'rareWord' | 'shape';
+  big: string;
+  sentence: string;
+  links: RefTarget[];
+  more: number;
+  /** rareField: the field path; rareWord: the word; shape: the list's path. */
+  key: string;
+}
+
+export interface UnusualReport {
+  cards: UnusualCard[];
+  group: string;
+  groupFiles: number;
+  siblings: RefTarget[];
+  elapsedMs: number;
+}
+
+export async function entityUnusual(buildId: string, sno: number): Promise<UnusualReport> {
+  requireTauri();
+  return invoke<UnusualReport>('entity_unusual', { buildId, sno });
+}
+
 export interface VersionInfo {
   nid: number;
   actor: RefTarget | null;

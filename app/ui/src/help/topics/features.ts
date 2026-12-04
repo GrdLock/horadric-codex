@@ -121,4 +121,20 @@ export const FEATURE_TOPICS: Record<string, HelpTopic> = {
     ],
     tryThis: { text: 'Click a condition chip under a version to read when it shows.', target: 'entity-versions' },
   },
+  'entity.unusual': {
+    title: 'File: Unusual',
+    looking: [
+      'What sets this [[file|file]] apart from the rest of its [[group|group]], one card per finding: a big number, a sentence and links.',
+      `Rare fields few files fill in, words almost no other text uses, and lists sized unlike its closest siblings'.`,
+    ],
+    can: [
+      'Click a name on a card to open the other files that share the rare field or word.',
+      'Open a sibling to compare the two side by side.',
+    ],
+    tells: [
+      'An item with a field only a handful of others set, like an invented Test_Gem with a forced affix.',
+      'A word used once in the whole game, next to a related word used once somewhere else.',
+    ],
+    tryThis: { text: 'Click a name on a rare-field card to see the other files that set it.', target: 'entity-unusual' },
+  },
 };

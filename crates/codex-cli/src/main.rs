@@ -227,6 +227,13 @@ enum Command {
         #[arg(long)]
         remove: Option<String>,
     },
+    /// What makes a file unusual: fields few files of its group fill in, rare words in its text, and lists whose size
+    /// differs from its closest siblings.
+    Unusual {
+        key: String,
+        #[arg(long)]
+        build: Option<String>,
+    },
     /// Implied links of a file: files tied to it only by matching names (a world and its layer marker sets, a file and
     /// its string list, a conversation and its sound bank), each with why it was made.
     Implied {
@@ -1490,6 +1497,12 @@ fn run(cli: Cli) -> Result<String> {
             )?;
             dormant::filter(&mut r, verdict, new, pattern.as_ref(), text.as_deref());
             serde_json::to_string_pretty(&dormant::page(r, offset, limit))?
+        }
+        Command::Unusual { key, build } => {
+            let (b, conn) = open_build(build.as_deref())?;
+            let root = src(&b)?;
+            let sno = resolve_key(&conn, &key)?;
+            serde_json::to_string_pretty(&codex_core::unusual::report(&conn, &root, sno)?)?
         }
         Command::Implied { key, build } => {
             let (_, conn) = open_build(build.as_deref())?;

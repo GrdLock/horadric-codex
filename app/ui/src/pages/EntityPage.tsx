@@ -53,6 +53,7 @@ import { RefsIn } from './entity/RefsIn';
 import { RefsOut } from './entity/RefsOut';
 import { StringsView } from './entity/StringsView';
 import { VersionsView } from './entity/VersionsView';
+import { UnusualView } from './entity/UnusualView';
 import { WorldMapMenu } from './entity/WorldMapMenu';
 import { EntityIcon } from '../textures/EntityIcon';
 import { useBuildLabel } from '../builds';
@@ -69,7 +70,7 @@ const GraphView = lazy(() => import('../graph/GraphView'));
 /** Groups whose files can have versions (markers on one spot picked by condition). */
 const VERSION_GROUPS = new Set(['MarkerSet', 'Actor']);
 
-export const ENTITY_TABS = ['fields', 'refs', 'in', 'strings', 'logic', 'places', 'versions', 'model', 'history', 'raw', 'graph'] as const;
+export const ENTITY_TABS = ['fields', 'refs', 'in', 'strings', 'logic', 'places', 'versions', 'unusual', 'model', 'history', 'raw', 'graph'] as const;
 export type EntityTab = (typeof ENTITY_TABS)[number];
 
 export interface EntitySearch {
@@ -90,6 +91,7 @@ const TAB_LABEL: Record<EntityTab, string> = {
   logic: 'Logic',
   places: 'Placements',
   versions: 'Versions',
+  unusual: 'Unusual',
   model: 'Model',
   history: 'History',
   raw: 'Raw',
@@ -369,6 +371,7 @@ export function EntityPage() {
   else if (tab === 'logic' && logicKind) body = <LogicView buildId={buildId} sno={sno} name={titleOf(header)} onOpen={open} />;
   else if (tab === 'places') body = <PlacementsView buildId={buildId} sno={sno} onOpen={open} />;
   else if (tab === 'versions' && file) body = <VersionsView buildId={buildId} sno={sno} onOpen={open} />;
+  else if (tab === 'unusual' && file) body = <UnusualView buildId={buildId} sno={sno} onOpen={open} />;
   else if (tab === 'model' && file) body = <ModelTab buildId={buildId} sno={sno} group={file.group} onOpen={open} />;
   else if (tab === 'history')
     body = <HistoryView buildId={buildId} sno={sno} name={group && name ? `${group}/${name}` : `SNO ${sno}`} />;

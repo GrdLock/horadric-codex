@@ -1762,6 +1762,19 @@ async fn entity_implied(
     .await
 }
 
+/// What makes a file unusual: rare fields, rare words, lists sized unlike its closest siblings (file page → Unusual).
+#[tauri::command]
+async fn entity_unusual(
+    build_id: String,
+    sno: i64,
+) -> CmdResult<codex_core::unusual::UnusualReport> {
+    blocking(move || {
+        let (conn, src) = open_build(&build_id)?;
+        codex_core::unusual::report(&conn, &src, sno).map_err(anyhow_err)
+    })
+    .await
+}
+
 /// Markers on one spot picked by condition, in a MarkerSet or the sets placing an Actor (file page → Versions).
 #[tauri::command]
 async fn entity_versions(
@@ -2591,6 +2604,7 @@ pub fn run() {
             detective_dormant,
             entity_versions,
             entity_implied,
+            entity_unusual,
             tripwires_check,
             tripwire_capture,
             tripwire_evaluate,

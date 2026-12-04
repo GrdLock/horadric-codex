@@ -703,6 +703,12 @@ const TOOLS: &[Tool] = &[
         args: &[BUILD, KEY],
     },
     Tool {
+        name: "unusual",
+        description: "What makes a file unusual: fields that few files of its group fill in (with the others that do), words in its text that at most 2 lines in the whole game use (with a related word, e.g. one prefix off, and where that appears), and lists whose length differs from its 3 closest siblings (same group and type, most shared fields). Each card has a big number, a sentence and links.",
+        command: &["unusual"],
+        args: &[BUILD, KEY],
+    },
+    Tool {
         name: "versions",
         description: "Every version of a text: markers in a MarkerSet (or in the sets that place an Actor) that stand on the same spot with different gate conditions, so the game shows one of them. Each version has its actor, its conditions, the rule that picks it as one sentence and the actor's string list (Name first). Conversations aren't covered.",
         command: &["versions"],

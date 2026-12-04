@@ -24,6 +24,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       'Detective → Calendar: season tests, files and rows named after days, dates and events, and variables with unusual reset timers, with what each one switches on.',
       'Detective → Emotes: quest steps that wait for an emote, where to stand (with a map button) and what happens next, plus steps unlocked by emote conditions.',
       "Detective → Dormant interactables: placed gizmos, portals and global markers that wait on a condition, each with a verdict (can't be met yet, season or date, the server decides, nothing rules it out) and its evidence.",
+      'File page → Unusual tab: what sets a file apart, as cards: fields few files of its group fill in, words almost no other text uses, and lists sized unlike its closest siblings.',
       'File page → Versions tab: books, signs, doors and portals that stand on one spot under different conditions, side by side with the rule that picks each one and its full text.',
       'Graph → Name links: dashed links between files tied only by their names (a world and its layer marker sets, a file and its string list, a conversation and its voice lines), each saying why; also listed under Referenced by.',
     ],

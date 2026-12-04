@@ -28,6 +28,7 @@ Opening a file shows its group, SNO ID and display name, and a set of tabs:
 | **Logic** | Plain-English logic, when the file has any (see below). |
 | **Placements** | Where it's placed in the world: marker sets, global markers, world coordinates and conditions. |
 | **Versions** | Marker sets and actors: markers that stand on the same spot but show under different conditions, side by side (see below). |
+| **Unusual** | What sets the file apart: rare fields, rare words and lists sized unlike its closest siblings (see below). |
 | **Raw** | The JSON exactly as exported. |
 | **Graph** | A reference graph starting from this file (see [The graph](graph.md)). |
 
@@ -41,6 +42,18 @@ shows the one that fits what the character did. **Versions** lays them out side 
 as a sentence ("Player variable X is set, and keyed dungeon Y is not active"), its condition chips, and the full text
 of the actor's string list. On an actor it reads the marker sets that place it (up to 200). Conversations that change
 by speaker aren't covered: nothing in the files ties a conversation to a placed speaker.
+
+### Unusual
+
+**Unusual** shows what sets a file apart from the rest of its group, one card per finding:
+
+- **Rare field**: a field that fewer than 1 % of the group's files fill in (500 at most), with the other files that do.
+- **Rare word**: a word in the file's text (or its string list's) that at most two lines in the whole game use, with
+  a related word (one prefix or ending added or taken off) and where that one appears.
+- **Unlike its siblings**: a list whose length differs from what its three closest siblings agree on. Siblings are
+  files of the same group and type with the most fields in common; files over 4 MB aren't compared.
+
+Rare fields are counted when the build is indexed, so a build indexed by an older version needs to be indexed again.
 
 ## Read logic in plain English
 

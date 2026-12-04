@@ -69,6 +69,7 @@ hcodex server-text --no-sender --new-since "3.2.4 live" --build "3.3.0 live"  # 
 hcodex calendar --kind timer --rare --build "3.3.0 live"                # what depends on the clock
 hcodex emotes --text wave --build "3.3.0 live"                         # quest steps that wait for an emote
 hcodex versions MarkerSet/Example --build "3.3.0 live"                # markers on one spot picked by condition
+hcodex unusual Item/Example --build "3.3.0 live"                      # rare fields, rare words, lists unlike its siblings
 hcodex dormant --verdict blocked --vs "3.2.4 live" --build "3.3.0 live"  # placed things waiting on a condition
 hcodex tripwire                                                        # your tripwires, newest build vs the one before
 hcodex tripwire --add '{"kind":"refCount","file":"Item/Example","rule":{"rule":"zero"}}' --note "why"
