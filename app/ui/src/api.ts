@@ -736,7 +736,22 @@ export async function graphPath(buildId: string, request: PathRequest): Promise<
 }
 
 /** Asks where to save a PNG, SVG or Markdown file and writes it there. Returns the path, or null when cancelled. */
-export async function saveFile(bytes: Uint8Array, fileName: string, kind: 'png' | 'svg' | 'md' | 'csv'): Promise<string | null> {
+export interface UserFile {
+  name: string;
+  text: string;
+}
+
+/** Asks for a file to import and returns its text (null when cancelled). The file is only read. */
+export async function openUserFile(kind: 'table' | 'text' | 'json'): Promise<UserFile | null> {
+  requireTauri();
+  return invoke<UserFile | null>('open_user_file', { kind });
+}
+
+export async function saveFile(
+  bytes: Uint8Array,
+  fileName: string,
+  kind: 'png' | 'svg' | 'md' | 'csv' | 'json' | 'txt',
+): Promise<string | null> {
   requireTauri();
   return invoke<string | null>('save_file', bytes, {
     headers: { 'x-file-name': encodeURIComponent(fileName), 'x-file-kind': kind },

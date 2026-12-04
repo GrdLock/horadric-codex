@@ -1037,6 +1037,8 @@ fn export_kind(kind: &str) -> Option<(&'static str, &'static str, &'static str)>
         "svg" => Some(("Save image", "SVG image", "svg")),
         "md" => Some(("Save Markdown", "Markdown", "md")),
         "csv" => Some(("Save CSV", "CSV", "csv")),
+        "json" => Some(("Save file", "Horadric Codex file", "json")),
+        "txt" => Some(("Save text", "Text", "txt")),
         _ => None,
     }
 }
@@ -1049,7 +1051,8 @@ fn export_bytes_ok(ext: &str, bytes: &[u8]) -> bool {
             let t = s.trim_start();
             t.starts_with("<svg") || t.starts_with("<?xml")
         }),
-        "md" | "csv" => std::str::from_utf8(bytes).is_ok(),
+        "md" | "csv" | "txt" => std::str::from_utf8(bytes).is_ok(),
+        "json" => serde_json::from_slice::<serde_json::Value>(bytes).is_ok(),
         _ => false,
     }
 }
@@ -1136,6 +1139,63 @@ async fn save_file(app: AppHandle, request: tauri::ipc::Request<'_>) -> CmdResul
         .ok_or("Unknown file kind.")?;
     let name = suggested_name(&request, &format!("export.{kind}"));
     save_export(app, bytes.clone(), name, kind).await
+}
+
+/// A text file the user picked to import.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UserFile {
+    name: String,
+    text: String,
+}
+
+/// Largest file an import reads.
+const USER_FILE_MAX: u64 = 32 << 20;
+
+/// Asks for a file to import (`kind`: table = CSV/TSV/text, text = text/Markdown, json = a Horadric Codex file) and
+/// returns its text. The file is only read. None when cancelled.
+#[tauri::command]
+async fn open_user_file(app: AppHandle, kind: String) -> CmdResult<Option<UserFile>> {
+    use tauri_plugin_dialog::DialogExt;
+    let (title, filter, exts): (&str, &str, &[&str]) = match kind.as_str() {
+        "table" => ("Import a table", "CSV, TSV or text", &["csv", "tsv", "txt"]),
+        "text" => ("Import text", "Text", &["txt", "md"]),
+        "json" => ("Import a file", "Horadric Codex file", &["json"]),
+        _ => return Err("Unknown file kind.".into()),
+    };
+    blocking(move || {
+        let Some(picked) = app
+            .dialog()
+            .file()
+            .set_title(title)
+            .add_filter(filter, exts)
+            .blocking_pick_file()
+        else {
+            return Ok(None);
+        };
+        let path = picked.into_path().map_err(err)?;
+        let size = std::fs::metadata(&path).map_err(err)?.len();
+        if size > USER_FILE_MAX {
+            return Err(format!(
+                "That file is {} MB; imports take up to {} MB.",
+                size >> 20,
+                USER_FILE_MAX >> 20
+            ));
+        }
+        let bytes = std::fs::read(&path).map_err(err)?;
+        let text =
+            String::from_utf8(bytes).map_err(|_| "That file isn't plain text (UTF-8).".to_string())?;
+        let text = match text.strip_prefix('\u{feff}') {
+            Some(rest) => rest.to_owned(),
+            None => text,
+        };
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Ok(Some(UserFile { name, text }))
+    })
+    .await
 }
 
 /// Where a saved graph layout lives: `<home>/layouts/<build id>/<sno>.json`.
@@ -2197,6 +2257,7 @@ pub fn run() {
             set_enum_name,
             save_png,
             save_file,
+            open_user_file,
             graph_layout_load,
             graph_layout_save,
             graph_layout_delete,
