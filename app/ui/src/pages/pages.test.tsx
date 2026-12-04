@@ -149,15 +149,39 @@ describe('search page', () => {
       narrowedBy: null,
       skipped: 0,
       changed: null,
+      cancelled: false,
       elapsedMs: 12,
     });
     renderAt('/search?q=Item.bHidden%20%3D%201');
     const list = await screen.findByRole('listbox', { name: 'Search results' });
-    expect(api.fieldQuery).toHaveBeenCalledWith('test-build', 'Item.bHidden = 1', undefined);
+    expect(api.fieldQuery).toHaveBeenCalledWith('test-build', 'Item.bHidden = 1', undefined, undefined, expect.any(AbortSignal));
     expect(api.search).not.toHaveBeenCalled();
     expect(within(list).getByText('Field match')).toBeInTheDocument();
     expect(within(list).getByText('.bHidden = 1')).toBeInTheDocument();
     expect(screen.getByText(/Item: read 40 of 40 files/)).toBeInTheDocument();
+  });
+
+  test('a stopped field query says so and reads everything when searched again', async () => {
+    const hits = {
+      query: 'Item.bHidden = 1',
+      group: 'Item',
+      groupFiles: 40,
+      total: 1,
+      files: [{ file: results.hits[0].file, matches: [{ path: '.bHidden', value: '1', old: null }], more: 0 }],
+      narrowedBy: null,
+      skipped: 0,
+      changed: null,
+      elapsedMs: 12,
+    };
+    vi.mocked(api.fieldQuery)
+      .mockResolvedValueOnce({ ...hits, scanned: 7, cancelled: true })
+      .mockResolvedValueOnce({ ...hits, scanned: 40, cancelled: false });
+    renderAt('/search?q=Item.bHidden%20%3D%201');
+    expect(await screen.findByText(/stopped early/)).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Search query' }), { key: 'Enter' });
+    expect(await screen.findByText(/Item: read 40 of 40 files/)).toBeInTheDocument();
+    expect(screen.queryByText(/stopped early/)).not.toBeInTheDocument();
+    expect(api.fieldQuery).toHaveBeenCalledTimes(2);
   });
 
   test('world, scene and place results have a map button', async () => {

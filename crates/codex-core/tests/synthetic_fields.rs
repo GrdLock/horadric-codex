@@ -66,6 +66,14 @@ fn field_queries_read_the_group_files() {
     assert_eq!(r.files[0].matches[0].path, ".tNoStart.nID");
     assert_eq!(run("Quest.nID > 5").total, 0);
 
+    assert!(!r.cancelled);
+
+    // stopped before reading: nothing read, and the result says so
+    let stopped = AtomicBool::new(true);
+    let q = FieldQuery::parse("Quest.eQuestType = 0").unwrap();
+    let r = fieldquery::run(&conn, &src, &q, 100, &stopped, &|_, _| {}).unwrap();
+    assert!(r.cancelled && r.scanned == 0 && r.files.is_empty());
+
     // unknown group
     let q = FieldQuery::parse("Nope.x = 1").unwrap();
     assert!(fieldquery::run(&conn, &src, &q, 10, &cancel, &|_, _| {}).is_err());

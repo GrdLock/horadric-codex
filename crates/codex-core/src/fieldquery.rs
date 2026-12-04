@@ -421,6 +421,9 @@ pub struct FieldHits {
     pub skipped: usize,
     /// For a compare: the builds compared (older, newer).
     pub changed: Option<(String, String)>,
+    /// Stopped before every file was read: the files hold what was found so far (callers shouldn't keep it as the
+    /// query's answer).
+    pub cancelled: bool,
     pub elapsed_ms: f64,
 }
 
@@ -507,6 +510,8 @@ pub fn run(
         narrowed_by,
         skipped: skipped.load(Ordering::Relaxed),
         changed: None,
+        // a file is counted before it is read, so fewer counted than listed means the cancel cut the read short
+        cancelled: done.load(Ordering::Relaxed) < total_n,
         elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
     })
 }
@@ -749,6 +754,7 @@ pub fn run_changed(
         narrowed_by: None,
         skipped: 0,
         changed: Some(labels),
+        cancelled: false,
         elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
     })
 }

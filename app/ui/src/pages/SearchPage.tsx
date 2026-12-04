@@ -273,6 +273,11 @@ function SearchList({
 
 const ALL_SCOPES = new Set<SearchScope>(SCOPES);
 
+/** A field query the user stopped before it read every file. */
+function isStopped(data: SearchResults | FieldHits | undefined): boolean {
+  return Boolean(data && 'files' in data && data.cancelled);
+}
+
 export function SearchPage() {
   const styles = useStyles();
   const navigate = useNavigate();
@@ -331,34 +336,42 @@ export function SearchPage() {
       queryKey: isField
         ? ['fieldQuery', id, stampOf(id), query, sinceOk]
         : ['search', id, stampOf(id), query, scopeList.join(','), (serverGroups ?? []).join(',')],
-      queryFn: (): Promise<SearchResults | FieldHits> =>
+      queryFn: ({ signal }: { signal: AbortSignal }): Promise<SearchResults | FieldHits> =>
         isField
-          ? fieldQuery(id, query, sinceOk ?? undefined)
+          ? fieldQuery(id, query, sinceOk ?? undefined, undefined, signal)
           : search(id, query, { scopes: scopeList, groups: serverGroups ?? undefined }),
       enabled: Boolean(query),
-      staleTime: 60_000,
+      // a field query that was stopped holds only part of the answer: never serve it as the answer again
+      staleTime: (q: { state: { data?: SearchResults | FieldHits } }) => (isStopped(q.state.data) ? 0 : 60_000),
     })),
   });
   const isFetching = results.some((r) => r.isFetching);
   const error = results.find((r) => r.error)?.error;
   const loaded = results.every((r) => r.data || r.error || !query);
 
-  // field queries read files: show progress and let the user stop
-  const [fieldProgress, setFieldProgress] = useState<{ done: number; total: number } | null>(null);
+  // field queries read files: show progress (summed over the builds being read) and let the user stop
+  const [progressBy, setProgressBy] = useState<Record<string, { done: number; total: number }>>({});
   const fieldRunning = isField && isFetching;
   useEffect(() => {
     if (!fieldRunning) {
-      setFieldProgress(null);
+      setProgressBy({});
       return;
     }
     let off: (() => void) | undefined;
     let alive = true;
-    void onFieldQueryEvent((e) => setFieldProgress(e)).then((u) => (alive ? (off = u) : u()));
+    void onFieldQueryEvent((e) => setProgressBy((p) => ({ ...p, [e.requestId]: { done: e.done, total: e.total } }))).then(
+      (u) => (alive ? (off = u) : u()),
+    );
     return () => {
       alive = false;
       off?.();
     };
   }, [fieldRunning]);
+  const progressList = Object.values(progressBy);
+  const fieldProgress =
+    progressList.length > 0
+      ? progressList.reduce((a, p) => ({ done: a.done + p.done, total: a.total + p.total }), { done: 0, total: 0 })
+      : null;
   useBusyTask(
     fieldRunning && !sinceOk
       ? {
@@ -413,6 +426,8 @@ export function SearchPage() {
 
   const run = (text: string) => {
     const next = text.trim();
+    // the same query again after it was stopped: read it in full this time
+    if (next === query) results.forEach((r) => isStopped(r.data) && void r.refetch());
     setDraft(next);
     void navigate({ to: '/search', search: next ? { q: next } : {} });
   };
@@ -687,6 +702,7 @@ export function SearchPage() {
                 : `${d.group}: read ${formatCount(d.scanned)} of ${formatCount(d.groupFiles)} files${d.narrowedBy ? ` (${d.narrowedBy})` : ''}`}
               {d.total > d.files.length && `, showing ${formatCount(d.files.length)} of ${formatCount(d.total)}`}
               {d.skipped > 0 && `, ${formatCount(d.skipped)} too large or unreadable`}
+              {d.cancelled && ' (stopped early; search again to read every file)'}
             </span>
           ))}
           {truncated && (

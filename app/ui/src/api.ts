@@ -284,25 +284,54 @@ export interface FieldHits {
   skipped: number;
   /** [older label, newer label] for a changed-since query. */
   changed: [string, string] | null;
+  /** Stopped before every file was read: `files` holds what was found so far. */
+  cancelled: boolean;
   elapsedMs: number;
 }
 
-/** A field query (`Recipe.bRecipeIsHidden = 1`); with `since` (an older build id), only fields that changed. */
-export async function fieldQuery(buildId: string, query: string, since?: string, limit = 1000): Promise<FieldHits> {
+let fieldRequests = 0;
+
+/**
+ * A field query (`Recipe.bRecipeIsHidden = 1`); with `since` (an older build id), only fields that changed. Each call
+ * has its own request id, so aborting `signal` stops this query only.
+ */
+export async function fieldQuery(
+  buildId: string,
+  query: string,
+  since?: string,
+  limit = 1000,
+  signal?: AbortSignal,
+): Promise<FieldHits> {
   requireTauri();
-  return invoke<FieldHits>('field_query', { buildId, query, since: since ?? null, limit });
+  fieldRequests += 1;
+  const requestId = `field-${fieldRequests}`;
+  const stop = () => void cancelFieldQuery(requestId);
+  signal?.addEventListener('abort', stop, { once: true });
+  try {
+    return await invoke<FieldHits>('field_query', { buildId, query, since: since ?? null, limit, requestId });
+  } finally {
+    signal?.removeEventListener('abort', stop);
+  }
 }
 
-export async function cancelFieldQuery(): Promise<void> {
+/** Stops one field query, or every running one when no id is given. */
+export async function cancelFieldQuery(requestId?: string): Promise<void> {
   if (!inTauri()) return;
-  await invoke('field_query_cancel');
+  await invoke('field_query_cancel', { requestId: requestId ?? null });
 }
 
-/** Files read so far by the running field query. Returns an unsubscribe function. */
-export async function onFieldQueryEvent(handler: (e: { done: number; total: number }) => void): Promise<() => void> {
+export interface FieldQueryEvent {
+  requestId: string;
+  buildId: string;
+  done: number;
+  total: number;
+}
+
+/** Files read so far by a running field query. Returns an unsubscribe function. */
+export async function onFieldQueryEvent(handler: (e: FieldQueryEvent) => void): Promise<() => void> {
   if (!inTauri()) return () => undefined;
   const { listen } = await import('@tauri-apps/api/event');
-  return listen<{ done: number; total: number }>('field-query', (e) => handler(e.payload));
+  return listen<FieldQueryEvent>('field-query', (e) => handler(e.payload));
 }
 
 export interface FieldStat {
