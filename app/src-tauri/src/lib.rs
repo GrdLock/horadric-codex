@@ -1183,8 +1183,8 @@ async fn open_user_file(app: AppHandle, kind: String) -> CmdResult<Option<UserFi
             ));
         }
         let bytes = std::fs::read(&path).map_err(err)?;
-        let text =
-            String::from_utf8(bytes).map_err(|_| "That file isn't plain text (UTF-8).".to_string())?;
+        let text = String::from_utf8(bytes)
+            .map_err(|_| "That file isn't plain text (UTF-8).".to_string())?;
         let text = match text.strip_prefix('\u{feff}') {
             Some(rest) => rest.to_owned(),
             None => text,
@@ -1523,6 +1523,26 @@ async fn detective_values(
             limit.unwrap_or(50),
         )
         .map_err(anyhow_err)
+    })
+    .await
+}
+
+/// Designer variables of a build, flagged against an older build when `vs` is given.
+#[tauri::command]
+async fn detective_variables(
+    build_id: String,
+    vs: Option<String>,
+) -> CmdResult<codex_core::variables::VariablesReport> {
+    blocking(move || {
+        let (conn, src) = open_build(&build_id)?;
+        let older = match vs.as_deref() {
+            Some(v) if v != build_id => Some(open_build(v)?),
+            _ => None,
+        };
+        let home = paths::app_data_dir();
+        let enums = EnumTable::load(home.as_deref(), Some(&src));
+        codex_core::variables::report(&conn, &src, &enums, older.as_ref().map(|(c, s)| (c, s)))
+            .map_err(anyhow_err)
     })
     .await
 }
@@ -2280,6 +2300,7 @@ pub fn run() {
             compare_global_markers,
             detective_neighbours,
             detective_values,
+            detective_variables,
             detective_dangling,
             detective_triggers,
             detective_orphans,

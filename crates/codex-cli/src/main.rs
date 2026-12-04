@@ -154,6 +154,21 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         offset: usize,
     },
+    /// Designer variables: every row of every *DesignerVariables table with its scope, type, storage and reset fields,
+    /// the files that read it, and flags (unread, rare reset value, new or changed since --vs).
+    Variables {
+        #[arg(long)]
+        build: Option<String>,
+        /// Older build: flag rows that are new or changed since it.
+        #[arg(long)]
+        vs: Option<String>,
+        /// Part of the row or table name.
+        #[arg(long)]
+        name: Option<String>,
+        /// Only rows with this flag: unread, rare, new or changed.
+        #[arg(long)]
+        flag: Option<String>,
+    },
     /// References that point at no exported file (missing, notExported, encrypted, replaced), most used first.
     Dangling {
         #[arg(long)]
@@ -1206,6 +1221,32 @@ fn run(cli: Cli) -> Result<String> {
                 &q,
                 older.as_ref().map(|(c, s)| (c, s)),
             )?)?
+        }
+        Command::Variables {
+            build,
+            vs,
+            name,
+            flag,
+        } => {
+            let (b, conn) = open_build(build.as_deref())?;
+            let root = src(&b)?;
+            let older = match vs.as_deref() {
+                Some(v) => {
+                    let (ob, oc) = open_build(Some(v))?;
+                    Some((oc, src(&ob)?))
+                }
+                None => None,
+            };
+            let home = paths::app_data_dir();
+            let enums = EnumTable::load(home.as_deref(), Some(&root));
+            let mut r = codex_core::variables::report(
+                &conn,
+                &root,
+                &enums,
+                older.as_ref().map(|(c, s)| (c, s)),
+            )?;
+            codex_core::variables::filter(&mut r, name.as_deref(), flag.as_deref());
+            serde_json::to_string_pretty(&r)?
         }
         Command::Dangling {
             build,

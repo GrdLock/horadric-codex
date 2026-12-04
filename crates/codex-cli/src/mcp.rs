@@ -601,6 +601,32 @@ const TOOLS: &[Tool] = &[
         ],
     },
     Tool {
+        name: "variables",
+        description: "Designer variables (the notes the game keeps on a character): every row of every *DesignerVariables table with scope, type, storage and reset fields (raw numbers; names marked uncertain), the files that read it by GBID, and flags: unread, rare (a reset value at most 2 variables use), new / changed since vs.",
+        command: &["variables"],
+        args: &[
+            BUILD,
+            opt(
+                "vs",
+                Kind::Str,
+                "--vs",
+                "Older build: flag rows new or changed since it.",
+            ),
+            opt(
+                "name",
+                Kind::Str,
+                "--name",
+                "Part of the row or table name.",
+            ),
+            opt(
+                "flag",
+                Kind::Str,
+                "--flag",
+                "Only rows with this flag: unread, rare, new or changed.",
+            ),
+        ],
+    },
+    Tool {
         name: "history",
         description: "One file across every indexed build, oldest first: whether each build has it (file, encrypted, not exported, absent) and what changed between neighbouring builds (added, changed with field rows and string changes, renamed, removed, same). Noise rows are left out unless noise.",
         command: &["history"],

@@ -1910,3 +1910,43 @@ export async function detectiveOrphans(
   requireTauri();
   return invoke<Orphans>('detective_orphans', { buildId, group: group ?? null, all, offset, limit });
 }
+
+// ---- Designer variables (Detective → Variables) ----
+
+export interface VarFieldValue {
+  field: string;
+  value: number;
+  name: string | null;
+  uncertain: boolean;
+}
+
+export type VarFlag =
+  | { kind: 'unread' }
+  | { kind: 'rareReset'; field: string; value: number; count: number }
+  | { kind: 'new' }
+  | { kind: 'changed'; fields: [string, string, string][] };
+
+export interface VariableRow {
+  name: string;
+  gbid: number;
+  gbType: number;
+  table: FileBrief;
+  fields: VarFieldValue[];
+  resetRefs: [string, string][];
+  readers: number;
+  readerFiles: FileBrief[];
+  flags: VarFlag[];
+}
+
+export interface VariablesReport {
+  tables: FileBrief[];
+  rows: VariableRow[];
+  removed: [string, string][];
+  vs: boolean;
+  elapsedMs: number;
+}
+
+export async function detectiveVariables(buildId: string, vs: string | undefined): Promise<VariablesReport> {
+  requireTauri();
+  return invoke<VariablesReport>('detective_variables', { buildId, vs: vs ?? null });
+}

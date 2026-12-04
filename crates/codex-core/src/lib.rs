@@ -46,6 +46,7 @@ pub mod texview;
 pub mod triggers;
 pub mod update;
 pub mod util;
+pub mod variables;
 
 /// Re-exported so the app and CLI use the same SQLite bindings.
 pub use rusqlite;
