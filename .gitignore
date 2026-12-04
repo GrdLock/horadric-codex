@@ -43,6 +43,8 @@ tex-cache/
 reports/
 *.report.md
 tests/real/**/snapshots/
+# Update-signing keys (the secret key lives outside the repo; the guard blocks it too).
+*.key
 
 # ---------------------------------------------------------------------------
 # Local AI assistant notes and settings (kept out of the repo)

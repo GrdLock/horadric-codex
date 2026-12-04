@@ -96,6 +96,11 @@ pub fn allow_close(app: &AppHandle) -> bool {
     false
 }
 
+/// Lets the next window close go through (quitting on purpose).
+pub fn begin_quit() {
+    QUITTING.store(true, Ordering::Relaxed);
+}
+
 #[tauri::command]
 pub fn jobs_running(app: AppHandle) -> Vec<RunningJob> {
     running_jobs(&app)
@@ -104,7 +109,7 @@ pub fn jobs_running(app: AppHandle) -> Vec<RunningJob> {
 /// Stops every job (bounded wait), then exits.
 #[tauri::command]
 pub async fn quit_app(app: AppHandle) -> CmdResult<()> {
-    QUITTING.store(true, Ordering::Relaxed);
+    begin_quit();
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || stop_all(&handle))
         .await

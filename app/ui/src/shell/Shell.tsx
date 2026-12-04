@@ -39,9 +39,10 @@ import { BusyHost, useBusyTask, type BusyTask } from '../busy/Busy';
 import { cancelIndex, type IndexProgress } from '../api';
 import { formatBytes, formatCount } from '../format';
 import { STEP_TEXT } from '../pages/home/BuildCard';
-import { openRelease, useUpdateStatus } from '../update/update';
+import { openRelease, openUpdateDialog, useUpdateStatus } from '../update/update';
+import { UpdateDialog } from '../update/UpdateDialog';
 
-/** The nav value of the "Update available" entry: opens the release page instead of navigating. */
+/** The nav value of the "Update available" entry: opens the update dialog (or the release page) instead of navigating. */
 const UPDATE_NAV = '#update';
 import markUrl from '../../../src-tauri/icons/64x64.png';
 
@@ -284,7 +285,10 @@ export function Shell() {
         selectedValue={pathname}
         onNavItemSelect={(_, data) => {
           if (data.value === UPDATE_NAV) {
-            if (update?.newer && update.latest) void openRelease(update.latest.tag);
+            if (update?.newer && update.latest) {
+              if (update.installable) openUpdateDialog();
+              else void openRelease(update.latest.tag);
+            }
             return;
           }
           void navigate({ to: String(data.value) });
@@ -306,7 +310,7 @@ export function Shell() {
         <NavDrawerFooter>
           {update?.newer && update.latest && (
             <Tooltip
-              content={`Version ${update.latest.version} is out (you have ${update.current}). Opens the release page on GitHub.`}
+              content={`Version ${update.latest.version} is out (you have ${update.current}). ${update.installable ? 'Download and install it.' : 'Opens the release page on GitHub.'}`}
               relationship="description"
               positioning="after"
             >
@@ -389,6 +393,7 @@ export function Shell() {
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <WhatsNewOnStart />
       <QuitGuard />
+      <UpdateDialog />
       <Toaster toasterId={APP_TOASTER} position="bottom-end" pauseOnHover />
     </div>
   );

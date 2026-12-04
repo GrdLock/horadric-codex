@@ -170,10 +170,11 @@ Prefer not to install? Download `HoradricCodex-…-portable-x64.zip` instead, un
 The installer isn't code-signed, so Windows SmartScreen may say "Windows protected your PC". Choose **More info**,
 then **Run anyway**.
 
-**Updating.** When a newer version is out, **Update available** appears above **Settings**; it opens the release
-page, where you download the new installer (or zip). Running the new installer replaces the installed version in
-place, and your builds, indexes and settings are kept, since they live in the app data folder. For the portable
-zip, unzip the new one over the old folder. The check can be turned off in **Settings → Updates**.
+**Updating.** When a newer version is out, **Update available** appears above **Settings**. In the installed app
+it offers **Download**, then **Install and restart**: the installer is checked against the release's signature
+before it runs, and it replaces the installed version in place. Your builds, indexes and settings are kept, since
+they live in the app data folder. For the portable zip (or a release without a signed installer) it opens the
+release page; unzip the new zip over the old folder. The check can be turned off in **Settings → Updates**.
 
 ### 3. Index a build
 
@@ -448,13 +449,16 @@ Press **?** in the app for the full list. The most useful:
   and recent files), which WebView2 keeps in `%LOCALAPPDATA%\io.github.grdlock.horadriccodex`.
 - **Remove index…** on a build's card deletes that build's index and snapshot; **Remove snapshot…** deletes only
   the snapshot. To remove everything, uninstall the app and delete both folders.
-- It makes **two kinds of network request** and nothing else: no telemetry, no accounts.
+- It makes **three kinds of network request** and nothing else: no telemetry, no accounts.
   - **The update check**: once a day at most, when the app starts, one request to GitHub's list of this project's
     releases (`api.github.com/repos/GrdLock/horadric-codex/releases`), made with Windows' own `curl.exe`. Nothing
-    about you or your data is sent, and the answer is only compared with the app's version. The app never
-    downloads or installs an update itself; **Update available** just opens the release page in your browser.
-    Turn it off in **Settings → Updates** (the last result is kept in
-    `%LOCALAPPDATA%\HoradricCodex\update-check.json`).
+    about you or your data is sent, and the answer is only compared with the app's version. Turn it off in
+    **Settings → Updates** (the last result is kept in `%LOCALAPPDATA%\HoradricCodex\update-check.json`).
+  - **Installing an update**, only when you click **Update available → Download**: the new version's installer and
+    its signature are downloaded from this project's GitHub release (with `curl.exe`) into
+    `%LOCALAPPDATA%\HoradricCodex\updates`. The installer runs only after its signature matches the key built into
+    the app, and only when you click **Install and restart**. Nothing is downloaded or installed in the background.
+    The portable zip, and releases without a signed installer, open the release page in your browser instead.
   - **Get d4data…** and **Update d4data…**, which run Git for Windows against `github.com/DiabloTools/d4data` only
     after you confirm. A clone goes only into a new or empty folder you pick (or a new `d4data` folder inside it), never
   into your install or an existing export folder, and the app updates only clones it made itself (it lists them in

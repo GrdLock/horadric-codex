@@ -28,6 +28,18 @@ const newer: UpdateStatus = {
   newer: true,
   checkedAt: 1_800_000_000,
   error: null,
+  installable: false,
+  portable: false,
+};
+
+const installable: UpdateStatus = {
+  ...newer,
+  latest: {
+    ...newer.latest!,
+    installer: { name: 'Horadric Codex_0.2.0_x64-setup.exe', size: 12_000_000 },
+    signature: { name: 'Horadric Codex_0.2.0_x64-setup.exe.sig', size: 400 },
+  },
+  installable: true,
 };
 
 function mockBackend(status: UpdateStatus) {
@@ -44,7 +56,12 @@ function mockBackend(status: UpdateStatus) {
       case 'set_window_theme':
         return Promise.resolve(undefined);
       case 'list_builds':
+      case 'jobs_running':
         return Promise.resolve([]);
+      case 'update_download':
+        return Promise.resolve('X:/app/updates/0.2.0/setup.exe');
+      case 'update_install':
+        return Promise.resolve(undefined);
       default:
         return Promise.reject(new Error(`not mocked: ${cmd}`));
     }
@@ -78,6 +95,24 @@ describe('update check', () => {
     await waitFor(() => expect(toggle).not.toBeChecked());
     fireEvent.click(screen.getByRole('button', { name: 'Check now' }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('update_check', { force: true }));
+  });
+
+  test('an installable update downloads, then installs, only when asked', async () => {
+    mockBackend(installable);
+    renderAt('/settings');
+    fireEvent.click(await screen.findByText('Update available'));
+    const dialog = await screen.findByRole('dialog', { name: 'Update to 0.2.0' });
+    expect(dialog).toHaveTextContent('12.0 MB');
+    expect(invoke).not.toHaveBeenCalledWith('update_download');
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('update_download'));
+    const install = await screen.findByRole('button', { name: 'Install and restart' });
+    expect(invoke).not.toHaveBeenCalledWith('update_install');
+    fireEvent.click(install);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('update_install'));
+    expect(invoke).not.toHaveBeenCalledWith('update_open_release', expect.anything());
+    // Settings offers the same
+    expect(screen.getByText('Download and install')).toBeInTheDocument();
   });
 
   test('no entry when the app is up to date', async () => {

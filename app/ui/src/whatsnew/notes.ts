@@ -16,6 +16,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       'Compare noise rules can be edited in Settings: turn built-in rules off, or add keys and field path rules of your own.',
       "This What's new list. It opens once after each update; Settings → About opens it again.",
       'Closing the app while something is running asks whether to stop it first.',
+      'Updates install from inside the app: Update available downloads the new version, checks its signature and installs it when you click.',
     ],
     improved: ['Compares redo their field diffs on their own after the noise rules change.'],
     fixed: [

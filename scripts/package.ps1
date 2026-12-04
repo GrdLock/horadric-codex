@@ -10,6 +10,13 @@
   Tauri downloads its NSIS tools from its GitHub releases the first time it makes an installer. Use -NoInstaller to
   build only the portable zip.
 
+  In-app updates: the installer is signed with the release key (`tauri signer sign`), which writes
+  `<installer>.sig` next to it. Upload both to the GitHub release; the app checks the download against the public key
+  built into it (UPDATE_PUBLIC_KEY in crates/codex-core/src/update.rs) and installs only if it matches. The key comes
+  from TAURI_SIGNING_PRIVATE_KEY_PATH (or TAURI_SIGNING_PRIVATE_KEY) and TAURI_SIGNING_PRIVATE_KEY_PASSWORD. Keep the
+  key file outside the repository (the guard blocks it). Without a key the installer is left unsigned and the app
+  sends users to the release page instead.
+
 .PARAMETER NoInstaller
   Skip the installer and make only the portable zip.
 
@@ -54,6 +61,16 @@ try {
     $setup = Get-ChildItem 'target/release/bundle/nsis/*-setup.exe' | Sort-Object LastWriteTime | Select-Object -Last 1
     if (-not $setup) { throw 'tauri build made no installer' }
     Copy-Item $setup.FullName $dist
+    $signed = Join-Path $dist $setup.Name
+    if ($env:TAURI_SIGNING_PRIVATE_KEY_PATH -or $env:TAURI_SIGNING_PRIVATE_KEY) {
+      Write-Host 'Signing the installer for in-app updates...'
+      npx tauri signer sign $signed
+      if ($LASTEXITCODE) { throw 'signing the installer failed' }
+      if (-not (Test-Path -LiteralPath "$signed.sig")) { throw 'signing made no .sig file' }
+    } else {
+      Write-Warning ('No signing key set (TAURI_SIGNING_PRIVATE_KEY_PATH): the installer is unsigned, so this release ' +
+        'can only be installed from its release page.')
+    }
   }
 
   Write-Host ''

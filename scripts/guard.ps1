@@ -15,6 +15,8 @@
     4. Binary game formats, detected by their magic bytes (BLTE, DDS, meta, CoreTOC).
     5. Text that carries exported values ("__snoID__": <number> or "__typeHash__": <number>)
        unless it is an invented fixture marked with __synthetic__.
+    6. Update-signing secret keys (minisign/rsign, plain or as the base64 file `tauri signer generate`
+       writes), so the release key can't be committed by mistake.
 
   This is a safety net for honest mistakes, not a security boundary. Never bypass it
   with `git commit --no-verify`.
@@ -42,6 +44,13 @@ $imagePattern = '\.(png|jpe?g|gif|bmp|tga|webp|dds|ktx2?)$'
 $syntheticPrefix = '^fixtures/synthetic/'
 $syntheticMarker = '__synthetic__'
 $exportedValue = '"__(snoID|typeHash)__"\s*:\s*-?\d'
+
+# Signing secret keys start with this comment line; the key file Tauri writes is that text in base64. The markers are
+# put together here so this file doesn't match them itself.
+$keyComments = @('rsign', 'minisign') | ForEach-Object { "untrusted comment: $_ encrypted " + 'secret key' }
+$secretKeyMarkers = @($keyComments) + @($keyComments | ForEach-Object {
+    [Convert]::ToBase64String([System.Text.Encoding]::ASCII.GetBytes($_)).Substring(0, 60)
+  })
 
 # Folders and file names that only appear in game data exports or our derived stores.
 $blockedPaths = @(
@@ -137,6 +146,10 @@ foreach ($path in $files) {
   if ($path -match '\.(png|ico|icns)$') { continue }
 
   $text = [System.Text.Encoding]::UTF8.GetString($bytes)
+  if ($secretKeyMarkers | Where-Object { $text.Contains($_) } | Select-Object -First 1) {
+    $violations.Add("$path : an update-signing secret key; keep it outside the repository")
+    continue
+  }
   if ($text -match $exportedValue) {
     if (-not ($text.Contains($syntheticMarker))) {
       $violations.Add("$path : contains exported values (`"__snoID__`"/`"__typeHash__`" with a number). Invented fixtures must contain the $syntheticMarker marker.")
@@ -147,7 +160,7 @@ foreach ($path in $files) {
 }
 
 if ($violations.Count -gt 0) {
-  Write-Host 'guard: blocked. These files look like game data or derived from it:' -ForegroundColor Red
+  Write-Host 'guard: blocked. These files look like game data, derived from it, or a secret key:' -ForegroundColor Red
   foreach ($v in $violations) { Write-Host "  $v" -ForegroundColor Red }
   Write-Host 'Unstage them (git restore --staged <file>). See scripts/guard.ps1 for the rules.' -ForegroundColor Red
   exit 1

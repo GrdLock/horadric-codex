@@ -1,7 +1,14 @@
 import { useState } from 'react';
 import { Body1, Button, Caption1, Link, makeStyles, Switch, tokens } from '@fluentui/react-components';
 import { inTauri } from '../../tauri';
-import { checkForUpdate, openRelease, setUpdateCheck, useSetUpdateStatus, useUpdateStatus } from '../../update/update';
+import {
+  checkForUpdate,
+  openRelease,
+  openUpdateDialog,
+  setUpdateCheck,
+  useSetUpdateStatus,
+  useUpdateStatus,
+} from '../../update/update';
 
 const useStyles = makeStyles({
   row: { display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' },
@@ -43,8 +50,9 @@ export function UpdateSettings() {
       />
       <Caption1 className={styles.muted}>
         One request to GitHub's list of Horadric Codex releases, sent when the app starts if a day has passed. Nothing
-        about you or your data is sent. When a newer version is out, Update available appears above Settings and opens
-        its release page; the app never downloads or installs anything itself.
+        about you or your data is sent. When a newer version is out, Update available appears above Settings. Click it to
+        download the new version (its signature is checked first) and install it; nothing is downloaded or installed
+        until you do. The portable copy opens the release page instead.
       </Caption1>
       <div className={styles.row}>
         <Button size="small" onClick={checkNow} disabled={busy}>
@@ -55,7 +63,11 @@ export function UpdateSettings() {
             {data.newer && latest ? (
               <>
                 Version {latest.version} is out (you have {data.current}).{' '}
-                <Link onClick={() => void openRelease(latest.tag)}>Open the release page</Link>
+                {data.installable ? (
+                  <Link onClick={openUpdateDialog}>Download and install</Link>
+                ) : (
+                  <Link onClick={() => void openRelease(latest.tag)}>Open the release page</Link>
+                )}
               </>
             ) : data.checkedAt ? (
               `You have the latest version (${data.current}).`

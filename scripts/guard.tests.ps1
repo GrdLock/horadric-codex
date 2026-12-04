@@ -52,6 +52,11 @@ function Utf8([string]$Text) { [System.Text.Encoding]::UTF8.GetBytes($Text) }
 $fakeExport = '{ "__fileName__": "base/meta/Item/Fake.itm", "__snoID__": 123456, "__type__": "ItemDefinition", "__typeHash__": 42 }'
 $fakeSynthetic = '{ "__synthetic__": true, "__snoID__": 1, "__type__": "ItemDefinition", "__typeHash__": 1 }'
 
+# A made-up signing key in both shapes (the comment line is split so this file doesn't match it).
+$fakeKeyText = "untrusted comment: rsign encrypted " + "secret key`nRWRTY0Iy__synthetic__AAAA`n"
+$fakeKeyFile = [Convert]::ToBase64String((Utf8 $fakeKeyText))
+$fakePublicKey = "untrusted comment: minisign public key: 0000`nRWQ__synthetic__AAAA`n"
+
 Write-Host 'guard self-test'
 Invoke-Case 'exported-looking JSON is blocked' 'notes/Fake.itm.json' (Utf8 $fakeExport) $true
 Invoke-Case 'export folder layout is blocked' 'stuff/base/meta/Item/Fake.itm.json' (Utf8 '{}') $true
@@ -68,6 +73,9 @@ Invoke-Case 'synthetic fixture is allowed' 'fixtures/synthetic/b1/base/meta/Item
 Invoke-Case 'synthetic-marked JSON outside fixtures is blocked' 'notes/Fake.json' (Utf8 $fakeSynthetic) $true
 Invoke-Case 'source code is allowed' 'crates/x/src/lib.rs' (Utf8 'pub fn f() -> u32 { 1 }') $false
 Invoke-Case 'field names without values are allowed' 'docs/notes.md' (Utf8 'Every file starts with "__snoID__" and "__type__".') $false
+Invoke-Case 'signing secret key is blocked' 'keys/release.txt' (Utf8 $fakeKeyText) $true
+Invoke-Case 'base64 signing key file is blocked' 'notes/updater' (Utf8 $fakeKeyFile) $true
+Invoke-Case 'public key is allowed' 'keys/release.pub' (Utf8 $fakePublicKey) $false
 Invoke-Case 'app icon is allowed' 'app/src-tauri/icons/icon.png' ([byte[]](0x89, 0x50, 0x4E, 0x47)) $false
 
 if ($failures -gt 0) {

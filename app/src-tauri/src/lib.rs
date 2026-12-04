@@ -2018,6 +2018,7 @@ pub fn run() {
         })
         .plugin(tauri_plugin_dialog::init())
         .manage(Jobs::default())
+        .manage(update::UpdateDownload::default())
         .manage(SnapJobs::default())
         .manage(getdata::GitJob::default())
         .manage(fromgame::ExtractJob::default())
@@ -2033,6 +2034,9 @@ pub fn run() {
             update::update_check,
             update::update_set_enabled,
             update::update_open_release,
+            update::update_download,
+            update::update_cancel_download,
+            update::update_install,
             update::open_community,
             list_builds,
             inspect_folder,

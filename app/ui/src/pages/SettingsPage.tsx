@@ -137,7 +137,8 @@ export function SettingsPage() {
         />
         <Body1 className={styles.muted}>
           Horadric Codex only reads your JSON folders and game install; everything it writes goes to the app data
-          folder. Its only network requests are the daily update check (Updates, above) and Get or Update d4data.
+          folder. Its only network requests are the daily update check and installing an update when you ask (Updates,
+          above), and Get or Update d4data.
         </Body1>
         <Body1>
           Thanks to the <strong>D4 - Not Finding A Cow Level</strong> Discord community.{' '}
