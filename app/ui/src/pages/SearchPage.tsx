@@ -792,6 +792,7 @@ export function SearchPage() {
     <div className={styles.page}>
       <PageHeader
         title="Search"
+        help="page.search"
         description={
           selected
             ? `Searching ${buildIds.map(labelOf).join(', ')}: names, in-game names and text (colour markup ignored), SNO ids, GBIDs and row names, server messages, missing SNOs, hashes, numbers and field queries.`
@@ -803,6 +804,7 @@ export function SearchPage() {
           ref={boxRef}
           className={styles.queryBox}
           aria-label="Search query"
+          data-help="search-box"
           placeholder="Names, Group/Name, text, SNO ids, messages, numbers, or Group.field = value"
           value={draft}
           onChange={(_, d) => setDraft(d.value)}

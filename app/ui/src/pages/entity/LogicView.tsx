@@ -110,7 +110,7 @@ export function LogicView({
   return (
     <LogicContext.Provider value={{ buildId, onOpen, showFields }}>
       <div className={styles.wrap}>
-        <div className={styles.toolbar}>
+        <div className={styles.toolbar} data-help="entity-logic-toolbar">
           {hasTrees && <Switch label="Show fields" checked={showFields} onChange={(_, d) => setShowFields(d.checked)} />}
           {hasTrees && (
             <Caption1 className={styles.muted}>

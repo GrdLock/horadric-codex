@@ -131,7 +131,7 @@ export function HistoryView({ buildId, sno, name }: { buildId: string; sno: numb
   const quiet = (s: HistoryStep) => s.status === 'same' || s.status === 'none';
   return (
     <div className={styles.wrap}>
-      <div className={styles.bar}>
+      <div className={styles.bar} data-help="entity-history-bar">
         <Subtitle2>History</Subtitle2>
         <Caption1 className={styles.muted}>{formatCount(data.builds.length)} indexed builds, oldest first</Caption1>
         <Switch checked={showNoise} onChange={(_, d) => setShowNoise(d.checked)} label={`Show noise (${formatCount(noise)})`} />

@@ -16,8 +16,6 @@ import {
   Option,
   Spinner,
   Switch,
-  Tab,
-  TabList,
   tokens,
 } from '@fluentui/react-components';
 import { SearchRegular } from '@fluentui/react-icons';
@@ -46,9 +44,11 @@ import { COVERAGE_STATUS, CoverageReport, type CoverageStatus } from '../map/Cov
 import { LogicContext, Sentence } from './entity/logic/Sentence';
 import { ConditionChip } from './entity/logic/ConditionTree';
 import { Markup } from '../markup';
+import { DETECTIVE_TOOLS, type DetectiveTool } from './detective/tools';
+import { ToolPicker } from './detective/ToolPicker';
+import { Variables } from './detective/Variables';
 
-export const DETECTIVE_TOOLS = ['near', 'values', 'triggers', 'dangling', 'orphans', 'coverage'] as const;
-export type DetectiveTool = (typeof DETECTIVE_TOOLS)[number];
+export { DETECTIVE_TOOLS, type DetectiveTool };
 
 export interface DetectiveSearch {
   tool?: DetectiveTool;
@@ -89,19 +89,12 @@ export function validateDetectiveSearch(search: Record<string, unknown>): Detect
   return out;
 }
 
-const TOOL_LABEL: Record<DetectiveTool, string> = {
-  near: 'Nearby IDs',
-  values: 'Values',
-  triggers: 'Triggers',
-  dangling: 'Dangling references',
-  orphans: 'Unreferenced files',
-  coverage: 'Map coverage',
-};
-
 const PAGE = 100;
 
 const useStyles = makeStyles({
   page: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, gap: '12px' },
+  split: { display: 'flex', flex: '1 1 auto', minHeight: 0, gap: '12px' },
+  main: { display: 'flex', flexDirection: 'column', flex: '1 1 auto', minWidth: 0, minHeight: 0 },
   muted: { color: tokens.colorNeutralForeground3 },
   panel: {
     display: 'flex',
@@ -307,6 +300,7 @@ function NearbyIds({
             contentBefore={<SearchRegular />}
             placeholder="SNO id or file name"
             aria-label="SNO id or file name"
+            data-help="detective-near-key"
             value={key}
             onChange={(_, d) => setKey(d.value)}
             onKeyDown={(e) => e.key === 'Enter' && key.trim() && go({ key: key.trim() })}
@@ -435,6 +429,7 @@ function Values({
             contentBefore={<SearchRegular />}
             placeholder="A number, e.g. 1250 or 0.15 or 0x4C2"
             aria-label="Number"
+            data-help="detective-values-number"
             value={value}
             onChange={(_, d) => setValue(d.value)}
             onKeyDown={(e) => e.key === 'Enter' && value.trim() && go({ value: value.trim(), group: undefined })}
@@ -608,7 +603,7 @@ function Triggers({
             </Dropdown>
           )}
         </div>
-        <div className={styles.form} role="group" aria-label="Common event types">
+        <div className={styles.form} role="group" aria-label="Common event types" data-help="detective-triggers-events">
           {chips.map((v) => (
             <Button
               key={v}
@@ -737,7 +732,7 @@ function Dangling({
         </Caption1>
         {first && (
           <>
-            <div className={styles.form} role="group" aria-label="Status">
+            <div className={styles.form} role="group" aria-label="Status" data-help="detective-dangling-status">
               {first.statuses.map((s) => (
                 <Button
                   key={s.status}
@@ -876,7 +871,7 @@ function Orphans({
           </>
         )}
       </div>
-      <div className={styles.scroll}>
+      <div className={styles.scroll} data-help="detective-orphans-list">
         {q.error && <ErrorBar error={q.error} />}
         {q.isLoading && <Spinner size="tiny" label="Counting files nothing references…" />}
         {rows.map((f) => (
@@ -919,6 +914,7 @@ export function DetectivePage() {
         {tool === 'near' && <NearbyIds {...props} builds={ready} />}
         {tool === 'values' && <Values {...props} />}
         {tool === 'triggers' && <Triggers {...props} builds={ready} />}
+        {tool === 'variables' && <Variables {...props} builds={ready} />}
         {tool === 'dangling' && <Dangling {...props} />}
         {tool === 'orphans' && <Orphans {...props} />}
         {tool === 'coverage' && (
@@ -939,30 +935,26 @@ export function DetectivePage() {
     <div className={styles.page}>
       <PageHeader
         title="Detective"
+        help={`detective.${tool}`}
         description="Clues across the whole build: ids made around the same time, where a number is used, what quests listen for, references that lead nowhere, files nothing uses and worlds the map can't draw."
       />
-      <TabList
-        selectedValue={tool}
-        onTabSelect={(_, d) =>
-          go({
-            tool: d.value as DetectiveTool,
-            group: undefined,
-            status: undefined,
-            events: undefined,
-            param: undefined,
-            quest: undefined,
-            since: undefined,
-          })
-        }
-        aria-label="Tool"
-      >
-        {DETECTIVE_TOOLS.map((t) => (
-          <Tab key={t} value={t}>
-            {TOOL_LABEL[t]}
-          </Tab>
-        ))}
-      </TabList>
-      {body}
+      <div className={styles.split}>
+        <ToolPicker
+          tool={tool}
+          onPick={(t) =>
+            go({
+              tool: t,
+              group: undefined,
+              status: undefined,
+              events: undefined,
+              param: undefined,
+              quest: undefined,
+              since: undefined,
+            })
+          }
+        />
+        <div className={styles.main}>{body}</div>
+      </div>
     </div>
   );
 }

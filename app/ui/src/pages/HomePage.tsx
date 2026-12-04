@@ -113,14 +113,14 @@ function AddButton({ onClick, appearance }: { onClick: () => void; appearance: '
   if (!inTauri()) {
     return (
       <Tooltip content="Available in the desktop app" relationship="description">
-        <Button appearance={appearance} icon={<FolderAddRegular />} disabledFocusable>
+        <Button appearance={appearance} icon={<FolderAddRegular />} disabledFocusable data-help="home-add-build">
           Add build…
         </Button>
       </Tooltip>
     );
   }
   return (
-    <Button appearance={appearance} icon={<FolderAddRegular />} onClick={onClick}>
+    <Button appearance={appearance} icon={<FolderAddRegular />} onClick={onClick} data-help="home-add-build">
       Add build…
     </Button>
   );
@@ -189,6 +189,7 @@ export function HomePage() {
     <>
       <PageHeader
         title="Home"
+        help="page.home"
         description="Your indexed builds, the files in each group, and the files you pinned or opened recently. Pick a build in the switcher at the top to search it."
       />
       {builds.length > 0 && (

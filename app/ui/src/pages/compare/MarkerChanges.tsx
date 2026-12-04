@@ -401,7 +401,7 @@ export function MarkersView({
   return (
     <div className={styles.scroll}>
       <GlobalMarkers a={a} b={b} text={text} />
-      <section className={styles.section} aria-label="Marker sets">
+      <section className={styles.section} aria-label="Marker sets" data-help="compare-marker-sets">
         <div className={styles.sectionHead}>
           <Subtitle2>Marker sets</Subtitle2>
           {data && (

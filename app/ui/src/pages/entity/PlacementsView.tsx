@@ -81,6 +81,7 @@ function ShowOnMap({ buildId, world, pos, zone }: { buildId: string; world: numb
         size="small"
         appearance="transparent"
         icon={<MapRegular />}
+        data-help="entity-places-map"
         onClick={() => void navigate({ to: '/map', search: placeOnMap(buildId, world, pos, zoneKeyOf(zone)) })}
       />
     </Tooltip>

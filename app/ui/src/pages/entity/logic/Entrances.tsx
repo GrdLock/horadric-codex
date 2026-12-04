@@ -66,6 +66,7 @@ export function OpenWorldButton({ buildId, world }: { buildId: string; world: nu
       <Button
         icon={<MapRegular />}
         disabled={reason !== null}
+        data-help="entity-world-open"
         onClick={() => void navigate({ to: '/map', search: worldOnMap(buildId, world) })}
       >
         Open this world

@@ -41,6 +41,8 @@ import { formatBytes, formatCount } from '../format';
 import { STEP_TEXT } from '../pages/home/BuildCard';
 import { openRelease, openUpdateDialog, useUpdateStatus } from '../update/update';
 import { UpdateDialog } from '../update/UpdateDialog';
+import { HelpPanel } from '../help/HelpPanel';
+import { toggleHelp } from '../help/store';
 
 /** The nav value of the "Update available" entry: opens the update dialog (or the release page) instead of navigating. */
 const UPDATE_NAV = '#update';
@@ -113,7 +115,7 @@ const useStyles = makeStyles({
     flex: '1 1 auto',
     position: 'relative',
     display: 'flex',
-    flexDirection: 'column',
+    flexDirection: 'row',
     minHeight: 0,
     borderTopLeftRadius: tokens.borderRadiusXLarge,
     overflow: 'hidden',
@@ -122,6 +124,7 @@ const useStyles = makeStyles({
   content: {
     flex: '1 1 auto',
     minHeight: 0,
+    minWidth: 0,
     overflow: 'auto',
     padding: '28px 36px',
     borderTopLeftRadius: tokens.borderRadiusXLarge,
@@ -241,6 +244,9 @@ export function Shell() {
       } else if (event.altKey && event.key === 'ArrowRight') {
         event.preventDefault();
         router.history.forward();
+      } else if (event.key === 'F1') {
+        event.preventDefault();
+        toggleHelp();
       } else if (event.key === '?' && !isTypingTarget(event.target)) {
         event.preventDefault();
         setShortcutsOpen(true);
@@ -383,6 +389,7 @@ export function Shell() {
           <main className={mergeClasses(styles.content, dark ? styles.layerDark : styles.layerLight)} inert={busy}>
             <Outlet />
           </main>
+          <HelpPanel />
           <BusyHost onShownChange={onBusyShown} />
         </div>
       </div>

@@ -362,7 +362,7 @@ function Stats({
   ];
   if (counts.pending > 0) items.push({ view: 'pending', value: counts.pending, hint: 'Modified, not diffed field by field yet' });
   return (
-    <div className={styles.stats}>
+    <div className={styles.stats} data-help="compare-stats">
       {items.map((item) => (
         <Tooltip key={item.view} content={item.hint} relationship="description">
           <button
@@ -405,7 +405,7 @@ function GroupList({
     .sort((x, y) => viewCount(y, view) - viewCount(x, view) || x.group.localeCompare(y.group));
   const total = groups.filter((g) => art || !g.art).reduce((n, g) => n + viewCount(g, view), 0);
   return (
-    <div className={styles.scroll} role="listbox" aria-label="Groups">
+    <div className={styles.scroll} role="listbox" aria-label="Groups" data-help="compare-groups">
       <button
         type="button"
         role="option"
@@ -528,6 +528,7 @@ function ChangeList({
           tabIndex={0}
           role="listbox"
           aria-label="Changed files"
+          data-help="compare-change-list"
           aria-activedescendant={active >= 0 ? `change-${rows[active].id}` : undefined}
           onKeyDown={onKeyDown}
         >
@@ -612,7 +613,7 @@ function FieldPass({ summary, a, b }: { summary: CompareSummary; a: string; b: s
               : `${formatCount(pending)} modified files (art and audio included) haven't been diffed field by field yet, so they aren't sorted into real changes and format-only changes. It takes about a minute per 40,000 files and keeps running if you leave this page.`}
           </MessageBarBody>
           <MessageBarActions>
-            <Button size="small" appearance="primary" onClick={job.start}>
+            <Button size="small" appearance="primary" onClick={job.start} data-help="compare-diff-fields">
               Diff fields
             </Button>
           </MessageBarActions>
@@ -739,6 +740,7 @@ export function ComparePage() {
                   value={text}
                   onChange={(_, d) => setText(d.value)}
                   aria-label="Filter by file name"
+                  data-help="compare-filter"
                 />
               )}
               {view !== 'markers' && (
@@ -856,10 +858,11 @@ export function ComparePage() {
     <div className={styles.page}>
       <PageHeader
         title="Compare"
+        help={`compare.${view}`}
         description="What changed between two builds: files added, removed and renamed, and, for modified files, whether anything changed beyond format noise."
       />
       {ready.length >= 2 && (
-        <div className={styles.pickers}>
+        <div className={styles.pickers} data-help="compare-pick-builds">
           <BuildPicker
             label="Older build"
             builds={ready}

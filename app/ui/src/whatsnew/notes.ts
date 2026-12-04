@@ -18,12 +18,15 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       'Closing the app while something is running asks whether to stop it first.',
       'Updates install from inside the app: Update available downloads the new version, checks its signature and installs it when you click.',
       'Settings → Storage lists data kept for builds you removed, with a Remove button for each.',
+      'Detective → Variables: every designer variable with its reset timers and the files that read it, flagging the unread, the rare and the changed.',
     ],
     improved: [
       'Compares redo their field diffs on their own after the noise rules change.',
       'Removing a build also removes its compares, map cache and install choice; its saved graph layouts only if you ask.',
       'Large graphs (1,500+ nodes) lay out in the background, so the page stays responsive while they settle.',
       'The 3D map uses less memory, most of all with 1024 textures, and the app itself is smaller.',
+      'Detective lists its tools down the side in groups (Keep watch, Find, Check, Workbench), each with a one-line hint.',
+      'The index now also records which fields each file fills in and the text labels files name: builds need a re-index (the app asks).',
     ],
     fixed: [
       'Adding a build under a name another build already uses no longer replaces that build; the dialog asks for another name.',

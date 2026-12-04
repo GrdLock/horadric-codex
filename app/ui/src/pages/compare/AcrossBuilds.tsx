@@ -205,7 +205,7 @@ export function AcrossBuilds({
 
   return (
     <div className={styles.wrap}>
-      <div className={styles.pick} role="group" aria-label="Builds to compare">
+      <div className={styles.pick} role="group" aria-label="Builds to compare" data-help="compare-across-builds">
         <Caption1 className={styles.muted}>
           Compared with {builds.find((b) => b.id === base)?.label ?? base}:
         </Caption1>

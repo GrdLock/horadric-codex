@@ -308,6 +308,7 @@ function PlaceFinder({ buildId, onPick, wide }: { buildId: string; onPick: (hit:
     <Combobox
       className={wide ? styles.finderWide : styles.finder}
       aria-label="Find a place"
+      data-help="map-find-place"
       freeform
       placeholder="Find a place: town, zone, dungeon, area or SNO id"
       value={text}
@@ -1026,7 +1027,7 @@ export function MapPage() {
   if (!buildId) {
     return (
       <>
-        <PageHeader title="Map" description="Every tile, marker and placement of a world, in 2D or 3D." />
+        <PageHeader title="Map" description="Every tile, marker and placement of a world, in 2D or 3D." help="page.map" />
         <Body1>
           {builds.length === 0 ? 'Index a build on the Home page first.' : 'No build is ready yet; wait for indexing to finish.'}
         </Body1>
@@ -1399,6 +1400,7 @@ export function MapPage() {
     <div className={styles.page}>
       <PageHeader
         title="Map"
+        help="page.map"
         description="Every tile, marker and placement of a world, including places players can't reach. Find a place by name, or pick a world to see it whole, then click to open an area in 2D or 3D."
       />
       <section>

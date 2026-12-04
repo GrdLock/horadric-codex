@@ -1214,6 +1214,7 @@ export function GraphView({
         <Dropdown
           className={styles.small}
           aria-label="Depth"
+          data-help="graph-depth"
           value={`Depth ${depth}`}
           selectedOptions={[String(depth)]}
           onOptionSelect={(_, d) => setDepth(Number(d.optionValue))}

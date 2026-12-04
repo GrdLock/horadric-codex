@@ -1,0 +1,34 @@
+// The Detective tools, grouped for the picker. A new tool adds its id to DETECTIVE_TOOLS, a row in TOOL_INFO and its
+// id in one section; DetectivePage renders it.
+
+export const DETECTIVE_TOOLS = ['near', 'values', 'triggers', 'variables', 'dangling', 'orphans', 'coverage'] as const;
+export type DetectiveTool = (typeof DETECTIVE_TOOLS)[number];
+
+export interface ToolInfo {
+  label: string;
+  /** One line under the label in the picker. */
+  hint: string;
+}
+
+export const TOOL_INFO: Record<DetectiveTool, ToolInfo> = {
+  near: { label: 'Nearby IDs', hint: 'Files made around the same time as one file' },
+  values: { label: 'Values', hint: 'Every file that holds a number' },
+  triggers: { label: 'Triggers', hint: 'What quests wait for, by event' },
+  variables: { label: 'Variables', hint: 'The notes the game keeps on a character' },
+  dangling: { label: 'Dangling references', hint: 'Links that point at no file' },
+  orphans: { label: 'Unreferenced files', hint: 'Files nothing else uses' },
+  coverage: { label: 'Map coverage', hint: "Worlds the map can't draw" },
+};
+
+export interface ToolSection {
+  id: 'watch' | 'find' | 'check' | 'workbench';
+  label: string;
+  tools: readonly DetectiveTool[];
+}
+
+export const TOOL_SECTIONS: readonly ToolSection[] = [
+  { id: 'watch', label: 'Keep watch', tools: [] },
+  { id: 'find', label: 'Find', tools: ['near', 'values', 'triggers', 'variables'] },
+  { id: 'check', label: 'Check', tools: ['dangling', 'orphans', 'coverage'] },
+  { id: 'workbench', label: 'Workbench', tools: [] },
+];

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Body1, makeStyles, Title2, tokens } from '@fluentui/react-components';
+import { HelpButton } from '../help/HelpButton';
 
 const useStyles = makeStyles({
   header: {
@@ -8,17 +9,22 @@ const useStyles = makeStyles({
     gap: '4px',
     marginBottom: '24px',
   },
+  titleRow: { display: 'flex', alignItems: 'center', gap: '8px' },
   description: {
     color: tokens.colorNeutralForeground2,
     maxWidth: '760px',
   },
 });
 
-export function PageHeader({ title, description }: { title: string; description?: ReactNode }) {
+/** A page title with its description. `help` names the screen's "Explain this screen" topic. */
+export function PageHeader({ title, description, help }: { title: string; description?: ReactNode; help?: string }) {
   const styles = useStyles();
   return (
     <div className={styles.header}>
-      <Title2 as="h1">{title}</Title2>
+      <div className={styles.titleRow}>
+        <Title2 as="h1">{title}</Title2>
+        {help && <HelpButton topic={help} />}
+      </div>
       {description ? <Body1 className={styles.description}>{description}</Body1> : null}
     </div>
   );

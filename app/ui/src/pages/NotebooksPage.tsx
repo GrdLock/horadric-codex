@@ -406,6 +406,7 @@ export function NotebooksPage() {
     <>
       <PageHeader
         title="Notebooks"
+        help="page.notebooks"
         description="Write up findings with notes, file cards, snippets, diffs, logic and pictures added from the other views, then copy them as Markdown, save a .md file or split them into posts."
       />
       {!app && (
@@ -415,7 +416,7 @@ export function NotebooksPage() {
       )}
       <div className={styles.layout}>
         <nav className={styles.list} aria-label="Notebooks">
-          <Button icon={<AddRegular />} onClick={() => void createNotebook()} disabled={!app}>
+          <Button icon={<AddRegular />} onClick={() => void createNotebook()} disabled={!app} data-help="notebooks-new">
             New notebook
           </Button>
           {listLoading && <Spinner size="tiny" />}

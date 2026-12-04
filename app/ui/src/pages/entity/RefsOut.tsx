@@ -141,6 +141,7 @@ export function RefsOut({ buildId, sno, onOpen }: { buildId: string; sno: number
           className={styles.filter}
           size="small"
           placeholder="Filter by name, group or field"
+          data-help="entity-refs-filter"
           value={filter}
           onChange={(_, d) => setFilter(d.value)}
         />

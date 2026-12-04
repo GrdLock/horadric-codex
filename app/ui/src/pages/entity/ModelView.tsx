@@ -158,7 +158,7 @@ export default function ModelView({
           </span>
         )}
         <Switch checked={effects} onChange={(_, d) => setEffects(d.checked)} label="Effect shells" />
-        <Button size="small" onClick={() => sceneRef.current?.frame()}>
+        <Button size="small" onClick={() => sceneRef.current?.frame()} data-help="entity-model-reset">
           Reset view
         </Button>
         <Caption1 className={styles.muted}>

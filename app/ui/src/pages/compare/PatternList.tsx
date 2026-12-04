@@ -412,7 +412,7 @@ export function PatternList({
         {formatCount(data.files)} files in {formatCount(data.patterns)}{' '}
         {data.patterns === 1 ? 'pattern' : 'patterns'}
       </Caption1>
-      <div className={styles.scroll} aria-label="Change patterns">
+      <div className={styles.scroll} aria-label="Change patterns" data-help="compare-patterns">
         {markers}
         {groups
           .filter((g) => g.visible.length > 0)

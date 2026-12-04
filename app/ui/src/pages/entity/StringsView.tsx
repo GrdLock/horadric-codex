@@ -57,7 +57,7 @@ export function StringsView({
   if (!data || data.length === 0) return <Body1 className={styles.muted}>No StringList names this file.</Body1>;
   return (
     <div className={styles.wrap}>
-      <div className={styles.toolbar}>
+      <div className={styles.toolbar} data-help="entity-strings-toolbar">
         <Switch checked={raw} onChange={(_, d) => setRaw(d.checked)} label="Show raw markup" />
         {notFound && <Caption1 className={styles.muted}>No file is named {notFound} in this build.</Caption1>}
       </div>

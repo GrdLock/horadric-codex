@@ -65,6 +65,7 @@ function FilePicker({ buildId, onPick }: { buildId: string; onPick: (sno: number
         <Input
           className={styles.input}
           placeholder="Internal name, Group/Name or SNO id"
+          data-help="graph-pick-file"
           value={text}
           onChange={(_, d) => {
             setText(d.value);
@@ -108,7 +109,7 @@ export function GraphPage() {
   if (!buildId) {
     return (
       <>
-        <PageHeader title="Graph" description="Open any file as a reference graph." />
+        <PageHeader title="Graph" description="Open any file as a reference graph." help="page.graph" />
         <Body1>
           {builds.length === 0 ? 'Index a build on the Home page first.' : 'No build is ready yet; wait for indexing to finish.'}
         </Body1>
@@ -121,6 +122,7 @@ export function GraphPage() {
       <div className={styles.page}>
         <PageHeader
           title="Graph"
+          help="page.graph"
           description="Pick a file to see what it references and what references it, a few steps out. Double-click a node to expand it."
         />
         <FilePicker buildId={buildId} onPick={show} />

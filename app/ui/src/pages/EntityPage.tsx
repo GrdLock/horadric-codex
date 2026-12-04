@@ -58,6 +58,8 @@ import { useBuildLabel } from '../builds';
 import { AddToNotebook } from '../notebooks/AddToNotebook';
 import { fileBlock } from '../notebooks/blocks';
 import { nameOf } from '../names';
+import { HelpButton } from '../help/HelpButton';
+import { entityKind } from '../help/topics';
 
 // sigma needs WebGL; load it only when the graph tab opens (and never in jsdom tests).
 const GraphView = lazy(() => import('../graph/GraphView'));
@@ -107,6 +109,7 @@ const WITHOUT_FILE = new Set<EntityTab>(['in', 'places', 'history', 'graph']);
 
 const useStyles = makeStyles({
   page: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, gap: '12px' },
+  tabRow: { display: 'flex', alignItems: 'center', gap: '4px' },
   header: { display: 'flex', flexDirection: 'column', gap: '4px' },
   titleRow: { display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 },
   title: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
@@ -294,7 +297,7 @@ export function EntityPage() {
   if (tab === 'fields' && file) {
     body = (
       <>
-        <div className={styles.toolbar}>
+        <div className={styles.toolbar} data-help="entity-fields-toolbar">
           <Switch label="Hide technical fields" checked={clean} onChange={(_, d) => setClean(d.checked)} />
           <Tooltip
             content={file.size > EXPAND_ALL_MAX_BYTES ? 'Too big to expand everything at once' : 'Expand all'}
@@ -502,13 +505,16 @@ export function EntityPage() {
         </MessageBar>
       )}
       <StatusNotice header={header} />
-      <TabList size="small" selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as EntityTab, at)} aria-label="Views">
-        {tabs.map((t) => (
-          <Tab key={t} value={t}>
-            {t === 'logic' && logicKind ? LOGIC_TAB_LABEL[logicKind] : TAB_LABEL[t]}
-          </Tab>
-        ))}
-      </TabList>
+      <div className={styles.tabRow}>
+        <TabList size="small" selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as EntityTab, at)} aria-label="Views">
+          {tabs.map((t) => (
+            <Tab key={t} value={t} data-help={`entity-tab-${t}`}>
+              {t === 'logic' && logicKind ? LOGIC_TAB_LABEL[logicKind] : TAB_LABEL[t]}
+            </Tab>
+          ))}
+        </TabList>
+        <HelpButton topic={`entity.${tab}`} kind={entityKind(group)} size="small" />
+      </div>
       <div className={styles.body}>{body}</div>
     </div>
   );

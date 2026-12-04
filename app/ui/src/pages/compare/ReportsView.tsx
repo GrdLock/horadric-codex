@@ -571,6 +571,7 @@ export function ReportsView({
             size="small"
             className={styles.picker}
             aria-label="Report"
+            data-help="compare-report-picker"
             value={reportLabel(current)}
             selectedOptions={[current]}
             onOptionSelect={(_, d) => {

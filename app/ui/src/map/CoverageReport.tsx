@@ -99,7 +99,7 @@ export function CoverageReport({
         </Caption1>
         {cov && (
           <>
-            <div className={styles.form} role="group" aria-label="Status">
+            <div className={styles.form} role="group" aria-label="Status" data-help="detective-coverage-status">
               {COVERAGE_STATUS.map((s) => (
                 <Button
                   key={s}

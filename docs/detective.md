@@ -1,7 +1,7 @@
 # Play detective
 
-**Detective** has six tools for following clues across a whole build. It works on the build selected at the top
-left.
+**Detective** has tools for following clues across a whole build, listed on the left in four groups: **Keep watch**,
+**Find**, **Check** and **Workbench**. It works on the build selected at the top left.
 
 ## Nearby IDs
 
@@ -27,6 +27,22 @@ condition.
 - Pick an older build to list only the callbacks that are new or changed since then.
 
 Event names are inferred.
+
+## Variables
+
+**Variables** lists every designer variable: the counters, flags and timers the game keeps on a character. They live
+in the GameBalance tables whose names end in `DesignerVariables`. Each row shows:
+
+- the variable and its table;
+- its scope, type and storage (raw numbers, with a **?** when the app doesn't know what a number means);
+- how long until it resets (**Resets after**) and how often resets are checked (**Every**), as stored (hover for the
+  value in hours or days, if the numbers are seconds);
+- the files that read it.
+
+Flags point at the odd ones: **Nothing reads it** (no file in the build checks it; the server may still use it),
+**Rare reset value** (a reset value at most two variables use, and under 5% of the variables that set one), and,
+when you pick an older build under **Changed since**, **New** and **Changed** (hover to see the old and new values).
+The build before the selected one is picked for you. Click a row to open its table with the row's fields.
 
 ## Dangling references
 

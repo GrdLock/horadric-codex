@@ -229,6 +229,7 @@ function TextureListPanel({
           value={text}
           onChange={(_, d) => setText(d.value)}
           aria-label="Find a texture"
+          data-help="textures-find"
         />
         <Switch label="Only atlases (icons, UI art)" checked={atlases} onChange={(_, d) => onAtlases(d.checked)} />
         <Caption1 className={styles.muted}>
@@ -745,6 +746,7 @@ export function TexturesPage() {
     <div className={styles.page}>
       <PageHeader
         title="Textures"
+        help="page.textures"
         description="Textures decoded from your game install: every mip, single channels and the atlas frames items and UI point at."
       />
       {body}

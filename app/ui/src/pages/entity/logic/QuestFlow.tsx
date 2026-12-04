@@ -89,7 +89,7 @@ function Diagram({ flow, layout, onPhase }: { flow: QuestFlow; layout: FlowLayou
   const width = PAD * 2 + layout.ranks * NODE_W + Math.max(0, layout.ranks - 1) * COL_GAP;
   const height = PAD * 2 + layout.rows * NODE_H + Math.max(0, layout.rows - 1) * ROW_GAP + (hasBack ? LOOP + 6 : 0);
   return (
-    <div className={styles.diagram}>
+    <div className={styles.diagram} data-help="entity-quest-diagram">
       <svg width={width} height={height} role="img" aria-label="Phases and the links between them">
         <defs>
           <marker id={markerId} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">

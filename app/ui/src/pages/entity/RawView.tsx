@@ -182,6 +182,7 @@ export function RawView({ buildId, sno, name }: { buildId: string; sno: number; 
           className={styles.goto}
           size="small"
           placeholder="Go to line"
+          data-help="entity-raw-goto"
           value={gotoText}
           onChange={(_, d) => setGotoText(d.value)}
           onKeyDown={(e) => e.key === 'Enter' && goTo()}
