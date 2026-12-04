@@ -1,6 +1,6 @@
 {
   "name": "horadric-codex",
-  "version": "0.1.0",
+  "version": "0.1.0-beta.1",
   "private": true,
   "description": "Read-only Windows 11 explorer for Diablo IV game data exported to JSON by d4data",
   "license": "MIT",
