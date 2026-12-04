@@ -4,7 +4,7 @@ The full guide to Horadric Codex. New here? Start with the first two pages, in o
 
 | Page | What it covers |
 |---|---|
-| [Getting the data](getting-data.md) | Get a d4data export in the app or with git, build one from your install, sizes and timings |
+| [Getting the data](getting-data.md) | Get an export from the d4data repository in the app or with git, build one from your install, sizes and timings |
 | [Install the app and index a build](install-and-index.md) | Install, update, index a build, keep a compressed copy |
 | [Search and read files](search-and-files.md) | Search, the file tabs, logic in plain English, keyboard shortcuts |
 | [The graph](graph.md) | Reference graphs, paths between files, saving layouts |

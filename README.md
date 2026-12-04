@@ -41,8 +41,6 @@ patches.
   </tr>
 </table>
 
-The screenshots show the app reading a local export; the repository itself holds no game data files.
-
 ## What you can do with it
 
 - **Search everything from one box**: file names, in-game names, text, SNO IDs, GBIDs, hashes and numbers.
@@ -58,7 +56,7 @@ The screenshots show the app reading a local export; the repository itself holds
 
 ### What you need
 
-Windows 11, a d4data JSON export (about 20 GB) and about 1.5 GB of free space per build you index.
+Windows 11, a Diablo IV data JSON export (about 20 GB) and about 1.5 GB of free space per build you index.
 
 ### 1. Get the data
 
