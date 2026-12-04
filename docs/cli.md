@@ -82,10 +82,12 @@ hcodex map formats --candidates --build "3.3.0 live"               # how well ea
 ## Extract
 
 ```powershell
-hcodex extract --defs D:\d4data --out E:\d4-export # build JSON from your install (disclaimer first)
+hcodex extract --defs D:\d4data --out E:\d4-export # build JSON from your install
 ```
 
-This is the command-line version of [Build from your install](getting-data.md#build-from-your-install).
+This is the command-line version of [Build from your install](getting-data.md#build-from-your-install). The first
+run prints the disclaimer and stops; read it, then run the command again with `--accept-risk`. It's printed again
+whenever its wording changes.
 
 ## AI assistants
 

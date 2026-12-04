@@ -4,7 +4,7 @@ What Horadric Codex reads, what it writes and where, how to remove it, and the o
 
 ## What it reads
 
-The app only **reads** your JSON folders, and for the map your Diablo IV install. It never changes,
+The app only **reads** your JSON folders, and for the map and textures your Diablo IV install. It never changes,
 moves or deletes anything in them. The install's archives are opened read-only and shared, so they can be read
 while the game or Battle.net is running, and nothing is decrypted.
 

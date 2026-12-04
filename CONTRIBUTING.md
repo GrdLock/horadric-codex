@@ -38,9 +38,11 @@ On a clean checkout, run `npm run ui:build` before the cargo commands: the Tauri
   and the CLI.
 - `crates/codex-cli`: `hcodex`.
 - `app/src-tauri`: the Tauri 2 shell. `app/ui`: the React 19 and Fluent UI v9 front end.
-- `rules/`: the plain-English templates for conditions and quest events, and the inferred enum names.
-  These files hold only field and type names. Improvements are welcome.
-- `scripts/`: the data guard and a benchmark script.
+- `rules/`: the plain-English templates for conditions and quest events, the inferred enum names, and the rules
+  that link generated worlds to their tiles on the map. These files hold only field and type names. Improvements
+  are welcome.
+- `scripts/`: the data guard and its self-test, the packaging script (installer and portable zip) and a benchmark
+  script.
 - `docs/`: the user guide.
 
 ## Keeping game data out of this repository
