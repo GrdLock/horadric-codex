@@ -1547,6 +1547,18 @@ async fn detective_variables(
     .await
 }
 
+/// Everything that depends on the real-world clock (Detective → Calendar).
+#[tauri::command]
+async fn detective_calendar(build_id: String) -> CmdResult<codex_core::calendar::CalendarReport> {
+    blocking(move || {
+        let (conn, src) = open_build(&build_id)?;
+        let home = paths::app_data_dir();
+        let enums = EnumTable::load(home.as_deref(), Some(&src));
+        codex_core::calendar::report(&conn, &src, &enums).map_err(anyhow_err)
+    })
+    .await
+}
+
 /// Text with no sender in the client (Detective → Server text).
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -2344,6 +2356,7 @@ pub fn run() {
             detective_values,
             detective_variables,
             detective_server_text,
+            detective_calendar,
             detective_dangling,
             detective_triggers,
             detective_orphans,

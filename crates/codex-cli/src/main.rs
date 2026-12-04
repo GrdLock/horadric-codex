@@ -194,6 +194,20 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         offset: usize,
     },
+    /// Everything that depends on the real-world clock: season tests, weekday/date and event names, variable timers.
+    Calendar {
+        #[arg(long)]
+        build: Option<String>,
+        /// Only one kind: season, date, event or timer.
+        #[arg(long)]
+        kind: Option<String>,
+        /// Only timers with a rare value.
+        #[arg(long)]
+        rare: bool,
+        /// Part of a file or row name, or of the description.
+        #[arg(long)]
+        text: Option<String>,
+    },
     /// References that point at no exported file (missing, notExported, encrypted, replaced), most used first.
     Dangling {
         #[arg(long)]
@@ -1304,6 +1318,20 @@ fn run(cli: Cli) -> Result<String> {
                 limit,
             };
             serde_json::to_string_pretty(&codex_core::servertext::report(&conn, &earlier, &q)?)?
+        }
+        Command::Calendar {
+            build,
+            kind,
+            rare,
+            text,
+        } => {
+            let (b, conn) = open_build(build.as_deref())?;
+            let root = src(&b)?;
+            let home = paths::app_data_dir();
+            let enums = EnumTable::load(home.as_deref(), Some(&root));
+            let mut r = codex_core::calendar::report(&conn, &root, &enums)?;
+            codex_core::calendar::filter(&mut r, kind.as_deref(), rare, text.as_deref());
+            serde_json::to_string_pretty(&r)?
         }
         Command::Dangling {
             build,

@@ -1994,3 +1994,30 @@ export async function detectiveServerText(
     limit,
   });
 }
+
+// ---- Clock-dependent entries (Detective → Calendar) ----
+
+export type CalKind = 'season' | 'date' | 'event' | 'timer';
+
+export interface CalRow {
+  kind: CalKind;
+  file: FileBrief;
+  row: string | null;
+  what: string;
+  foundBy: 'season test' | 'name' | 'reset time';
+  word: string | null;
+  rare: boolean;
+  value: number | null;
+  usedBy: number;
+  usedByFiles: FileBrief[];
+}
+
+export interface CalendarReport {
+  rows: CalRow[];
+  elapsedMs: number;
+}
+
+export async function detectiveCalendar(buildId: string): Promise<CalendarReport> {
+  requireTauri();
+  return invoke<CalendarReport>('detective_calendar', { buildId });
+}

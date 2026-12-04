@@ -58,6 +58,20 @@ A line with **No sender** is used none of these ways, so if players ever see it,
 templates** are lines that are only placeholders, such as `{param1}: {param2}`. **First in** names the earliest indexed
 build that has the line, and **New since** keeps only the lines an older build doesn't have.
 
+## Calendar
+
+**Calendar** lists everything that depends on the real-world clock, in four kinds:
+
+- **Season tests**: conditions that name a season;
+- **Days and dates**, and **Events and anniversaries**: files and GameBalance rows whose name has a word such as a
+  weekday, "daily", "anniversary" or "holiday" as one of its parts (only in condition, quest, world state, string
+  list, season, global and GameBalance files). The game files hold no calendar dates, so these are found by name
+  only, and the list says so;
+- **Timers**: designer variables whose reset time differs from the one most variables share, with rare values
+  marked.
+
+Each row shows where it lives and what uses it (the files that reference it, or read the row). Click a row to open it.
+
 ## Dangling references
 
 **Dangling references** lists the files this build references but doesn't export, most referenced first, by status

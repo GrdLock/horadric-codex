@@ -36,4 +36,21 @@ export const FEATURE_TOPICS: Record<string, HelpTopic> = {
     ],
     tryThis: { text: 'Pick an older build under "New since" to see lines added since then.', target: 'servertext-new-since' },
   },
+  'detective.calendar': {
+    title: 'Calendar',
+    looking: [
+      'Everything that depends on the real-world clock: season tests, days and dates, events, and timers.',
+      'For each: what it is, the file it lives in, and what uses it.',
+    ],
+    can: [
+      'Pick one kind with the tabs, or type part of a name.',
+      'Show only timers with a rare reset value.',
+      'Click a row to open its file or table row.',
+    ],
+    tells: [
+      'Which [[condition|conditions]] switch with the season, such as an invented Season 99.',
+      'Files named after a day or an event. These are found by name only, and the list says so.',
+    ],
+    tryThis: { text: 'Click the Timers tab to see variables with an unusual reset time.', target: 'calendar-kinds' },
+  },
 };

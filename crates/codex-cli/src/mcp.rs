@@ -657,6 +657,32 @@ const TOOLS: &[Tool] = &[
         ],
     },
     Tool {
+        name: "calendar",
+        description: "Everything that depends on the real-world clock: Conditions testing the season (by reference), files and GameBalance rows whose name has a weekday, date or event/anniversary word (found by name), and designer variable timers (rare values flagged), each with the files that use it.",
+        command: &["calendar"],
+        args: &[
+            BUILD,
+            opt(
+                "kind",
+                Kind::Str,
+                "--kind",
+                "Only one kind: season, date, event or timer.",
+            ),
+            opt(
+                "rare",
+                Kind::Bool,
+                "--rare",
+                "Only timers with a rare value.",
+            ),
+            opt(
+                "text",
+                Kind::Str,
+                "--text",
+                "Part of a file or row name, or of the description.",
+            ),
+        ],
+    },
+    Tool {
         name: "history",
         description: "One file across every indexed build, oldest first: whether each build has it (file, encrypted, not exported, absent) and what changed between neighbouring builds (added, changed with field rows and string changes, renamed, removed, same). Noise rows are left out unless noise.",
         command: &["history"],

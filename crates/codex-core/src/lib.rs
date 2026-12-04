@@ -3,6 +3,7 @@
 pub mod areacache;
 pub mod assets;
 pub mod badges;
+pub mod calendar;
 pub mod casc;
 pub mod compare;
 pub mod d4data;
