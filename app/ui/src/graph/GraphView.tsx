@@ -221,10 +221,26 @@ function orbFill(c: string): string {
 
 type LabelData =PartialButFor<NodeDisplayData, 'x' | 'y' | 'size' | 'label' | 'color'> & { info?: GraphNode };
 
+/** The theme-dependent colours of the graph. The renderer reads them through a ref, so a theme change recolours the
+ * graph in place instead of rebuilding it (which would drop pins, expansions and the layout). */
+export function graphLook(dark: boolean) {
+  return {
+    dark,
+    backdrop: dark ? BACKDROP.dark : BACKDROP.light,
+    selectRing: dark ? '#ffffff' : '#1c1d22',
+    labelColor: dark ? '#ecedf2' : '#1c1d22',
+    // on a light backdrop the node colours are too pale for thin lines, so links are darker and fuller there
+    linkShade: dark ? 1 : 0.7,
+    linkAlpha: dark ? 0.6 : 0.85,
+  };
+}
+type GraphLook = ReturnType<typeof graphLook>;
+
 /** Labels on a soft pill, so they read over links and other nodes. */
-function labelDrawer(dark: boolean) {
+function labelDrawer(isDark: () => boolean) {
   return (ctx: CanvasRenderingContext2D, data: LabelData, settings: Settings<NodeAttrs, EdgeAttrs>) => {
     if (!data.label) return;
+    const dark = isDark();
     const size = settings.labelSize;
     ctx.font = `${settings.labelWeight} ${size}px ${settings.labelFont}`;
     const w = ctx.measureText(data.label).width;
@@ -241,8 +257,9 @@ function labelDrawer(dark: boolean) {
 
 /** Hover card that follows the theme: the node at its left end, the name, then group and SNO. `onRect` gets where
  * each card was drawn, so the pointer can rest on it. */
-function hoverDrawer(dark: boolean, onRect?: (node: string, rect: PillRect) => void) {
+function hoverDrawer(isDark: () => boolean, onRect?: (node: string, rect: PillRect) => void) {
   return (ctx: CanvasRenderingContext2D, data: LabelData, settings: Settings<NodeAttrs, EdgeAttrs>) => {
+    const dark = isDark();
     const size = settings.labelSize;
     const title = data.label ?? '';
     const info = data.info;
@@ -483,6 +500,7 @@ export function GraphView({
   const containerRef = useRef<HTMLDivElement>(null);
   const graphRef = useRef<Graph<NodeAttrs, EdgeAttrs> | null>(null);
   const rendererRef = useRef<Sigma<NodeAttrs, EdgeAttrs> | null>(null);
+  const lookRef = useRef<GraphLook>(graphLook(dark));
   const hoveredRef = useRef<string | null>(null);
   const selectedRef = useRef<string | null>(null);
   const stopLayoutRef = useRef<(() => void) | null>(null);
@@ -571,11 +589,8 @@ export function GraphView({
     const pillRects = new Map<string, PillRect>();
     // Nodes are shaded orbs with a glow and links are curves blending from the source's colour to the target's
     // (programs.ts). Colours passed to WebGL stay opaque; the programs handle their own translucency.
-    const backdrop = dark ? BACKDROP.dark : BACKDROP.light;
-    const selectRing = dark ? '#ffffff' : '#1c1d22';
-    // on a light backdrop the node colours are too pale for thin lines, so links are darker and fuller there
-    const linkShade = dark ? 1 : 0.7;
-    const linkAlpha = dark ? 0.6 : 0.85;
+    const look = lookRef;
+    const isDark = () => look.current.dark;
     const renderer = new Sigma<NodeAttrs, EdgeAttrs>(graph, container, {
       nodeProgramClasses: { orb: NodeOrbProgram },
       edgeProgramClasses: { curve: EdgeCurveProgram },
@@ -587,15 +602,15 @@ export function GraphView({
       labelFont: FONT,
       labelSize: 12,
       labelWeight: '500',
-      labelColor: { color: dark ? '#ecedf2' : '#1c1d22' },
+      labelColor: { color: look.current.labelColor },
       labelRenderedSizeThreshold: 9,
       labelDensity: 0.5,
       labelGridCellSize: 150,
       minEdgeThickness: 1,
       minCameraRatio: 0.02,
       maxCameraRatio: 8,
-      defaultDrawNodeLabel: labelDrawer(dark),
-      defaultDrawNodeHover: hoverDrawer(dark, (node, rect) => pillRects.set(node, rect)),
+      defaultDrawNodeLabel: labelDrawer(isDark),
+      defaultDrawNodeHover: hoverDrawer(isDark, (node, rect) => pillRects.set(node, rect)),
       nodeReducer: (node, attrs) => {
         const focus = hoveredRef.current ?? selectedRef.current;
         const out: Partial<NodeDisplayData> & NodeAttrs = { ...attrs };
@@ -617,7 +632,7 @@ export function GraphView({
         if (node === hoveredRef.current) out.highlighted = true;
         if (node === selectedRef.current) {
           out.highlighted = true;
-          out.ring = selectRing;
+          out.ring = look.current.selectRing;
           out.glow = 1;
         }
         if (onChain || !focus) return out;
@@ -633,7 +648,7 @@ export function GraphView({
           if (graph.degree(focus) <= 40) out.forceLabel = true;
           return out;
         }
-        out.color = blend(attrs.color, backdrop, 0.8);
+        out.color = blend(attrs.color, look.current.backdrop, 0.8);
         out.glow = 0;
         out.ring = undefined;
         out.label = '';
@@ -642,7 +657,10 @@ export function GraphView({
       },
       edgeReducer: (edge, attrs) => {
         const focus = hoveredRef.current ?? selectedRef.current;
-        const out = { ...attrs, alpha: linkAlpha, shade: linkShade } as EdgeAttrs & { hidden?: boolean; zIndex?: number };
+        const out = { ...attrs, alpha: look.current.linkAlpha, shade: look.current.linkShade } as EdgeAttrs & {
+          hidden?: boolean;
+          zIndex?: number;
+        };
         if (pathRef.current?.edges.has(edge)) {
           // The chain stays on show whatever is selected.
           out.color = PATH_COLOR;
@@ -774,9 +792,20 @@ export function GraphView({
       rendererRef.current = null;
       graphRef.current = null;
     };
-    // toggleExpand reads refs only; leaving it out avoids rebuilding the renderer.
+    // toggleExpand reads refs only, and the theme comes through lookRef; leaving them out avoids rebuilding the
+    // renderer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, dark]);
+  }, [data]);
+
+  // A theme change (Windows switches light/dark on its own schedule) recolours the graph in place.
+  useEffect(() => {
+    if (lookRef.current.dark === dark) return;
+    lookRef.current = graphLook(dark);
+    const renderer = rendererRef.current;
+    if (!renderer) return;
+    renderer.setSetting('labelColor', { color: lookRef.current.labelColor });
+    renderer.refresh();
+  }, [dark]);
 
   /** Double-click: add the node's neighbours (one level); again: remove what that added. */
   const toggleExpand = useCallback(
