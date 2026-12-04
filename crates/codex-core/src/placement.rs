@@ -579,8 +579,8 @@ fn condition_role(key: &str) -> String {
     }
 }
 
-/// Condition references inside a marker's data (not its prefab internals), by role.
-fn raw_conditions(marker: &Value) -> Vec<(String, i64)> {
+/// Condition references inside a marker's `ptBase` (not its prefab internals), by role.
+fn raw_conditions(base: &Value) -> Vec<(String, i64)> {
     fn walk(v: &Value, key: &str, out: &mut Vec<(String, i64)>) {
         match v {
             Value::Object(m) => {
@@ -605,14 +605,12 @@ fn raw_conditions(marker: &Value) -> Vec<(String, i64)> {
         }
     }
     let mut out = Vec::new();
-    if let Some(base) = marker.get("ptBase") {
-        walk(base, "ptBase", &mut out);
-    }
+    walk(base, "ptBase", &mut out);
     out
 }
 
-/// The first `LockingGizmoData` in a marker: (item count, item, consumed).
-fn raw_lock(marker: &Value) -> Option<(i64, Option<i64>, bool)> {
+/// The first `LockingGizmoData` in a marker's `ptBase`: (item count, item, consumed).
+fn raw_lock(base: &Value) -> Option<(i64, Option<i64>, bool)> {
     fn find(v: &Value) -> Option<&Value> {
         match v {
             Value::Object(m) => {
@@ -627,7 +625,7 @@ fn raw_lock(marker: &Value) -> Option<(i64, Option<i64>, bool)> {
             _ => None,
         }
     }
-    let lock = find(marker.get("ptBase")?)?;
+    let lock = find(base)?;
     let n = |k: &str| lock.get(k).and_then(Value::as_i64);
     Some((
         n("nGizmoLockItemCountRequiredToOperate").unwrap_or(0),
@@ -637,9 +635,8 @@ fn raw_lock(marker: &Value) -> Option<(i64, Option<i64>, bool)> {
     ))
 }
 
-fn raw_links(marker: &Value) -> Vec<i64> {
-    marker
-        .get("ptMarkerLinks")
+fn raw_links(links: Option<&Value>) -> Vec<i64> {
+    links
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
@@ -647,83 +644,194 @@ fn raw_links(marker: &Value) -> Vec<i64> {
         .collect()
 }
 
-/// The gates of marker `nid` in a parsed MarkerSet (`None` when the set has no such marker).
-pub fn marker_gates(conn: &Connection, set: &Value, nid: i64) -> Result<Option<MarkerGates>> {
-    let markers: Vec<&Value> = set
-        .get("tMarkerSet")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .collect();
-    let id = |m: &Value| m.get("nID").and_then(Value::as_i64);
-    let Some(marker) = markers.iter().find(|m| id(m) == Some(nid)) else {
-        return Ok(None);
-    };
-    let targets = |list: Vec<(String, i64)>| -> Result<Vec<(String, Target)>> {
-        let mut out = Vec::new();
-        for (role, sno) in list {
-            if let Some(t) = target_of(conn, sno)? {
-                out.push((role, t));
-            }
-        }
-        Ok(out)
-    };
-    let lock = |m: &Value| -> Result<Option<LockInfo>> {
-        Ok(match raw_lock(m) {
-            Some((count, item, consumed)) => Some(LockInfo {
-                count,
-                item: match item {
-                    Some(i) => target_of(conn, i)?,
-                    None => None,
-                },
-                consumed,
-            }),
-            None => None,
+/// Targets by the role they play (`visibility`, `gizmo`, …).
+type Roles = Vec<(String, Target)>;
+
+/// What gate lookups need of one marker. `ptBase` (the large part) is parsed only for the markers asked about.
+struct GateMarker<'a> {
+    nid: Option<i64>,
+    actor: Option<i64>,
+    links: Vec<i64>,
+    base: GateBase<'a>,
+}
+
+enum GateBase<'a> {
+    Raw(&'a serde_json::value::RawValue),
+    Parsed(&'a Value),
+    None,
+}
+
+impl GateMarker<'_> {
+    fn base(&self) -> Result<Option<std::borrow::Cow<'_, Value>>> {
+        use std::borrow::Cow;
+        Ok(match self.base {
+            GateBase::Raw(raw) => Some(Cow::Owned(serde_json::from_str(raw.get())?)),
+            GateBase::Parsed(v) => Some(Cow::Borrowed(v)),
+            GateBase::None => None,
         })
-    };
-    let mut gates = MarkerGates {
-        conditions: targets(raw_conditions(marker))?,
-        lock: lock(marker)?,
-        links_to: raw_links(marker),
-        ..MarkerGates::default()
-    };
-    // markers linking here, then the ones linking to those
-    let mut wanted = vec![nid];
-    let mut seen = vec![nid];
-    for depth in 1..=LINK_DEPTH {
-        let mut next = Vec::new();
-        for m in &markers {
-            let Some(mid) = id(m) else { continue };
-            if seen.contains(&mid) || !raw_links(m).iter().any(|l| wanted.contains(l)) {
-                continue;
-            }
-            seen.push(mid);
-            next.push(mid);
-            gates.linked_from.push(LinkedMarker {
-                nid: mid,
-                actor: match m.get("snoname").and_then(json_sno) {
-                    Some(a) => target_of(conn, a)?,
-                    None => None,
-                },
-                conditions: targets(raw_conditions(m))?,
-                lock: lock(m)?,
-                depth,
-            });
-        }
-        if next.is_empty() {
-            break;
-        }
-        wanted = next;
     }
-    if let Some(c) = set.get("snoCampaignEnableCondition").and_then(json_sno) {
-        gates.set_condition = target_of(conn, c)?;
-    }
-    gates.layer = set
-        .get("nLabel")
+}
+
+/// A MarkerSet read for gate lookups only: each marker's id, actor and links, with its `ptBase` kept as raw text.
+/// Clicking a marker in a set of tens of MB then builds only the few markers involved instead of the whole set.
+pub struct GateSet<'a> {
+    markers: Vec<GateMarker<'a>>,
+    condition: Option<i64>,
+    layer: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawGateSet<'a> {
+    #[serde(rename = "tMarkerSet", default, borrow)]
+    markers: Option<Vec<Option<RawGateMarker<'a>>>>,
+    #[serde(rename = "snoCampaignEnableCondition", default)]
+    condition: Option<Value>,
+    #[serde(rename = "nLabel", default)]
+    label: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct RawGateMarker<'a> {
+    #[serde(rename = "nID", default)]
+    nid: Option<Value>,
+    #[serde(default)]
+    snoname: Option<Value>,
+    #[serde(rename = "ptMarkerLinks", default)]
+    links: Option<Value>,
+    #[serde(rename = "ptBase", default, borrow)]
+    base: Option<&'a serde_json::value::RawValue>,
+}
+
+fn label_name(label: Option<&Value>) -> Option<String> {
+    label
         .and_then(|l| l.get("name"))
         .and_then(Value::as_str)
-        .map(String::from);
-    Ok(Some(gates))
+        .map(String::from)
+}
+
+impl<'a> GateSet<'a> {
+    /// Reads a MarkerSet's text (a leading BOM is skipped).
+    pub fn parse(text: &'a str) -> Result<GateSet<'a>> {
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+        let raw: RawGateSet<'a> = serde_json::from_str(text)?;
+        Ok(GateSet {
+            markers: raw
+                .markers
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|m| GateMarker {
+                    nid: m.nid.as_ref().and_then(Value::as_i64),
+                    actor: m.snoname.as_ref().and_then(json_sno),
+                    links: raw_links(m.links.as_ref()),
+                    base: m.base.map_or(GateBase::None, GateBase::Raw),
+                })
+                .collect(),
+            condition: raw.condition.as_ref().and_then(json_sno),
+            layer: label_name(raw.label.as_ref()),
+        })
+    }
+
+    /// Reads the same from an already parsed MarkerSet.
+    pub fn from_value(set: &'a Value) -> GateSet<'a> {
+        GateSet {
+            markers: set
+                .get("tMarkerSet")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(|m| GateMarker {
+                    nid: m.get("nID").and_then(Value::as_i64),
+                    actor: m.get("snoname").and_then(json_sno),
+                    links: raw_links(m.get("ptMarkerLinks")),
+                    base: m.get("ptBase").map_or(GateBase::None, GateBase::Parsed),
+                })
+                .collect(),
+            condition: set.get("snoCampaignEnableCondition").and_then(json_sno),
+            layer: label_name(set.get("nLabel")),
+        }
+    }
+
+    /// The gates of marker `nid` (`None` when the set has no such marker).
+    pub fn gates(&self, conn: &Connection, nid: i64) -> Result<Option<MarkerGates>> {
+        let Some(marker) = self.markers.iter().find(|m| m.nid == Some(nid)) else {
+            return Ok(None);
+        };
+        let targets = |list: Vec<(String, i64)>| -> Result<Roles> {
+            let mut out = Vec::new();
+            for (role, sno) in list {
+                if let Some(t) = target_of(conn, sno)? {
+                    out.push((role, t));
+                }
+            }
+            Ok(out)
+        };
+        // conditions and lock of one marker
+        let read = |m: &GateMarker| -> Result<(Roles, Option<LockInfo>)> {
+            let Some(base) = m.base()? else {
+                return Ok((Vec::new(), None));
+            };
+            let lock = match raw_lock(&base) {
+                Some((count, item, consumed)) => Some(LockInfo {
+                    count,
+                    item: match item {
+                        Some(i) => target_of(conn, i)?,
+                        None => None,
+                    },
+                    consumed,
+                }),
+                None => None,
+            };
+            Ok((targets(raw_conditions(&base))?, lock))
+        };
+        let (conditions, lock) = read(marker)?;
+        let mut gates = MarkerGates {
+            conditions,
+            lock,
+            links_to: marker.links.clone(),
+            ..MarkerGates::default()
+        };
+        // markers linking here, then the ones linking to those
+        let mut wanted = vec![nid];
+        let mut seen = vec![nid];
+        for depth in 1..=LINK_DEPTH {
+            let mut next = Vec::new();
+            for m in &self.markers {
+                let Some(mid) = m.nid else { continue };
+                if seen.contains(&mid) || !m.links.iter().any(|l| wanted.contains(l)) {
+                    continue;
+                }
+                seen.push(mid);
+                next.push(mid);
+                let (conditions, lock) = read(m)?;
+                gates.linked_from.push(LinkedMarker {
+                    nid: mid,
+                    actor: match m.actor {
+                        Some(a) => target_of(conn, a)?,
+                        None => None,
+                    },
+                    conditions,
+                    lock,
+                    depth,
+                });
+            }
+            if next.is_empty() {
+                break;
+            }
+            wanted = next;
+        }
+        if let Some(c) = self.condition {
+            gates.set_condition = target_of(conn, c)?;
+        }
+        gates.layer = self.layer.clone();
+        Ok(Some(gates))
+    }
+}
+
+/// The gates of marker `nid` in a parsed MarkerSet (`None` when the set has no such marker). With only the file's
+/// text at hand, [`GateSet::parse`] is much cheaper than parsing the whole set.
+pub fn marker_gates(conn: &Connection, set: &Value, nid: i64) -> Result<Option<MarkerGates>> {
+    GateSet::from_value(set).gates(conn, nid)
 }
 
 /// A parsed `global_markers` with the path, size and timestamp it was read from.
@@ -867,10 +975,9 @@ pub fn placements(
             let read = src.read(&relpath).and_then(|bytes| {
                 let mut markers = markers_placing(&bytes, sno_id)?;
                 if !markers.is_empty() {
-                    let body = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
-                    let doc: Value = serde_json::from_slice(body)?;
+                    let set = GateSet::parse(std::str::from_utf8(&bytes)?)?;
                     for m in &mut markers {
-                        m.gates = marker_gates(conn, &doc, m.nid)?.filter(|g| !g.is_empty());
+                        m.gates = set.gates(conn, m.nid)?.filter(|g| !g.is_empty());
                     }
                 }
                 Ok(markers)

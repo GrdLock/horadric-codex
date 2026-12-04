@@ -504,4 +504,26 @@ fn marker_gates_follow_links_back() {
     let seven = placement::marker_gates(&conn, &set, 7).unwrap().unwrap();
     assert_eq!(seven.links_to, [8]);
     assert!(placement::marker_gates(&conn, &set, 99).unwrap().is_none());
+
+    // read from the text (ptBase parsed only for the markers involved): the same answers
+    let text = format!("\u{feff}{}", serde_json::to_string_pretty(&set).unwrap());
+    let lean = placement::GateSet::parse(&text).unwrap();
+    for nid in [6, 7, 8, 99] {
+        let a = serde_json::to_value(placement::marker_gates(&conn, &set, nid).unwrap()).unwrap();
+        let b = serde_json::to_value(lean.gates(&conn, nid).unwrap()).unwrap();
+        assert_eq!(a, b, "marker {nid}");
+    }
+    // odd shapes are skipped the way the parsed path skips them, not refused
+    let odd = r#"{"tMarkerSet": [null, {"nID": 1.5, "ptBase": null}, {"nID": 3, "ptMarkerLinks": null}], "nLabel": null}"#;
+    let odd = placement::GateSet::parse(odd).unwrap();
+    assert!(odd.gates(&conn, 1).unwrap().is_none());
+    let three = odd.gates(&conn, 3).unwrap().unwrap();
+    assert!(three.conditions.is_empty() && three.links_to.is_empty() && three.layer.is_none());
+    assert!(
+        placement::GateSet::parse(r#"{"tMarkerSet": null}"#)
+            .unwrap()
+            .gates(&conn, 1)
+            .unwrap()
+            .is_none()
+    );
 }

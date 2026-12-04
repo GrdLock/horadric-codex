@@ -956,9 +956,9 @@ async fn marker_gates(
         let (conn, root) = open_build(&build_id)?;
         let file = file_of(&conn, sno)?;
         let doc = docs.open(&root, &file.relpath).map_err(anyhow_err)?;
-        let value: serde_json::Value =
-            serde_json::from_str(doc.text()).map_err(|e| anyhow_err(e.into()))?;
-        placement::marker_gates(&conn, &value, nid).map_err(anyhow_err)
+        placement::GateSet::parse(doc.text())
+            .and_then(|set| set.gates(&conn, nid))
+            .map_err(anyhow_err)
     })
     .await
 }

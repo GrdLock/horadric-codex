@@ -981,8 +981,8 @@ fn run(cli: Cli) -> Result<String> {
                                 }
                                 p
                             } else if let Some(nid) = marker {
-                                let value: serde_json::Value = serde_json::from_str(doc.text())?;
-                                gates = codex_core::placement::marker_gates(&conn, &value, nid)?;
+                                gates = codex_core::placement::GateSet::parse(doc.text())?
+                                    .gates(&conn, nid)?;
                                 doc.find_marker(nid)?
                                     .with_context(|| format!("no marker #{nid} in this file"))?
                             } else if let Some(p) = &path {
