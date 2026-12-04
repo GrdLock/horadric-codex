@@ -286,9 +286,7 @@ pub fn save(home: &Path, settings: &NoiseSettings) -> Result<NoiseRules> {
         }
     } else {
         std::fs::create_dir_all(home)?;
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_string_pretty(&s)?)?;
-        std::fs::rename(&tmp, &path)?;
+        crate::util::write_atomic(&path, serde_json::to_string_pretty(&s)?.as_bytes())?;
     }
     let rules = NoiseRules::from_settings(&s);
     if Some(home) == paths::app_data_dir().as_deref() {

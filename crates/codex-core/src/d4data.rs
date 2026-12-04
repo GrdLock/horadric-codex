@@ -359,11 +359,7 @@ fn read_registry(home: &Path) -> Registry {
 
 fn write_registry(home: &Path, reg: &Registry) -> Result<()> {
     std::fs::create_dir_all(home)?;
-    let path = home.join(REGISTRY_FILE);
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(reg)?)?;
-    std::fs::rename(&tmp, &path)?;
-    Ok(())
+    crate::util::write_atomic(&home.join(REGISTRY_FILE), &serde_json::to_vec_pretty(reg)?)
 }
 
 /// Clones this app made, in the order they were made.
@@ -380,6 +376,7 @@ pub fn made_by_app(home: &Path, folder: &Path) -> bool {
 }
 
 fn remember(home: &Path, folder: &Path) -> Result<()> {
+    let _lock = crate::util::lock_file(&home.join(REGISTRY_FILE));
     let mut reg = read_registry(home);
     if !reg.clones.iter().any(|c| key(Path::new(c)) == key(folder)) {
         reg.clones.push(folder.display().to_string());
@@ -389,6 +386,7 @@ fn remember(home: &Path, folder: &Path) -> Result<()> {
 }
 
 fn forget(home: &Path, folder: &Path) -> Result<()> {
+    let _lock = crate::util::lock_file(&home.join(REGISTRY_FILE));
     let mut reg = read_registry(home);
     let k = key(folder);
     reg.clones.retain(|c| key(Path::new(c)) != k);

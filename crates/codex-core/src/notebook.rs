@@ -177,10 +177,7 @@ pub fn save(home: &Path, id: &str, notebook: &Value) -> Result<()> {
     }
     std::fs::create_dir_all(dir(home))?;
     let text = serde_json::to_string(notebook)?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, &text)?;
-    std::fs::rename(&tmp, &path)?;
-    Ok(())
+    crate::util::write_atomic(&path, text.as_bytes())
 }
 
 /// Deletes a notebook and its images.

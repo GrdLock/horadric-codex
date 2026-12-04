@@ -1,7 +1,10 @@
+use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Condvar, Mutex, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 
 /// `root` joined with a relative path from the index; refuses anything that could leave `root`.
 pub fn inside(root: &Path, relpath: &str) -> Result<PathBuf> {
@@ -106,9 +109,110 @@ pub fn slugify(text: &str) -> String {
     if out.is_empty() { "build".into() } else { out }
 }
 
+/// Writes a file whole: first to a temp file next to it, named so no other write uses it, then renamed over the
+/// target. A reader never sees half a file, and two writes of the same file at once never share a temp file (the last
+/// rename wins).
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let name = path
+        .file_name()
+        .with_context(|| format!("no file name in {}", path.display()))?;
+    let tmp = path.with_file_name(format!(
+        "{}.{}-{}.tmp",
+        name.to_string_lossy(),
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let written = std::fs::write(&tmp, bytes)
+        .with_context(|| format!("writing {}", tmp.display()))
+        .and_then(|()| {
+            // Windows refuses a rename over a file that another rename is replacing at that moment; try again shortly.
+            let mut attempt = 0;
+            loop {
+                match std::fs::rename(&tmp, path) {
+                    Ok(()) => return Ok(()),
+                    Err(_) if attempt < 10 => {
+                        attempt += 1;
+                        std::thread::sleep(Duration::from_millis(10 * attempt));
+                    }
+                    Err(e) => return Err(e).with_context(|| format!("saving {}", path.display())),
+                }
+            }
+        });
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
+}
+
+static HELD: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+static RELEASED: Condvar = Condvar::new();
+
+/// Held while a settings file is read, changed and written back, so two changes made at once (two windows, a quick
+/// double click) don't overwrite each other. Covers this process only. Not re-entrant: take it once per change.
+pub struct FileLock(String);
+
+pub fn lock_file(path: &Path) -> FileLock {
+    let key = path_key(path);
+    let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    while held.contains(&key) {
+        held = RELEASED.wait(held).unwrap_or_else(PoisonError::into_inner);
+    }
+    held.insert(key.clone());
+    FileLock(key)
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        HELD.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.0);
+        RELEASED.notify_all();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn writes_at_once_never_share_a_temp_file_and_locked_changes_all_land() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        write_atomic(&path, b"0").unwrap();
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| {
+                    for _ in 0..25 {
+                        let _lock = lock_file(&path);
+                        let n: u32 = std::fs::read_to_string(&path).unwrap().parse().unwrap();
+                        write_atomic(&path, (n + 1).to_string().as_bytes()).unwrap();
+                    }
+                });
+            }
+            // unlocked whole-file writes alongside: each lands whole
+            for i in 0..4 {
+                let other = dir.path().join("layout.json");
+                s.spawn(move || {
+                    for j in 0..25 {
+                        write_atomic(&other, format!("{{\"w\":{i},\"n\":{j}}}").as_bytes())
+                            .unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "200");
+        let other: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join("layout.json")).unwrap())
+                .unwrap();
+        assert_eq!(other["n"], 24);
+        let left: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".tmp"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
 
     #[test]
     fn inside_refuses_escapes() {

@@ -252,6 +252,7 @@ pub fn set_override(
 ) -> Result<()> {
     let key = key.trim();
     anyhow::ensure!(!key.is_empty() && key.len() <= 120, "enum names need a key");
+    let _lock = crate::util::lock_file(&overrides_path(home));
     let mut ov = read_overrides(home)?;
     let name = name.map(str::trim).filter(|n| !n.is_empty());
     match name {
@@ -278,11 +279,10 @@ pub fn set_override(
         }
     }
     std::fs::create_dir_all(home)?;
-    let path = overrides_path(home);
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(&ov)?)?;
-    std::fs::rename(&tmp, &path)?;
-    Ok(())
+    crate::util::write_atomic(
+        &overrides_path(home),
+        serde_json::to_string_pretty(&ov)?.as_bytes(),
+    )
 }
 
 #[cfg(test)]

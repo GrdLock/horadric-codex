@@ -73,8 +73,7 @@ pub fn load(home: &Path) -> UpdateState {
 
 pub fn save(home: &Path, state: &UpdateState) -> Result<()> {
     std::fs::create_dir_all(home)?;
-    std::fs::write(home.join(FILE), serde_json::to_vec_pretty(state)?)?;
-    Ok(())
+    crate::util::write_atomic(&home.join(FILE), &serde_json::to_vec_pretty(state)?)
 }
 
 /// A version as major.minor.patch plus optional pre-release identifiers ("v0.2.0-beta.1").

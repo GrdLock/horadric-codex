@@ -76,9 +76,7 @@ impl AreaCache {
             .with_context(|| format!("creating {}", self.dir.display()))?;
         let bytes = encode(area)?;
         let path = self.path(key);
-        let tmp = self.dir.join(format!("{key}.tmp"));
-        fs::write(&tmp, &bytes).with_context(|| format!("writing {}", tmp.display()))?;
-        fs::rename(&tmp, &path).with_context(|| format!("saving {}", path.display()))?;
+        crate::util::write_atomic(&path, &bytes)?;
         self.trim();
         Ok(())
     }

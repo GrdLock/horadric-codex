@@ -64,14 +64,10 @@ pub fn read_watch_lists(home: &Path) -> Result<Vec<WatchList>> {
 
 fn write_watch_lists(home: &Path, lists: Vec<WatchList>) -> Result<()> {
     std::fs::create_dir_all(home)?;
-    let path = home.join(WATCH_FILE);
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(
-        &tmp,
-        serde_json::to_string_pretty(&WatchSettings { lists })?,
-    )?;
-    std::fs::rename(&tmp, &path)?;
-    Ok(())
+    crate::util::write_atomic(
+        &home.join(WATCH_FILE),
+        serde_json::to_string_pretty(&WatchSettings { lists })?.as_bytes(),
+    )
 }
 
 /// Adds or replaces the list called `name`, or removes it when `pattern` is `None`.
@@ -80,6 +76,7 @@ pub fn set_watch_list(home: &Path, name: &str, pattern: Option<&str>) -> Result<
     if name.is_empty() {
         bail!("a watch list needs a name");
     }
+    let _lock = crate::util::lock_file(&home.join(WATCH_FILE));
     let mut lists = read_watch_lists(home)?;
     match pattern.map(str::trim) {
         Some(p) => {

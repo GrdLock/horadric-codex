@@ -111,15 +111,15 @@ pub fn read_settings(home: &Path) -> Result<MapSettings> {
 
 fn write_settings(home: &Path, settings: &MapSettings) -> Result<()> {
     std::fs::create_dir_all(home)?;
-    let path = home.join(SETTINGS_FILE);
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(settings)?)?;
-    std::fs::rename(&tmp, &path)?;
-    Ok(())
+    crate::util::write_atomic(
+        &home.join(SETTINGS_FILE),
+        serde_json::to_string_pretty(settings)?.as_bytes(),
+    )
 }
 
 /// Remembers `install` for `build_id`, or forgets the choice with `None` (auto-detect again).
 pub fn set_install(home: &Path, build_id: &str, install: Option<&Path>) -> Result<()> {
+    let _lock = crate::util::lock_file(&home.join(SETTINGS_FILE));
     let mut s = read_settings(home)?;
     match install {
         Some(p) => {

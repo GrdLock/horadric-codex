@@ -1116,10 +1116,8 @@ async fn graph_layout_save(build_id: String, sno: i64, layout: serde_json::Value
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(err)?;
         }
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec(&layout).map_err(err)?).map_err(err)?;
-        std::fs::rename(&tmp, &path).map_err(err)?;
-        Ok(())
+        codex_core::util::write_atomic(&path, &serde_json::to_vec(&layout).map_err(err)?)
+            .map_err(anyhow_err)
     })
     .await
 }
