@@ -23,6 +23,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       'Detective → Server text: lines in free-standing string lists with how many files use each one, the first build that has it, and filters for no sender, blank templates and new lines.',
       'Detective → Calendar: season tests, files and rows named after days, dates and events, and variables with unusual reset timers, with what each one switches on.',
       'Detective → Emotes: quest steps that wait for an emote, where to stand (with a map button) and what happens next, plus steps unlocked by emote conditions.',
+      "Detective → Dormant interactables: placed gizmos, portals and global markers that wait on a condition, each with a verdict (can't be met yet, season or date, the server decides, nothing rules it out) and its evidence.",
     ],
     improved: [
       'Compares redo their field diffs on their own after the noise rules change.',

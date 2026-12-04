@@ -115,6 +115,25 @@ those variables.
 When no quest step waits for an emote and no file holds its name's hash, the page says so: reactions to it from
 animals or townspeople, if any, aren't in the game files.
 
+## Dormant interactables
+
+**Dormant interactables** lists things already placed in the world that wait on a condition: every gizmo, portal or
+global marker with a gizmo, visibility or enable condition (or a layer that only shows under one). Each row shows what
+it is, where it stands (with a map button), each condition in plain English, and a **verdict** with its evidence:
+
+| Verdict | Means |
+|---|---|
+| **Can't be met yet** | The game files rule it out. Example: the condition needs a keyed dungeon to be active in a world that no key list holds. This is an inference, and the evidence says which list was checked. |
+| **Depends on the season or date** | A season test, or a state named after a day or an event (judged by name only). |
+| **The server decides** | A variable, quest state or world state the client doesn't set. The files can't tell whether it is ever met. |
+| **Nothing in the client rules it out** | Every test is about the player or the game (world tier, level, a public game). The client can rule things out but can't prove a thing can be met, so this isn't a promise. |
+
+When a row has several conditions, the strictest verdict wins. The tabs show how many rows each verdict holds.
+Pick an older build under **New since** and switch on **Only new** to see rows whose marker set, actor or condition
+wasn't in that build, or narrow the list to one of your watch lists.
+
+The first visit reads every marker set that has a gated marker, which takes a few seconds (longer on a cold disk).
+
 ## Dangling references
 
 **Dangling references** lists the files this build references but doesn't export, most referenced first, by status

@@ -227,6 +227,31 @@ enum Command {
         #[arg(long)]
         remove: Option<String>,
     },
+    /// Dormant interactables: placed markers and global markers gated by a condition, each with a verdict (open,
+    /// blocked, season, server) and its evidence.
+    Dormant {
+        #[arg(long)]
+        build: Option<String>,
+        /// Mark rows new since this older build.
+        #[arg(long)]
+        vs: Option<String>,
+        /// Only one verdict: open, blocked, season or server.
+        #[arg(long)]
+        verdict: Option<String>,
+        /// Only rows new since --vs.
+        #[arg(long)]
+        new: bool,
+        /// Only rows whose actor, marker set or a condition matches this watch list (its name).
+        #[arg(long)]
+        watch: Option<String>,
+        /// Part of an actor, marker set or condition name.
+        #[arg(long)]
+        text: Option<String>,
+        #[arg(long, default_value_t = 200)]
+        limit: usize,
+        #[arg(long, default_value_t = 0)]
+        offset: usize,
+    },
     /// Emote responders: quest steps that wait for an emote, where to stand and what happens next.
     Emotes {
         #[arg(long)]
@@ -1395,6 +1420,51 @@ fn run(cli: Cli) -> Result<String> {
                 build.as_deref(),
                 vs.as_deref(),
             )?)?
+        }
+        Command::Dormant {
+            build,
+            vs,
+            verdict,
+            new,
+            watch,
+            text,
+            limit,
+            offset,
+        } => {
+            use codex_core::dormant;
+            let (b, conn) = open_build(build.as_deref())?;
+            let root = src(&b)?;
+            let home = paths::app_data_dir();
+            let enums = EnumTable::load(home.as_deref(), Some(&root));
+            let older = match vs.as_deref() {
+                Some(k) => Some(open_build(Some(k))?),
+                None => None,
+            };
+            let verdict = match verdict.as_deref() {
+                Some(v) => Some(dormant::Verdict::parse(v).with_context(|| {
+                    format!("unknown verdict {v}: use open, blocked, season or server")
+                })?),
+                None => None,
+            };
+            let pattern = match watch.as_deref() {
+                Some(name) => {
+                    let home = home.as_deref().context("can't find the app data folder")?;
+                    let list = reports::read_watch_lists(home)?
+                        .into_iter()
+                        .find(|l| l.name.eq_ignore_ascii_case(name))
+                        .with_context(|| format!("no watch list called {name}"))?;
+                    Some(reports::compile(&list.pattern)?)
+                }
+                None => None,
+            };
+            let mut r = dormant::report(
+                &conn,
+                &root,
+                &enums,
+                older.as_ref().map(|(ob, oc)| (ob.label.as_str(), oc)),
+            )?;
+            dormant::filter(&mut r, verdict, new, pattern.as_ref(), text.as_deref());
+            serde_json::to_string_pretty(&dormant::page(r, offset, limit))?
         }
         Command::Emotes { build, text } => {
             let (b, conn) = open_build(build.as_deref())?;

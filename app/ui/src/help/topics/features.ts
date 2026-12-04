@@ -87,4 +87,22 @@ export const FEATURE_TOPICS: Record<string, HelpTopic> = {
     ],
     tryThis: { text: 'Click New tripwire and pick "the logic of" for a quest.', target: 'tripwires-new' },
   },
+  'detective.dormant': {
+    title: 'Dormant interactables',
+    looking: [
+      'Placed [[gizmo|gizmos]], portals and [[globalmarker|global markers]] that wait on a [[condition]].',
+      'A verdict for each, with the evidence behind it.',
+    ],
+    can: [
+      'Pick a verdict with the tabs.',
+      'Show only rows new since an older build, or only names on a [[watchlist|watch list]].',
+      'Open the map at the spot, or click a name to open its file.',
+    ],
+    tells: [
+      `"Can't be met yet": the files rule it out, like a keyed dungeon test for an invented Test_World no key list holds.`,
+      `"The server decides": a variable or state the client never sets.`,
+      '"Nothing in the client rules it out": only player or game tests. Not a promise.',
+    ],
+    tryThis: { text: `Click the "Can't be met yet" tab and read why each row is there.`, target: 'dormant-verdicts' },
+  },
 };

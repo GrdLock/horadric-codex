@@ -50,6 +50,7 @@ import { Variables } from './detective/Variables';
 import { ServerText } from './detective/ServerText';
 import { Calendar } from './detective/Calendar';
 import { Emotes } from './detective/Emotes';
+import { Dormant } from './detective/Dormant';
 import { Tripwires } from './detective/Tripwires';
 
 export { DETECTIVE_TOOLS, type DetectiveTool };
@@ -79,17 +80,24 @@ export interface DetectiveSearch {
   quest?: string;
   /** Triggers: only callbacks new or changed since this build. */
   since?: string;
+  /** Dormant: one verdict. */
+  verdict?: string;
+  /** Dormant: a watch list's name. */
+  watch?: string;
+  /** Dormant: only rows new since vs. */
+  fresh?: boolean;
 }
 
 export function validateDetectiveSearch(search: Record<string, unknown>): DetectiveSearch {
   const out: DetectiveSearch = {};
   if (DETECTIVE_TOOLS.includes(search.tool as DetectiveTool)) out.tool = search.tool as DetectiveTool;
-  for (const k of ['build', 'key', 'vs', 'value', 'group', 'status', 'text', 'events', 'param', 'quest', 'since'] as const) {
+  for (const k of ['build', 'key', 'vs', 'value', 'group', 'status', 'text', 'events', 'param', 'quest', 'since', 'verdict', 'watch'] as const) {
     const v = search[k];
     if (typeof v === 'string' && v) out[k] = v;
     else if (typeof v === 'number') out[k] = String(v);
   }
   if (search.all === true || search.all === 'true') out.all = true;
+  if (search.fresh === true || search.fresh === 'true') out.fresh = true;
   return out;
 }
 
@@ -922,6 +930,7 @@ export function DetectivePage() {
         {tool === 'servertext' && <ServerText {...props} builds={ready} />}
         {tool === 'calendar' && <Calendar {...props} />}
         {tool === 'emotes' && <Emotes {...props} />}
+        {tool === 'dormant' && <Dormant {...props} builds={ready} />}
         {tool === 'tripwires' && <Tripwires build={props.build} />}
         {tool === 'dangling' && <Dangling {...props} />}
         {tool === 'orphans' && <Orphans {...props} />}

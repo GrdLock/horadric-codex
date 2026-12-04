@@ -2050,6 +2050,71 @@ export interface EmotesReport {
   elapsedMs: number;
 }
 
+export type DormantVerdict = 'open' | 'blocked' | 'season' | 'server';
+
+export interface DormantGate {
+  /** gizmo, visibility, enable, usable, layer… */
+  role: string;
+  condition: RefTarget;
+  text: string;
+  judged: { verdict: DormantVerdict; evidence: string[] };
+}
+
+export interface DormantRow {
+  /** marker (in a marker set) or global (a global_markers entry). */
+  source: 'marker' | 'global';
+  actor: RefTarget | null;
+  actorType: string | null;
+  markerSet: RefTarget | null;
+  nid: number | null;
+  /** Position in global_markers (#N). */
+  index: number | null;
+  data: string | null;
+  world: RefTarget | null;
+  levelArea: RefTarget | null;
+  pos: [number, number, number] | null;
+  gates: DormantGate[];
+  verdict: DormantVerdict;
+  evidence: string[];
+  /** The marker set, the actor or a condition isn't in the older build. */
+  new: boolean;
+}
+
+export interface DormantPage {
+  rows: DormantRow[];
+  total: number;
+  /** Rows per verdict, after every filter but the verdict. */
+  counts: Partial<Record<DormantVerdict, number>>;
+  setsRead: number;
+  setsSkipped: number;
+  vs: string | null;
+  elapsedMs: number;
+}
+
+export interface DormantQuery {
+  vs?: string;
+  verdict?: DormantVerdict;
+  newOnly?: boolean;
+  watch?: string;
+  text?: string;
+  offset?: number;
+  limit?: number;
+}
+
+export async function detectiveDormant(buildId: string, q: DormantQuery): Promise<DormantPage> {
+  requireTauri();
+  return invoke<DormantPage>('detective_dormant', {
+    buildId,
+    vs: q.vs ?? null,
+    verdict: q.verdict ?? null,
+    newOnly: q.newOnly ?? false,
+    watch: q.watch ?? null,
+    text: q.text ?? null,
+    offset: q.offset ?? null,
+    limit: q.limit ?? null,
+  });
+}
+
 export async function detectiveEmotes(buildId: string): Promise<EmotesReport> {
   requireTauri();
   return invoke<EmotesReport>('detective_emotes', { buildId });

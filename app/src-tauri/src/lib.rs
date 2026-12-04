@@ -1654,6 +1654,98 @@ async fn detective_calendar(build_id: String) -> CmdResult<codex_core::calendar:
     .await
 }
 
+type DormantKey = (String, Option<i64>, Option<String>, Option<i64>);
+/// The last dormant report, so filters and pages don't re-read every marker set.
+static DORMANT: std::sync::Mutex<Option<(DormantKey, codex_core::dormant::DormantReport)>> =
+    std::sync::Mutex::new(None);
+
+/// Placed markers waiting on a condition, each with a verdict (Detective → Dormant).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn detective_dormant(
+    build_id: String,
+    vs: Option<String>,
+    verdict: Option<String>,
+    new_only: bool,
+    watch: Option<String>,
+    text: Option<String>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+) -> CmdResult<codex_core::dormant::DormantPage> {
+    use codex_core::dormant;
+    blocking(move || {
+        let dir = builds_dir()?;
+        let stamp = |id: &str| -> CmdResult<Option<i64>> {
+            Ok(registry::info(&dir, checked_id(id)?)
+                .map_err(anyhow_err)?
+                .indexed_at)
+        };
+        let key: DormantKey = (
+            build_id.clone(),
+            stamp(&build_id)?,
+            vs.clone(),
+            match vs.as_deref() {
+                Some(v) => stamp(v)?,
+                None => None,
+            },
+        );
+        let cached = DORMANT.lock().ok().and_then(|c| {
+            c.as_ref()
+                .filter(|(k, _)| *k == key)
+                .map(|(_, r)| r.clone())
+        });
+        let mut r = match cached {
+            Some(r) => r,
+            None => {
+                let (conn, src) = open_build(&build_id)?;
+                let home = paths::app_data_dir();
+                let enums = EnumTable::load(home.as_deref(), Some(&src));
+                let older = match vs.as_deref() {
+                    Some(v) => {
+                        let label = registry::info(&dir, checked_id(v)?)
+                            .map_err(anyhow_err)?
+                            .label;
+                        Some((label, open_build(v)?.0))
+                    }
+                    None => None,
+                };
+                let r = dormant::report(
+                    &conn,
+                    &src,
+                    &enums,
+                    older.as_ref().map(|(l, c)| (l.as_str(), c)),
+                )
+                .map_err(anyhow_err)?;
+                if let Ok(mut c) = DORMANT.lock() {
+                    *c = Some((key, r.clone()));
+                }
+                r
+            }
+        };
+        let pattern = match watch.as_deref() {
+            Some(name) => {
+                let home = paths::app_data_dir().ok_or("no app data folder")?;
+                let list = codex_core::reports::read_watch_lists(&home)
+                    .map_err(anyhow_err)?
+                    .into_iter()
+                    .find(|l| l.name == name)
+                    .ok_or_else(|| format!("no watch list called {name}"))?;
+                Some(codex_core::reports::compile(&list.pattern).map_err(anyhow_err)?)
+            }
+            None => None,
+        };
+        dormant::filter(
+            &mut r,
+            verdict.as_deref().and_then(dormant::Verdict::parse),
+            new_only,
+            pattern.as_ref(),
+            text.as_deref(),
+        );
+        Ok(dormant::page(r, offset.unwrap_or(0), limit.unwrap_or(200)))
+    })
+    .await
+}
+
 /// Quest steps that wait for an emote (Detective → Emotes).
 #[tauri::command]
 async fn detective_emotes(build_id: String) -> CmdResult<codex_core::emotes::EmotesReport> {
@@ -2465,6 +2557,7 @@ pub fn run() {
             detective_server_text,
             detective_calendar,
             detective_emotes,
+            detective_dormant,
             tripwires_check,
             tripwire_capture,
             tripwire_evaluate,

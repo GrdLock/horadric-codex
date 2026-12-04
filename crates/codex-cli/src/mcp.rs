@@ -697,6 +697,46 @@ const TOOLS: &[Tool] = &[
         ],
     },
     Tool {
+        name: "dormant",
+        description: "Dormant interactables: every placed marker (gizmo, portal, ...) and global marker gated by a condition (gizmo, visibility, enable, layer), with the condition in plain English and a verdict with its evidence: open (nothing in the client rules it out), blocked (the client data rules it out, e.g. a keyed dungeon test for a world in no key list; inferred), season (depends on the season or date) or server (a variable or state the client doesn't set). counts are per verdict after the other filters.",
+        command: &["dormant"],
+        args: &[
+            BUILD,
+            opt(
+                "vs",
+                Kind::Str,
+                "--vs",
+                "An older build: rows whose marker set, actor or a condition is missing there are marked new.",
+            ),
+            opt(
+                "verdict",
+                Kind::Str,
+                "--verdict",
+                "Only one verdict: open, blocked, season or server.",
+            ),
+            opt("new", Kind::Bool, "--new", "Only rows new since vs."),
+            opt(
+                "watch",
+                Kind::Str,
+                "--watch",
+                "Only rows whose actor, marker set or a condition matches this watch list (by name).",
+            ),
+            opt(
+                "text",
+                Kind::Str,
+                "--text",
+                "Part of an actor, marker set or condition name.",
+            ),
+            opt(
+                "limit",
+                Kind::Int,
+                "--limit",
+                "Rows to return (default 200).",
+            ),
+            opt("offset", Kind::Int, "--offset", "Rows to skip."),
+        ],
+    },
+    Tool {
         name: "emotes",
         description: "Emote responders: every Emote with its power and how many quest callbacks wait for it; each responder (a callback waiting for the emote's power) with its quest, where to stand (the marker of the 'marker reached' step in the same phase, its zone and world position) and the phases it leads to; plus callbacks gated by a condition whose name mentions emotes (spelled out). hashRefs counts hash fields holding the emote's name hash.",
         command: &["emotes"],

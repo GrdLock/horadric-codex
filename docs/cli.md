@@ -67,6 +67,7 @@ hcodex variables --flag unread --vs "3.2.4 live" --build "3.3.0 live"  # designe
 hcodex server-text --no-sender --new-since "3.2.4 live" --build "3.3.0 live"  # lines no file sends
 hcodex calendar --kind timer --rare --build "3.3.0 live"                # what depends on the clock
 hcodex emotes --text wave --build "3.3.0 live"                         # quest steps that wait for an emote
+hcodex dormant --verdict blocked --vs "3.2.4 live" --build "3.3.0 live"  # placed things waiting on a condition
 hcodex tripwire                                                        # your tripwires, newest build vs the one before
 hcodex tripwire --add '{"kind":"refCount","file":"Item/Example","rule":{"rule":"zero"}}' --note "why"
 ```

@@ -653,6 +653,25 @@ struct GateMarker<'a> {
     actor: Option<i64>,
     links: Vec<i64>,
     base: GateBase<'a>,
+    /// `transform.wp` (x, y, z), in the set's own coordinates.
+    pos: Option<[f64; 3]>,
+}
+
+fn wp_of(transform: Option<&Value>) -> Option<[f64; 3]> {
+    let wp = transform?.get("wp")?;
+    let c = |k: &str| wp.get(k).and_then(Value::as_f64);
+    Some([c("x")?, c("y")?, c("z")?])
+}
+
+/// A marker with conditions of its own (see [`GateSet::gated`]).
+#[derive(Debug, Clone)]
+pub struct GatedMarker {
+    pub nid: i64,
+    /// What it places (an actor, a prefab set…).
+    pub placed: Option<i64>,
+    /// Condition SNOs by role (`visibility`, `gizmo`, …).
+    pub conditions: Vec<(String, i64)>,
+    pub pos: Option<[f64; 3]>,
 }
 
 enum GateBase<'a> {
@@ -700,6 +719,8 @@ struct RawGateMarker<'a> {
     links: Option<Value>,
     #[serde(rename = "ptBase", default, borrow)]
     base: Option<&'a serde_json::value::RawValue>,
+    #[serde(default)]
+    transform: Option<Value>,
 }
 
 fn label_name(label: Option<&Value>) -> Option<String> {
@@ -725,6 +746,7 @@ impl<'a> GateSet<'a> {
                     actor: m.snoname.as_ref().and_then(json_sno),
                     links: raw_links(m.links.as_ref()),
                     base: m.base.map_or(GateBase::None, GateBase::Raw),
+                    pos: wp_of(m.transform.as_ref()),
                 })
                 .collect(),
             condition: raw.condition.as_ref().and_then(json_sno),
@@ -745,11 +767,42 @@ impl<'a> GateSet<'a> {
                     actor: m.get("snoname").and_then(json_sno),
                     links: raw_links(m.get("ptMarkerLinks")),
                     base: m.get("ptBase").map_or(GateBase::None, GateBase::Parsed),
+                    pos: wp_of(m.get("transform")),
                 })
                 .collect(),
             condition: set.get("snoCampaignEnableCondition").and_then(json_sno),
             layer: label_name(set.get("nLabel")),
         }
+    }
+
+    /// Every marker with conditions of its own, without the database (parses each marker's `ptBase`).
+    pub fn gated(&self) -> Result<Vec<GatedMarker>> {
+        let mut out = Vec::new();
+        for m in &self.markers {
+            let (Some(nid), Some(base)) = (m.nid, m.base()?) else {
+                continue;
+            };
+            let conditions = raw_conditions(&base);
+            if !conditions.is_empty() {
+                out.push(GatedMarker {
+                    nid,
+                    placed: m.actor,
+                    conditions,
+                    pos: m.pos,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// The set's own `snoCampaignEnableCondition` (it gates the whole layer).
+    pub fn set_condition(&self) -> Option<i64> {
+        self.condition
+    }
+
+    /// `nLabel` of the set, e.g. a quest's layer name.
+    pub fn layer(&self) -> Option<&str> {
+        self.layer.as_deref()
     }
 
     /// The gates of marker `nid` (`None` when the set has no such marker).

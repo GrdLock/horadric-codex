@@ -9,6 +9,7 @@ pub mod compare;
 pub mod d4data;
 pub mod detective;
 pub mod doc;
+pub mod dormant;
 pub mod dungeon;
 pub mod dungeontype;
 pub mod emotes;
