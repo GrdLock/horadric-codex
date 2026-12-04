@@ -124,11 +124,13 @@ describe('notebooks page', () => {
     const router = renderAt('/notebooks?id=nb-test-1');
     fireEvent.click(await screen.findByRole('button', { name: 'Delete this notebook' }));
     expect(await screen.findByText('Delete “Lantern notes”?')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Keep it' }));
+    // `hidden`: tabster marks the dialog, or the page behind it, aria-hidden on a timer in jsdom (see quitGuard.test)
+    const hidden = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Keep it', hidden }));
     expect(nbApi.notebookDelete).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete this notebook' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete this notebook', hidden }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete', hidden }));
     await waitFor(() => expect(nbApi.notebookDelete).toHaveBeenCalledWith('nb-test-1'));
     await waitFor(() => expect(router.state.location.search).toEqual({}));
     expect(nbApi.notebookSave).not.toHaveBeenCalled();
