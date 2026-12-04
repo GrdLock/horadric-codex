@@ -16,7 +16,7 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # First, so nothing else runs if game data slipped in.
       - name: Guard (no game data in the repo)
@@ -27,7 +27,7 @@ jobs:
         shell: pwsh
         run: ./scripts/guard.tests.ps1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -35,17 +35,26 @@ jobs:
       - name: Install UI dependencies
         run: npm ci
 
+      # Packages that ship in the app: a high or critical advisory fails the build.
+      - name: Audit shipped npm packages
+        run: npm audit --omit=dev --audit-level=high
+
+      # Build and test tools only: reported, never fails the build (a dev-only advisory isn't in the app).
+      - name: Audit dev npm packages (report only)
+        continue-on-error: true
+        run: npm audit --audit-level=high
+
       - name: Type-check and build the UI
         run: npm run ui:build
 
       - name: UI tests
         run: npm run ui:test
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           components: clippy, rustfmt
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Rust format
         run: cargo fmt --all --check
@@ -55,3 +64,12 @@ jobs:
 
       - name: Rust tests
         run: cargo test --workspace
+
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: cargo-audit
+
+      # A known vulnerability in a crate in Cargo.lock fails the build; unmaintained or unsound notices are only
+      # reported.
+      - name: Audit Rust crates
+        run: cargo audit
