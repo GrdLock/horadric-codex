@@ -18,7 +18,16 @@ vi.mock('../map/api', async (importOriginal) => {
 });
 vi.mock('../textures/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../textures/api')>();
-  return { ...actual, textureList: vi.fn(), textureInfo: vi.fn(), textureImage: vi.fn() };
+  return {
+    ...actual,
+    textureList: vi.fn(),
+    textureInfo: vi.fn(),
+    textureImage: vi.fn(),
+    texcapList: vi.fn(),
+    texcapCompare: vi.fn(),
+    texcapImage: vi.fn(),
+    texcapRegions: vi.fn(),
+  };
 });
 
 useFakeLayout();
@@ -145,6 +154,72 @@ describe('textures page', () => {
     renderAt('/textures?sno=9005');
     expect(await screen.findByText("Format 45 isn't identified yet")).toBeInTheDocument();
     expect(texApi.textureImage).not.toHaveBeenCalled();
+  });
+});
+
+function capture(id: string, version: string, created: number): texApi.CaptureInfo {
+  return {
+    id,
+    label: `Test ${version}`,
+    buildId: 'test-build',
+    buildLabel: 'Test build',
+    version,
+    buildKey: 'abc',
+    install: 'X:\\Games\\Test',
+    created,
+    textures: 120,
+    contentKeyed: 120,
+    kept: 4,
+    keptBytes: 4096,
+    keptFailed: 0,
+    maxSide: 256,
+    patterns: ['test_*'],
+    elapsedMs: 10,
+    format: 1,
+  };
+}
+
+describe('texture symbol tools and captures', () => {
+  test('turning the view swaps its sides and hides frames; Symbols opens the glyph map panel', async () => {
+    renderAt('/textures?sno=9005');
+    expect(await screen.findByLabelText('Test_Icons, 64 by 32 pixels')).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Frames' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Turn a quarter clockwise' }));
+    expect(await screen.findByLabelText('Test_Icons, 32 by 64 pixels')).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Frames' })).not.toBeInTheDocument();
+    expect(screen.getByText('90°')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(await screen.findByLabelText('Test_Icons, 64 by 32 pixels')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Symbols' }));
+    const panel = await screen.findByRole('region', { name: 'Glyph map' });
+    expect(panel).toHaveTextContent('Drag over one symbol');
+    expect(screen.getByRole('button', { name: 'Read this texture' })).toBeDisabled();
+  });
+
+  test('compares two captures and lists what changed', async () => {
+    const a = capture('cap-a', '9.9.9.1', 1_700_000_000);
+    const b = capture('cap-b', '9.9.9.2', 1_700_100_000);
+    vi.mocked(texApi.texcapList).mockResolvedValue([a, b]);
+    vi.mocked(texApi.texcapCompare).mockResolvedValue({
+      a,
+      b,
+      counts: { same: 110, changed: 2, recoded: 0, added: 1, removed: 0 },
+      keptChanged: 1,
+      rows: [
+        { sno: 9101, name: 'test_map_a', status: 'changed', parts: 'both', kept: true },
+        { sno: 9102, name: 'test_map_b', status: 'changed', parts: 'paylow', kept: false },
+        { sno: 9103, name: 'test_new', status: 'added', parts: '', kept: false },
+      ],
+      total: 3,
+      elapsedMs: 5,
+    });
+    renderAt('/textures?mode=captures');
+    expect(await screen.findByText(/2 changed · 1 added · 0 removed · 110 the same/)).toBeInTheDocument();
+    expect(texApi.texcapCompare).toHaveBeenCalledWith('cap-a', 'cap-b', { status: null, name: '', keptOnly: false }, 0, 200);
+    expect(screen.getByText('test_map_a')).toBeInTheDocument();
+    expect(screen.getByText('test_new')).toBeInTheDocument();
+    expect(screen.getAllByText('click to compare')).toHaveLength(1);
   });
 });
 

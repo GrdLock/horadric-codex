@@ -31,6 +31,7 @@ import { useThemeMode } from '../theme';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { APP_TOASTER } from './toast';
 import { D4dataWatcher } from '../d4data/watch';
+import { CaptureOffer } from '../textures/Captures';
 import { WhatsNewOnStart } from '../whatsnew/WhatsNew';
 import { QuitGuard } from './QuitGuard';
 import { FromGameWatcher } from '../fromgame/watch';
@@ -396,6 +397,7 @@ export function Shell() {
 
       <FirstIndexGate pathname={pathname} />
       <D4dataWatcher />
+      <CaptureOffer />
       <FromGameWatcher />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <WhatsNewOnStart />

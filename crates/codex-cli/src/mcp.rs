@@ -721,6 +721,46 @@ const TOOLS: &[Tool] = &[
         ],
     },
     Tool {
+        name: "texture_captures",
+        description: "The saved texture captures (oldest first): each recorded the content key of every texture in one install (label, install version and build key, the build that named the textures, when, how many textures, how many small copies were kept). Captures are taken in the app or with `hcodex captures take`.",
+        command: &["captures", "list"],
+        args: &[],
+    },
+    Tool {
+        name: "texture_capture_compare",
+        description: "Compares two texture captures (ids or labels, older first): counts of changed / added / removed / same textures (and 'recoded' when only encoding keys could be compared), then rows (SNO, name, status, which mips changed, whether both kept a copy). Changed content key = changed pixels.",
+        command: &["captures", "compare"],
+        args: &[
+            pos("a", "The older capture (id or label)."),
+            pos("b", "The newer capture (id or label)."),
+            opt(
+                "status",
+                Kind::Str,
+                "--status",
+                "changed / recoded / added / removed / same (default: all but same).",
+            ),
+            opt(
+                "name",
+                Kind::Str,
+                "--name",
+                "Only textures whose name contains this.",
+            ),
+            opt(
+                "kept",
+                Kind::Bool,
+                "--kept",
+                "Only textures both captures kept a copy of.",
+            ),
+            opt(
+                "limit",
+                Kind::Int,
+                "--limit",
+                "Rows to return (default 100).",
+            ),
+            opt("offset", Kind::Int, "--offset", "Rows to skip."),
+        ],
+    },
+    Tool {
         name: "area_history",
         description: "What changed at one place, build by build, across every indexed build (oldest first): a marker set (set, by name), a scene with all its layer sets (scene), or a box of a world (world + box 'x0,y0,x1,y1'). Each build lists its marker count and most common kinds; each step says 'no change' or what was added, removed (with nIDs), moved or changed, per set. Uses the marker diff; a box compares the placed actors and prefabs inside it.",
         command: &["area-history"],

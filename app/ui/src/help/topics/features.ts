@@ -165,6 +165,40 @@ export const FEATURE_TOPICS: Record<string, HelpTopic> = {
     ],
     tryThis: { text: 'Click New, paste a few place names and press Next.', target: 'map-pins' },
   },
+  'textures.captures': {
+    title: 'Texture captures',
+    looking: [
+      `A capture records which version of every [[texture]] your [[install]] holds (its content key), plus small copies of the textures you watch.`,
+      'Comparing two captures lists the textures that changed, were added or removed between them.',
+    ],
+    can: [
+      'Take a capture now, and another after the next patch.',
+      'Pick which textures keep copies: name patterns, or Keep copies in captures on one texture.',
+      'Click a changed texture with copies to swipe, blink or set the two side by side, with changed parts outlined.',
+    ],
+    tells: [
+      'Which images a patch quietly changed, like an invented test_map_a that gained a mark.',
+      'Where in the picture it changed.',
+    ],
+    tryThis: { text: 'Click Take a capture, then come back after the next patch.', target: 'texture-capture-take' },
+  },
+  'textures.symbols': {
+    title: 'Symbols',
+    looking: [
+      'Tools for reading symbols drawn in a [[texture]]: turn, flip, invert or add contrast to the view.',
+      'A glyph map pairs symbols you marked with the letters you typed for them.',
+    ],
+    can: [
+      'Drag over one symbol and type its letter; repeat for each symbol.',
+      'Read this texture: every shape gets the letter of its closest mark, or a red ? when nothing is close.',
+      'Save a glyph map on this PC, or export it as one file to share.',
+    ],
+    tells: [
+      'What an invented rune strip says once each rune has a letter.',
+      'Which symbols nobody has marked yet.',
+    ],
+    tryThis: { text: 'Open a texture, click Symbols and drag over one symbol.', target: 'texture-symbols' },
+  },
   'entity.unusual': {
     title: 'File: Unusual',
     looking: [

@@ -95,6 +95,17 @@ hcodex map texture Texture/Example --info --build "3.3.0 live"     # mips, atlas
 hcodex map formats --candidates --build "3.3.0 live"               # how well each texture format decodes
 ```
 
+[Texture captures](map-and-textures.md#texture-captures) work the same way; `take` writes only to the app data folder:
+
+```powershell
+hcodex captures take --build "3.3.0 live" --label "before the patch"   # content keys plus copies of watched textures
+hcodex captures list                                                   # saved captures, oldest first
+hcodex captures compare "before the patch" "after the patch" --status changed
+hcodex captures regions "before the patch" "after the patch" 9001      # where one kept texture changed
+hcodex captures watch --add "test_rune_*" --side 256                   # which textures keep copies
+hcodex captures remove <id>
+```
+
 ## Extract
 
 ```powershell

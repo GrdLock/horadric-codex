@@ -121,3 +121,35 @@ and UI art). Pick one to see it decoded from your install.
 - Texture files have an **Open in Textures** button.
 
 Two rare formats (a few dozen files) aren't identified yet and show their average colour.
+
+### Read symbols
+
+The second toolbar turns the view: flip left to right or upside down, turn a quarter at a time, invert the colours
+and raise or lower the contrast. **Reset** puts it back. Frames are hidden while the view is turned.
+
+**Symbols** opens a glyph map under the picture, for textures that draw runes or other symbols:
+
+1. Drag over one symbol and type the letter it stands for, then **Add**. Do this once for each symbol.
+2. **Read this texture** finds every separate shape and gives it the letter of the closest symbol you marked. Shapes
+   that look like none of them get a red **?**. The text appears under the picture, one line per row of symbols.
+3. **Save** keeps the glyph map on this PC (in the app data folder), so it works on other textures too. **Export…**
+   writes it as one file to share; **Import…** adds one.
+
+Reading works on the view as shown, so turn or invert it first when the symbols are mirrored or dark on light.
+
+### Texture captures
+
+The **Captures** tab records which version of every texture your install holds, so you can see what a patch changed
+in the pictures themselves, not just in the JSON.
+
+- **Take a capture** reads each texture's content key from the install and keeps small copies of
+  the textures you watch: those whose names match your patterns (each `*` stands for any text), plus any texture
+  with **Keep copies in captures** switched on in the viewer. **Copy size** sets the longest side of each copy.
+- Captures are kept in the app data folder, labelled with the install's version. After a build is indexed the app
+  offers to take one if that install has none yet (switch this off on the Captures tab).
+- **Compare two captures** lists the textures that changed, were added or removed. "Maybe re-compressed" means the
+  stored bytes differ but the install gave no content key to tell whether the picture did.
+- Click a changed texture that has copies in both captures to compare them: **Swipe** drags a divider across,
+  **Blink** switches between them, **Side by side** shows both. The parts that changed are outlined.
+
+A capture only holds what the install had when it was taken, so take one before a patch to compare against later.

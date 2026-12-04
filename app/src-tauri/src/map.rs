@@ -24,6 +24,7 @@ use codex_core::mapfind;
 use codex_core::mesh::Heightfield;
 use codex_core::placement::{self, PlacementCache};
 use codex_core::source::Source;
+use codex_core::texcapture;
 use codex_core::texview::{self, TextureInfo, TextureList};
 use codex_core::{paths, registry};
 use serde::Serialize;
@@ -967,6 +968,197 @@ pub async fn map_heightfields(
             })
             .collect();
         batch(&items, body)
+    })
+    .await
+}
+
+// ---- texture captures ----
+
+const CAPTURE_EVENT: &str = "texture-capture";
+/// The running capture's stop flag (one at a time).
+static CAPTURE_RUN: Mutex<Option<Arc<std::sync::atomic::AtomicBool>>> = Mutex::new(None);
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CaptureEvent {
+    build_id: String,
+    stage: String,
+    done: usize,
+    total: usize,
+}
+
+fn home() -> CmdResult<PathBuf> {
+    paths::app_data_dir().ok_or_else(|| "Can't find the app data folder.".to_owned())
+}
+
+#[tauri::command]
+pub async fn texcap_list() -> CmdResult<Vec<texcapture::CaptureInfo>> {
+    blocking(move || texcapture::list(&home()?).map_err(anyhow_err)).await
+}
+
+/// Takes a capture of the install set for this build (Settings → Map), naming textures from the build's index.
+#[tauri::command]
+pub async fn texcap_take(
+    app: AppHandle,
+    state: State<'_, Arc<MapState>>,
+    build_id: String,
+    label: Option<String>,
+) -> CmdResult<texcapture::CaptureInfo> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        {
+            let mut run = lock(&CAPTURE_RUN);
+            if run.is_some() {
+                return Err("A texture capture is already running.".into());
+            }
+            *run = Some(cancel.clone());
+        }
+        struct Clear;
+        impl Drop for Clear {
+            fn drop(&mut self) {
+                *lock(&CAPTURE_RUN) = None;
+            }
+        }
+        let _clear = Clear;
+        let c = ctx(&state, &build_id, true)?;
+        let casc = c
+            .casc
+            .clone()
+            .ok_or("This build has no Diablo IV install set (Settings → Map).")?;
+        let build_label = registry::list(&builds_dir()?)
+            .into_iter()
+            .find(|b| b.id == build_id)
+            .map(|b| b.label)
+            .unwrap_or_else(|| build_id.clone());
+        let home = home()?;
+        let watch = texcapture::load_watch(&home);
+        let label = label
+            .filter(|l| !l.trim().is_empty())
+            .unwrap_or_else(|| build_label.clone());
+        let last = Mutex::new(Instant::now() - Duration::from_secs(1));
+        let progress = |stage: &str, done: usize, total: usize| {
+            let mut t = lock(&last);
+            if t.elapsed() >= Duration::from_millis(150) || done == total {
+                *t = Instant::now();
+                let _ = app.emit(
+                    CAPTURE_EVENT,
+                    CaptureEvent {
+                        build_id: build_id.clone(),
+                        stage: stage.to_string(),
+                        done,
+                        total,
+                    },
+                );
+            }
+        };
+        texcapture::capture(
+            &texcapture::CaptureRequest {
+                home: &home,
+                label: &label,
+                build_id: &build_id,
+                build_label: &build_label,
+                conn: &c.conn,
+                src: &c.root,
+                casc: &casc,
+                watch: &watch,
+            },
+            &cancel,
+            &progress,
+        )
+        .map_err(anyhow_err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn texcap_cancel() {
+    if let Some(c) = lock(&CAPTURE_RUN).as_ref() {
+        c.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+#[tauri::command]
+pub async fn texcap_remove(id: String) -> CmdResult<()> {
+    blocking(move || texcapture::remove(&home()?, &id).map_err(anyhow_err)).await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn texcap_compare(
+    a: String,
+    b: String,
+    status: Option<String>,
+    name: Option<String>,
+    kept_only: Option<bool>,
+    offset: Option<i64>,
+    limit: Option<i64>,
+) -> CmdResult<texcapture::CaptureDiff> {
+    blocking(move || {
+        texcapture::compare(
+            &home()?,
+            &a,
+            &b,
+            &texcapture::DiffFilter {
+                status: status.as_deref(),
+                name: name.as_deref(),
+                kept_only: kept_only.unwrap_or(false),
+            },
+            offset.unwrap_or(0),
+            limit.unwrap_or(200),
+        )
+        .map_err(anyhow_err)
+    })
+    .await
+}
+
+/// A capture's kept copy of a texture, as a one-item texture batch (a "missing" problem when it has none).
+#[tauri::command]
+pub async fn texcap_image(id: String, sno: i64) -> CmdResult<Response> {
+    blocking(move || {
+        let img = texcapture::kept_image(&home()?, &id, sno).map_err(anyhow_err)?;
+        let t = LoadedTexture {
+            sno,
+            name: String::new(),
+            format: None,
+            width: img.as_ref().map_or(0, |i| i.width),
+            height: img.as_ref().map_or(0, |i| i.height),
+            level: None,
+            avg: None,
+            avg_error: None,
+            problem: img.is_none().then(|| Problem {
+                kind: "missing".into(),
+                detail: "this capture kept no copy of it".into(),
+            }),
+            image: img,
+        };
+        texture_batch(&[Arc::new(t)])
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn texcap_regions(
+    a: String,
+    b: String,
+    sno: i64,
+) -> CmdResult<Option<texcapture::Regions>> {
+    blocking(move || texcapture::regions(&home()?, &a, &b, sno).map_err(anyhow_err)).await
+}
+
+#[tauri::command]
+pub async fn texcap_watch() -> CmdResult<texcapture::WatchSettings> {
+    blocking(move || Ok(texcapture::load_watch(&home()?))).await
+}
+
+#[tauri::command]
+pub async fn texcap_set_watch(
+    watch: texcapture::WatchSettings,
+) -> CmdResult<texcapture::WatchSettings> {
+    blocking(move || {
+        let home = home()?;
+        texcapture::save_watch(&home, &watch).map_err(anyhow_err)?;
+        Ok(texcapture::load_watch(&home))
     })
     .await
 }

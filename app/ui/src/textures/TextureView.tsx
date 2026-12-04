@@ -1,6 +1,6 @@
 // A decoded texture on a checkerboard, zoomable (fit or a fixed scale, pixels kept sharp when enlarged), with an
 // optional channel view and the atlas frames drawn over it.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { makeStyles, tokens } from '@fluentui/react-components';
 import type { LoadedTexture } from '../map/api';
 import { viewChannels, type ChannelView, type FrameInfo } from './api';
@@ -39,6 +39,8 @@ export function TextureView({
   selectedFrame,
   onFrame,
   canvasRef,
+  overlay,
+  onPixel,
 }: {
   texture: LoadedTexture;
   channels: ChannelView;
@@ -49,6 +51,10 @@ export function TextureView({
   onFrame: (index: number) => void;
   /** Receives the full-size canvas (for cropping frames out of it). */
   canvasRef?: (canvas: HTMLCanvasElement | null) => void;
+  /** SVG content drawn over the image in its own pixels (viewBox 0 0 width height). */
+  overlay?: ReactNode;
+  /** Pointer down / move / up over the image, in image pixels. Turns off panning by drag. */
+  onPixel?: (kind: 'down' | 'move' | 'up', x: number, y: number) => void;
 }) {
   const styles = useStyles();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -91,11 +97,28 @@ export function TextureView({
   const w = Math.max(1, Math.round(width * scale));
   const h = Math.max(1, Math.round(height * scale));
 
+  const pointer = (kind: 'down' | 'move' | 'up') => (e: PointerEvent<HTMLDivElement>) => {
+    if (!onPixel) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = Math.max(0, Math.min(width, ((e.clientX - r.left) / Math.max(1, r.width)) * width));
+    const y = Math.max(0, Math.min(height, ((e.clientY - r.top) / Math.max(1, r.height)) * height));
+    if (kind === 'down') e.currentTarget.setPointerCapture?.(e.pointerId);
+    onPixel(kind, x, y);
+  };
+
   return (
     <div ref={scrollRef} className={styles.scroll}>
       <div
         className={`${styles.stage} ${styles.checker}`}
-        style={{ width: w, height: h, marginTop: zoom === 'fit' ? Math.max(0, (box.h - h) / 2) : 8 }}
+        style={{
+          width: w,
+          height: h,
+          marginTop: zoom === 'fit' ? Math.max(0, (box.h - h) / 2) : 8,
+          cursor: onPixel ? 'crosshair' : undefined,
+        }}
+        onPointerDown={onPixel ? pointer('down') : undefined}
+        onPointerMove={onPixel ? pointer('move') : undefined}
+        onPointerUp={onPixel ? pointer('up') : undefined}
       >
         <canvas
           ref={setCanvas}
@@ -126,6 +149,17 @@ export function TextureView({
                 </rect>
               );
             })}
+          </svg>
+        )}
+        {overlay && (
+          <svg
+            className={styles.overlay}
+            viewBox={`0 0 ${width} ${height}`}
+            preserveAspectRatio="none"
+            style={{ pointerEvents: 'none' }}
+            aria-label="Marks"
+          >
+            {overlay}
           </svg>
         )}
       </div>

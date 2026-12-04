@@ -582,6 +582,70 @@ impl<'a> Tvfs<'a> {
     }
 }
 
+// ---- ENCODING -----------------------------------------------------------------------------------------
+
+/// A content key: the MD5 of a file's decoded bytes, the same whichever way it is compressed.
+pub type CKey = [u8; 16];
+
+fn be(buf: &[u8], at: usize, n: usize) -> Result<u64, CascError> {
+    let b = buf
+        .get(at..at + n)
+        .ok_or_else(|| corrupt("ENCODING table is cut short"))?;
+    Ok(b.iter().fold(0u64, |v, &x| (v << 8) | u64::from(x)))
+}
+
+/// Reads the ENCODING table's content-key pages: each encoding key (first 9 bytes) → its content key. With
+/// `wanted`, only those encoding keys are kept.
+pub fn parse_encoding(
+    buf: &[u8],
+    wanted: Option<&HashSet<EKey>>,
+) -> Result<HashMap<EKey, CKey>, CascError> {
+    if buf.len() < 22 || &buf[..2] != b"EN" {
+        return Err(corrupt("not an ENCODING table"));
+    }
+    let ck = buf[3] as usize;
+    let ek = buf[4] as usize;
+    if ck != 16 || ek < 9 {
+        return Err(corrupt(format!("ENCODING key sizes {ck}/{ek}")));
+    }
+    let page = be(buf, 5, 2)? as usize * 1024;
+    let pages = be(buf, 9, 4)? as usize;
+    let espec = be(buf, 18, 4)? as usize;
+    let index_at = 22 + espec;
+    let pages_at = index_at + pages * (ck + 16);
+    let mut out = HashMap::new();
+    for p in 0..pages {
+        let start = pages_at + p * page;
+        let end = start + page;
+        if end > buf.len() {
+            return Err(corrupt("ENCODING page past the end"));
+        }
+        let mut at = start;
+        while at + 6 + ck <= end {
+            let count = buf[at] as usize;
+            if count == 0 {
+                break;
+            }
+            let ckey: CKey = buf[at + 6..at + 6 + ck]
+                .try_into()
+                .map_err(|_| corrupt("ENCODING key"))?;
+            let mut k = at + 6 + ck;
+            for _ in 0..count {
+                let e = buf
+                    .get(k..k + 9)
+                    .ok_or_else(|| corrupt("ENCODING entry past its page"))?;
+                let e: EKey = e.try_into().map_err(|_| corrupt("ENCODING key"))?;
+                if wanted.is_none_or(|w| w.contains(&e)) {
+                    out.insert(e, ckey);
+                }
+                k += ek;
+            }
+            at = k;
+        }
+    }
+    Ok(out)
+}
+
 // ---- the storage ----------------------------------------------------------------------------------------
 
 /// Which per-SNO table to read: `payload` (full data), `paylow` (the low mips of a texture) or `meta` (the
@@ -648,6 +712,8 @@ pub struct Casc {
     meta: HashMap<u32, (u32, u16)>,
     /// Files at the top of the `base` mount (`CoreTOC.dat`, the combined `StringList-…dat` packs…).
     files: HashMap<String, (u32, u16)>,
+    /// The ENCODING table's encoding key, from the build config.
+    encoding: Option<EKey>,
 }
 
 impl Casc {
@@ -699,6 +765,10 @@ impl Casc {
             paylow: HashMap::new(),
             meta: HashMap::new(),
             files: HashMap::new(),
+            encoding: config
+                .get("encoding")
+                .and_then(|v| v.get(1))
+                .and_then(|s| ekey_of(s)),
         };
 
         // the root table lists the mounts (files whose single span is another vfs-N table)
@@ -820,6 +890,19 @@ impl Casc {
             .map(|&(start, n)| &self.spans[start as usize..start as usize + usize::from(n)])
     }
 
+    /// A payload's spans (encoding keys and sizes), without reading anything.
+    pub fn spans(&self, kind: PayloadKind, sno: u32) -> Option<&[Span]> {
+        self.file_spans(kind, sno)
+    }
+
+    /// Content keys for these encoding keys, from the install's ENCODING table (read once, a few seconds).
+    pub fn content_keys(&self, wanted: &HashSet<EKey>) -> Result<HashMap<EKey, CKey>, CascError> {
+        let key = self
+            .encoding
+            .ok_or_else(|| corrupt("build config has no encoding key"))?;
+        parse_encoding(&self.read_ekey(&key)?, Some(wanted))
+    }
+
     /// Whether the install lists this payload.
     pub fn has(&self, kind: PayloadKind, sno: u32) -> bool {
         self.file_spans(kind, sno).is_some()
@@ -898,6 +981,36 @@ impl Casc {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn reads_encoding_pages() {
+        // header: EN, v1, 16/16 key sizes, 1 KB pages, 1 content page, 0 spec pages, espec block of 3 bytes
+        let mut b =
+            b"EN\x01\x10\x10\x00\x01\x00\x01\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x03"
+                .to_vec();
+        b.extend_from_slice(b"z:\0");
+        b.extend_from_slice(&[0u8; 32]); // page index (first key + md5), not checked
+        let mut page = Vec::new();
+        page.push(2u8); // two encoding keys for one content key
+        page.extend_from_slice(&[0, 0, 0, 0, 9]);
+        page.extend_from_slice(&[0xC1; 16]);
+        page.extend_from_slice(&[0xE1; 16]);
+        page.extend_from_slice(&[0xE2; 16]);
+        page.push(1u8);
+        page.extend_from_slice(&[0, 0, 0, 0, 4]);
+        page.extend_from_slice(&[0xC2; 16]);
+        page.extend_from_slice(&[0xE3; 16]);
+        page.resize(1024, 0);
+        b.extend_from_slice(&page);
+        let all = parse_encoding(&b, None).unwrap();
+        assert_eq!(all.len(), 3);
+        assert_eq!(all[&[0xE2; 9]], [0xC1; 16]);
+        assert_eq!(all[&[0xE3; 9]], [0xC2; 16]);
+        let wanted: HashSet<EKey> = [[0xE3; 9]].into_iter().collect();
+        assert_eq!(parse_encoding(&b, Some(&wanted)).unwrap().len(), 1);
+        assert!(parse_encoding(b"XX", None).is_err());
+        assert!(parse_encoding(&b[..b.len() - 10], None).is_err());
+    }
 
     fn key(n: u8) -> EKey {
         [n, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, n]

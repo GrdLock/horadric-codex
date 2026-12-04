@@ -233,6 +233,13 @@ enum Command {
         #[command(subcommand)]
         command: PinsCommand,
     },
+    /// Texture captures: `captures take` records the content key of every texture in an install (plus small copies
+    /// of the watched ones); `captures compare <a> <b>` lists what changed; `captures regions <a> <b> <sno>` outlines
+    /// the changed regions of a kept texture.
+    Captures {
+        #[command(subcommand)]
+        command: CapturesCommand,
+    },
     /// What changed at one place, build by build, across every indexed build: a marker set (--set), a scene with
     /// its layer sets (--scene), or a box of a world (--world and --box x0,y0,x1,y1). Uses the marker diff.
     AreaHistory {
@@ -646,6 +653,53 @@ enum Command {
         #[arg(long)]
         only: Option<String>,
     },
+}
+
+#[derive(Subcommand)]
+enum CapturesCommand {
+    /// The saved captures, oldest first.
+    List,
+    /// Takes a capture of an install, naming textures from a build's index (writes only to the app data folder).
+    Take {
+        #[arg(long)]
+        build: Option<String>,
+        /// The install folder (default: the first one found).
+        #[arg(long)]
+        install: Option<PathBuf>,
+        #[arg(long)]
+        label: Option<String>,
+    },
+    /// Compares two captures (ids or labels), older first.
+    Compare {
+        a: String,
+        b: String,
+        /// changed / recoded / added / removed / same (default: all but same).
+        #[arg(long)]
+        status: Option<String>,
+        #[arg(long)]
+        name: Option<String>,
+        /// Only textures both captures kept a copy of.
+        #[arg(long)]
+        kept: bool,
+        #[arg(long, default_value_t = 100)]
+        limit: i64,
+        #[arg(long, default_value_t = 0)]
+        offset: i64,
+    },
+    /// The changed regions of one kept texture between two captures.
+    Regions { a: String, b: String, sno: i64 },
+    /// Shows or edits which textures get a small copy kept.
+    Watch {
+        #[arg(long)]
+        add: Option<String>,
+        #[arg(long)]
+        remove: Option<String>,
+        /// The longest side of a kept copy.
+        #[arg(long)]
+        side: Option<u32>,
+    },
+    /// Deletes a capture.
+    Remove { id: String },
 }
 
 #[derive(Subcommand)]
@@ -1553,6 +1607,112 @@ fn run(cli: Cli) -> Result<String> {
             )?;
             dormant::filter(&mut r, verdict, new, pattern.as_ref(), text.as_deref());
             serde_json::to_string_pretty(&dormant::page(r, offset, limit))?
+        }
+        Command::Captures { command } => {
+            use codex_core::texcapture;
+            let home = paths::app_data_dir().context("no app data folder")?;
+            let find = |key: &str| -> Result<String> {
+                let all = texcapture::list(&home)?;
+                all.iter()
+                    .find(|c| c.id == key)
+                    .or_else(|| all.iter().rev().find(|c| c.label == key))
+                    .map(|c| c.id.clone())
+                    .with_context(|| format!("no capture {key:?} (see `hcodex captures list`)"))
+            };
+            match command {
+                CapturesCommand::List => serde_json::to_string_pretty(&texcapture::list(&home)?)?,
+                CapturesCommand::Take {
+                    build,
+                    install,
+                    label,
+                } => {
+                    let (b, conn) = open_build(build.as_deref())?;
+                    let root = src(&b)?;
+                    let casc = open_install(install)?;
+                    let watch = texcapture::load_watch(&home);
+                    let label = label.unwrap_or_else(|| b.label.clone());
+                    let cancel = Arc::new(AtomicBool::new(false));
+                    {
+                        let cancel = cancel.clone();
+                        ctrlc::set_handler(move || {
+                            eprintln!("\nhcodex: cancelling; removing what was written…");
+                            cancel.store(true, Ordering::Relaxed);
+                        })?;
+                    }
+                    let last = std::sync::Mutex::new(Instant::now() - Duration::from_secs(10));
+                    let report = |stage: &str, done: usize, total: usize| {
+                        let Ok(mut last) = last.lock() else { return };
+                        if last.elapsed() >= Duration::from_secs(2) {
+                            *last = Instant::now();
+                            eprintln!("hcodex: {stage} {done}/{total}");
+                        }
+                    };
+                    let info = texcapture::capture(
+                        &texcapture::CaptureRequest {
+                            home: &home,
+                            label: &label,
+                            build_id: &b.id,
+                            build_label: &b.label,
+                            conn: &conn,
+                            src: &root,
+                            casc: &casc,
+                            watch: &watch,
+                        },
+                        &cancel,
+                        &report,
+                    )?;
+                    serde_json::to_string_pretty(&info)?
+                }
+                CapturesCommand::Compare {
+                    a,
+                    b,
+                    status,
+                    name,
+                    kept,
+                    limit,
+                    offset,
+                } => {
+                    let d = texcapture::compare(
+                        &home,
+                        &find(&a)?,
+                        &find(&b)?,
+                        &texcapture::DiffFilter {
+                            status: status.as_deref(),
+                            name: name.as_deref(),
+                            kept_only: kept,
+                        },
+                        offset,
+                        limit,
+                    )?;
+                    serde_json::to_string_pretty(&d)?
+                }
+                CapturesCommand::Regions { a, b, sno } => serde_json::to_string_pretty(
+                    &texcapture::regions(&home, &find(&a)?, &find(&b)?, sno)?,
+                )?,
+                CapturesCommand::Watch { add, remove, side } => {
+                    let mut w = texcapture::load_watch(&home);
+                    let changed = add.is_some() || remove.is_some() || side.is_some();
+                    if let Some(p) = add
+                        && !w.patterns.contains(&p)
+                    {
+                        w.patterns.push(p);
+                    }
+                    if let Some(p) = remove {
+                        w.patterns.retain(|x| *x != p);
+                    }
+                    if let Some(n) = side {
+                        w.max_side = n;
+                    }
+                    if changed {
+                        texcapture::save_watch(&home, &w)?;
+                    }
+                    serde_json::to_string_pretty(&w)?
+                }
+                CapturesCommand::Remove { id } => {
+                    texcapture::remove(&home, &find(&id)?)?;
+                    "{}".to_string()
+                }
+            }
         }
         Command::Pins { command } => match command {
             PinsCommand::List => {

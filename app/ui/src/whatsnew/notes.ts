@@ -29,6 +29,8 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       `Map → What's near this?: everything placed around a spot on every layer (off ones too), with distance, height, layer and gates, a small plot, and what lies along the object's facing line. Also on placement rows.`,
       'File page → Unusual tab: what sets a file apart, as cards: fields few files of its group fill in, words almost no other text uses, and lists sized unlike its closest siblings.',
       'File page → Versions tab: books, signs, doors and portals that stand on one spot under different conditions, side by side with the rule that picks each one and its full text.',
+      'Textures → Captures: record which version of every texture your install holds and compare two captures after a patch: what changed, was added or removed, with swipe, blink and side-by-side views and the changed parts outlined.',
+      'Textures → Symbols: turn, flip, invert or add contrast to a texture, mark its symbols with letters, and read the whole texture with that glyph map (unknown shapes show as ?); glyph maps save on this PC and export as one file.',
       'Graph → Name links: dashed links between files tied only by their names (a world and its layer marker sets, a file and its string list, a conversation and its voice lines), each saying why; also listed under Referenced by.',
     ],
     improved: [

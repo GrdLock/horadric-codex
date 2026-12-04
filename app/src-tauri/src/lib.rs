@@ -1414,6 +1414,33 @@ fn app_home() -> CmdResult<PathBuf> {
     paths::app_data_dir().ok_or_else(|| "Can't find the app data folder.".to_owned())
 }
 
+// ---- Glyph maps (Textures symbol tools) ----
+
+#[tauri::command]
+async fn glyphs_list() -> CmdResult<Vec<codex_core::glyphs::GlyphMap>> {
+    blocking(move || codex_core::glyphs::list(&app_home()?).map_err(anyhow_err)).await
+}
+
+#[tauri::command]
+async fn glyphs_save(map: codex_core::glyphs::GlyphMap) -> CmdResult<codex_core::glyphs::GlyphMap> {
+    blocking(move || codex_core::glyphs::save(&app_home()?, map).map_err(anyhow_err)).await
+}
+
+#[tauri::command]
+async fn glyphs_delete(id: String) -> CmdResult<()> {
+    blocking(move || codex_core::glyphs::remove(&app_home()?, &id).map_err(anyhow_err)).await
+}
+
+#[tauri::command]
+async fn glyphs_import(text: String) -> CmdResult<codex_core::glyphs::GlyphMap> {
+    blocking(move || codex_core::glyphs::import(&app_home()?, &text).map_err(anyhow_err)).await
+}
+
+#[tauri::command]
+async fn glyphs_export(map: codex_core::glyphs::GlyphMap) -> CmdResult<String> {
+    blocking(move || codex_core::glyphs::export(&map).map_err(anyhow_err)).await
+}
+
 // ---- Your pins ----
 
 #[tauri::command]
@@ -2718,6 +2745,20 @@ pub fn run() {
             entity_versions,
             entity_implied,
             entity_unusual,
+            map::texcap_list,
+            map::texcap_take,
+            map::texcap_cancel,
+            map::texcap_remove,
+            map::texcap_compare,
+            map::texcap_image,
+            map::texcap_regions,
+            map::texcap_watch,
+            map::texcap_set_watch,
+            glyphs_list,
+            glyphs_save,
+            glyphs_delete,
+            glyphs_import,
+            glyphs_export,
             pins_list,
             pins_save,
             pins_delete,

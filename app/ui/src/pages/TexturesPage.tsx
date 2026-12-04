@@ -15,6 +15,7 @@ import {
   MessageBarBody,
   MessageBarTitle,
   Option,
+  Slider,
   Spinner,
   Switch,
   Tab,
@@ -22,7 +23,18 @@ import {
   tokens,
   Tooltip,
 } from '@fluentui/react-components';
-import { OpenRegular, SearchRegular, ZoomInRegular, ZoomOutRegular } from '@fluentui/react-icons';
+import {
+  ArrowResetRegular,
+  ArrowRotateClockwiseRegular,
+  DarkThemeRegular,
+  FlipHorizontalRegular,
+  FlipVerticalRegular,
+  OpenRegular,
+  SearchRegular,
+  TextEffectsRegular,
+  ZoomInRegular,
+  ZoomOutRegular,
+} from '@fluentui/react-icons';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { isSearchable, useBuilds } from '../builds';
@@ -36,14 +48,18 @@ import {
   textureImage,
   textureInfo,
   textureList,
+  viewChannels,
   type ChannelView,
   type TextureInfo,
 } from '../textures/api';
+import { adjustPixels, isPlain, NO_ADJUST, type Adjust } from '../textures/glyphs';
+import { useGlyphTools } from '../textures/GlyphTools';
 import { FrameCrop, TextureView, type Zoom } from '../textures/TextureView';
 import { AddToNotebook } from '../notebooks/AddToNotebook';
 import { canvasPng, imageBlock } from '../notebooks/blocks';
 import type { NewBlock } from '../notebooks/model';
 import { PageHeader } from './PageHeader';
+import { CapturesView, KeepInCaptures } from '../textures/Captures';
 
 export interface TexturesSearch {
   build?: string;
@@ -53,6 +69,8 @@ export interface TexturesSearch {
   q?: string;
   /** Only textures with atlas frames. */
   atlases?: boolean;
+  /** The captures view instead of the viewer. */
+  mode?: 'captures';
 }
 
 function int(v: unknown): number | undefined {
@@ -69,6 +87,7 @@ export function validateTexturesSearch(search: Record<string, unknown>): Texture
     if (n !== undefined) out[k] = n;
   }
   if (search.atlases === true || search.atlases === 'true') out.atlases = true;
+  if (search.mode === 'captures') out.mode = 'captures';
   return out;
 }
 
@@ -327,6 +346,8 @@ function Viewer({
   const [channels, setChannels] = useState<ChannelView>('rgba');
   const [zoom, setZoom] = useState<Zoom>('fit');
   const [showFrames, setShowFrames] = useState(true);
+  const [adjust, setAdjust] = useState<Adjust>(NO_ADJUST);
+  const [symbols, setSymbols] = useState(false);
   const mip = info.mips.find((m) => m.level === level) ?? info.mips[0];
   const tooBig = mip ? mip.width * mip.height > MAX_PIXELS : false;
   const image = useQuery({
@@ -337,11 +358,21 @@ function Viewer({
     gcTime: 30_000,
   });
   const t = image.data;
+  const plain = isPlain(adjust);
+  // the texture as shown: channel view, then turned / flipped / inverted / contrast (the symbol tools read this)
+  const shown = useMemo(() => {
+    if (!t?.rgba || (plain && channels === 'rgba')) return t ?? null;
+    const view = viewChannels(t.rgba, channels);
+    const a = adjustPixels(view, t.width, t.height, adjust);
+    return { ...t, rgba: new Uint8Array(a.data.buffer), width: a.width, height: a.height };
+  }, [t, channels, adjust, plain]);
+  const glyph = useGlyphTools({ texture: shown, sno: info.sno, name: info.name });
   const onDecodedRef = useRef(onDecoded);
   onDecodedRef.current = onDecoded;
+  const adjustKey = plain ? '' : JSON.stringify(adjust);
   useEffect(() => {
-    onDecodedRef.current(t ? `${t.sno}:${t.level ?? ''}:${channels}` : '', t?.avgError ?? null);
-  }, [t, channels]);
+    onDecodedRef.current(t ? `${t.sno}:${t.level ?? ''}:${channels}:${adjustKey}` : '', t?.avgError ?? null);
+  }, [t, channels, adjustKey]);
 
   const step = (dir: 1 | -1) => {
     const cur = zoom === 'fit' ? 1 : zoom;
@@ -387,16 +418,19 @@ function Viewer({
   } else {
     body = (
       <TextureView
-        texture={t}
-        channels={channels}
+        texture={shown ?? t}
+        channels="rgba"
         zoom={zoom}
-        frames={showFrames ? info.frames : []}
+        frames={showFrames && plain && !symbols ? info.frames : []}
         selectedFrame={frame}
         onFrame={(i) => onFrame(i === frame ? null : i)}
         canvasRef={onCanvas}
+        overlay={symbols ? glyph.overlay : undefined}
+        onPixel={symbols ? glyph.onPixel : undefined}
       />
     );
   }
+  const turn = (patch: Partial<Adjust>) => setAdjust((a) => ({ ...a, ...patch }));
 
   return (
     <div className={mergeClasses(styles.panel, styles.viewer)}>
@@ -443,11 +477,76 @@ function Viewer({
           <Button size="small" appearance="subtle" icon={<ZoomInRegular />} onClick={() => step(1)} />
         </Tooltip>
         {typeof zoom === 'number' && <Caption1 className={styles.muted}>{zoom * 100}%</Caption1>}
-        {info.frames.length > 0 && (
+        {info.frames.length > 0 && plain && !symbols && (
           <Switch label="Frames" checked={showFrames} onChange={(_, d) => setShowFrames(d.checked)} />
         )}
       </div>
+      <div className={styles.toolbar} role="toolbar" aria-label="Turn the view" data-help="texture-adjust">
+        <Tooltip content="Flip left to right" relationship="label">
+          <Button
+            size="small"
+            appearance={adjust.flipX ? 'primary' : 'subtle'}
+            icon={<FlipHorizontalRegular />}
+            aria-pressed={adjust.flipX}
+            onClick={() => turn({ flipX: !adjust.flipX })}
+          />
+        </Tooltip>
+        <Tooltip content="Flip upside down" relationship="label">
+          <Button
+            size="small"
+            appearance={adjust.flipY ? 'primary' : 'subtle'}
+            icon={<FlipVerticalRegular />}
+            aria-pressed={adjust.flipY}
+            onClick={() => turn({ flipY: !adjust.flipY })}
+          />
+        </Tooltip>
+        <Tooltip content="Turn a quarter clockwise" relationship="label">
+          <Button
+            size="small"
+            appearance={adjust.turns ? 'primary' : 'subtle'}
+            icon={<ArrowRotateClockwiseRegular />}
+            onClick={() => turn({ turns: ((adjust.turns + 1) % 4) as Adjust['turns'] })}
+          />
+        </Tooltip>
+        {adjust.turns > 0 && <Caption1 className={styles.muted}>{adjust.turns * 90}°</Caption1>}
+        <Tooltip content="Invert colours" relationship="label">
+          <Button
+            size="small"
+            appearance={adjust.invert ? 'primary' : 'subtle'}
+            icon={<DarkThemeRegular />}
+            aria-pressed={adjust.invert}
+            onClick={() => turn({ invert: !adjust.invert })}
+          />
+        </Tooltip>
+        <Caption1 className={styles.muted}>Contrast</Caption1>
+        <Slider
+          size="small"
+          min={0.25}
+          max={4}
+          step={0.25}
+          value={adjust.contrast}
+          aria-label="Contrast"
+          onChange={(_, d) => turn({ contrast: d.value })}
+        />
+        {!plain && (
+          <Button size="small" appearance="subtle" icon={<ArrowResetRegular />} onClick={() => setAdjust(NO_ADJUST)}>
+            Reset
+          </Button>
+        )}
+        <Button
+          size="small"
+          appearance={symbols ? 'primary' : 'subtle'}
+          icon={<TextEffectsRegular />}
+          aria-pressed={symbols}
+          disabled={!shown?.rgba}
+          onClick={() => setSymbols(!symbols)}
+          data-help="texture-symbols"
+        >
+          Symbols
+        </Button>
+      </div>
       {body}
+      {symbols && shown?.rgba && glyph.panel}
     </div>
   );
 }
@@ -546,6 +645,7 @@ function InfoPanel({
           disabled={!canvas}
           make={picture}
         />
+        <KeepInCaptures sno={info.sno} />
 
         {selected && (
           <div className={styles.crop}>
@@ -670,6 +770,8 @@ export function TexturesPage() {
   let body: ReactNode;
   if (!build) {
     body = <Body1 className={styles.muted}>Pick an indexed build first (top left).</Body1>;
+  } else if (search.mode === 'captures') {
+    body = <CapturesView buildId={build} />;
   } else {
     let viewer: ReactNode;
     let side: ReactNode = <div className={styles.panel} />;
@@ -746,9 +848,20 @@ export function TexturesPage() {
     <div className={styles.page}>
       <PageHeader
         title="Textures"
-        help="page.textures"
+        help={search.mode === 'captures' ? 'textures.captures' : 'page.textures'}
         description="Textures decoded from your game install: every mip, single channels and the atlas frames items and UI point at."
       />
+      <TabList
+        size="small"
+        selectedValue={search.mode ?? 'view'}
+        onTabSelect={(_, d) => go({ mode: d.value === 'captures' ? 'captures' : undefined })}
+        aria-label="Textures view"
+      >
+        <Tab value="view">Viewer</Tab>
+        <Tab value="captures" data-help="texture-captures-tab">
+          Captures
+        </Tab>
+      </TabList>
       {body}
     </div>
   );
