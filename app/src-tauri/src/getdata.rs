@@ -20,6 +20,23 @@ pub struct GitJob {
     inner: Mutex<Option<Running>>,
 }
 
+impl GitJob {
+    /// The clone or update that's going now: (kind, folder).
+    pub fn running(&self) -> Option<(&'static str, String)> {
+        let slot = self.inner.lock().ok()?;
+        slot.as_ref().map(|r| (r.kind, r.folder.clone()))
+    }
+
+    /// Asks the running job to stop.
+    pub fn cancel(&self) {
+        if let Ok(slot) = self.inner.lock()
+            && let Some(r) = slot.as_ref()
+        {
+            r.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
 struct Running {
     kind: &'static str,
     folder: String,

@@ -22,6 +22,23 @@ pub struct ExtractJob {
     inner: Mutex<Option<Running>>,
 }
 
+impl ExtractJob {
+    /// The output folder of the run that's going now.
+    pub fn running(&self) -> Option<String> {
+        let slot = self.inner.lock().ok()?;
+        slot.as_ref().map(|r| r.folder.clone())
+    }
+
+    /// Asks the running job to stop.
+    pub fn cancel(&self) {
+        if let Ok(slot) = self.inner.lock()
+            && let Some(r) = slot.as_ref()
+        {
+            r.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
 struct Running {
     folder: String,
     cancel: Arc<AtomicBool>,

@@ -174,20 +174,37 @@ pub fn parse_progress(line: &str) -> Option<Progress> {
     Some(p)
 }
 
-/// Runs git with progress on stderr, reporting each progress line; kills it when `cancel` is set.
-fn run_with_progress(
-    git: &Path,
-    dir: Option<&Path>,
-    args: &[&str],
-    cancel: &AtomicBool,
-    on_progress: &mut dyn FnMut(&Progress),
-) -> Result<()> {
-    let mut cmd = command(git);
-    if let Some(dir) = dir {
-        cmd.arg("-C").arg(dir);
+/// Ends a child process and everything it started. Git for Windows runs a launcher that starts the real git, and a
+/// clone starts more helpers (`git-remote-https`, `index-pack`), so killing only the child would leave them running.
+/// Uses System32's `taskkill /T /F`, then a plain kill in case taskkill isn't there.
+pub fn kill_tree(child: &mut std::process::Child) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            let _ = Command::new(PathBuf::from(root).join("System32").join("taskkill.exe"))
+                .args(["/T", "/F", "/PID", &child.id().to_string()])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(CREATE_NO_WINDOW)
+                .status();
+        }
     }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Runs a command, handing each stderr line (split at CR or LF) to `on_line`; ends the whole process tree when
+/// `cancel` is set and returns "cancelled" at once, without waiting for the stderr reader (a stray helper could
+/// keep the pipe open).
+fn run_streaming(
+    mut cmd: Command,
+    cancel: &AtomicBool,
+    on_line: &mut dyn FnMut(String),
+) -> Result<std::process::ExitStatus> {
     let mut child = cmd
-        .args(args)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
@@ -216,36 +233,54 @@ fn run_with_progress(
             let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
         }
     });
-    let mut tail: Vec<String> = Vec::new();
-    let status = loop {
+    loop {
         while let Ok(line) = rx.try_recv() {
-            match parse_progress(&line) {
-                Some(p) => on_progress(&p),
-                None => {
-                    tail.push(line);
-                    if tail.len() > 8 {
-                        tail.remove(0);
-                    }
-                }
-            }
+            on_line(line);
         }
         if cancel.load(Ordering::Relaxed) {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = reader.join();
+            kill_tree(&mut child);
+            // the reader ends by itself once the last handle to the pipe closes; don't wait for it
+            drop(reader);
             bail!("cancelled");
         }
         if let Some(status) = child.try_wait()? {
-            let _ = reader.join();
-            for line in rx.try_iter() {
-                if parse_progress(&line).is_none() {
-                    tail.push(line);
-                }
+            // a helper that outlived git could hold the pipe; give the reader a moment, never forever
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while !reader.is_finished() && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(20));
             }
-            break status;
+            for line in rx.try_iter() {
+                on_line(line);
+            }
+            return Ok(status);
         }
         std::thread::sleep(Duration::from_millis(100));
-    };
+    }
+}
+
+/// Runs git with progress on stderr, reporting each progress line; kills it when `cancel` is set.
+fn run_with_progress(
+    git: &Path,
+    dir: Option<&Path>,
+    args: &[&str],
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(&Progress),
+) -> Result<()> {
+    let mut cmd = command(git);
+    if let Some(dir) = dir {
+        cmd.arg("-C").arg(dir);
+    }
+    cmd.args(args);
+    let mut tail: Vec<String> = Vec::new();
+    let status = run_streaming(cmd, cancel, &mut |line| match parse_progress(&line) {
+        Some(p) => on_progress(&p),
+        None => {
+            tail.push(line);
+            if tail.len() > 8 {
+                tail.remove(0);
+            }
+        }
+    })?;
     if !status.success() {
         let detail = tail
             .iter()
@@ -538,8 +573,26 @@ pub fn clone(
         on_progress,
     );
     if let Err(e) = result {
-        // The folder is the app's own (new or empty a moment ago), so a partial clone is cleared away.
-        let _ = std::fs::remove_dir_all(target);
+        // The folder is the app's own (new or empty a moment ago), so a partial clone is cleared away. Files can stay
+        // locked for a moment after git ends, so try a few times; if it still fails, keep the folder registered (so
+        // the app can clear it later) and say where it is.
+        let mut cleared = false;
+        for attempt in 0..5 {
+            if attempt > 0 {
+                std::thread::sleep(Duration::from_millis(400));
+            }
+            if !target.exists() || std::fs::remove_dir_all(target).is_ok() {
+                cleared = true;
+                break;
+            }
+        }
+        if !cleared {
+            log::warn!(target: "d4data", "clone stopped: {e}; couldn't clear {}", target.display());
+            return Err(e.context(format!(
+                "the partial clone in {} couldn't be removed; delete that folder yourself",
+                target.display()
+            )));
+        }
         if existed {
             let _ = std::fs::create_dir_all(target);
         }
@@ -663,6 +716,42 @@ pub fn update(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Cancel ends the whole tree at once: the inner `cmd` (a grandchild that holds stderr, like git's helpers) never
+    /// gets to write its marker, and the call doesn't wait for it.
+    #[cfg(windows)]
+    #[test]
+    fn cancel_ends_grandchildren_too() {
+        let tmp = tempfile::tempdir().unwrap();
+        let marker = tmp.path().join("marker.txt");
+        let script = tmp.path().join("inner.cmd");
+        std::fs::write(
+            &script,
+            "@ping -n 4 127.0.0.1 >nul\r\n@echo done>marker.txt\r\n",
+        )
+        .unwrap();
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/c", "cmd", "/c"])
+            .arg(&script)
+            .current_dir(tmp.path())
+            .stdin(Stdio::null());
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            flag.store(true, Ordering::Relaxed);
+        });
+        let started = std::time::Instant::now();
+        let result = run_streaming(cmd, &cancel, &mut |_| {});
+        assert!(result.is_err_and(|e| e.to_string() == "cancelled"));
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "took {:?}",
+            started.elapsed()
+        );
+        std::thread::sleep(Duration::from_secs(5));
+        assert!(!marker.exists(), "the grandchild kept running");
+    }
 
     #[test]
     fn progress_lines() {

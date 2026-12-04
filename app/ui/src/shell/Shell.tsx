@@ -32,6 +32,7 @@ import { ShortcutsDialog } from './ShortcutsDialog';
 import { APP_TOASTER } from './toast';
 import { D4dataWatcher } from '../d4data/watch';
 import { WhatsNewOnStart } from '../whatsnew/WhatsNew';
+import { QuitGuard } from './QuitGuard';
 import { FromGameWatcher } from '../fromgame/watch';
 import { isSearchable, useBuilds } from '../builds';
 import { BusyHost, useBusyTask, type BusyTask } from '../busy/Busy';
@@ -387,6 +388,7 @@ export function Shell() {
       <FromGameWatcher />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <WhatsNewOnStart />
+      <QuitGuard />
       <Toaster toasterId={APP_TOASTER} position="bottom-end" pauseOnHover />
     </div>
   );

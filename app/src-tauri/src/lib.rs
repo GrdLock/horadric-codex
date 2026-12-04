@@ -32,9 +32,10 @@ mod activity;
 mod fromgame;
 mod getdata;
 mod map;
+mod quit;
 mod update;
 
-type CmdResult<T> = Result<T, String>;
+pub(crate) type CmdResult<T> = Result<T, String>;
 
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -2008,6 +2009,13 @@ pub fn run() {
             }
             Ok(())
         })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && !quit::allow_close(window.app_handle())
+            {
+                api.prevent_close();
+            }
+        })
         .plugin(tauri_plugin_dialog::init())
         .manage(Jobs::default())
         .manage(SnapJobs::default())
@@ -2030,6 +2038,8 @@ pub fn run() {
             inspect_folder,
             start_index,
             index_target,
+            quit::jobs_running,
+            quit::quit_app,
             reindex_build,
             cancel_index,
             start_snapshot,

@@ -15,10 +15,12 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     new: [
       'Compare noise rules can be edited in Settings: turn built-in rules off, or add keys and field path rules of your own.',
       "This What's new list. It opens once after each update; Settings → About opens it again.",
+      'Closing the app while something is running asks whether to stop it first.',
     ],
     improved: ['Compares redo their field diffs on their own after the noise rules change.'],
     fixed: [
       'Adding a build under a name another build already uses no longer replaces that build; the dialog asks for another name.',
+      'Fixes for notebooks, refreshing pages after a re-index, and stopping d4data downloads.',
     ],
   },
   {
