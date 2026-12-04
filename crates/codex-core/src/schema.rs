@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 
 /// Bump when the tables or the extraction rules change; older indexes are rebuilt from scratch.
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 
 const TABLES: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
@@ -42,6 +42,10 @@ CREATE TABLE IF NOT EXISTS image (handle INTEGER NOT NULL, tex INTEGER NOT NULL,
 CREATE TABLE IF NOT EXISTS num (v INTEGER NOT NULL, file INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS numf (v REAL NOT NULL, file INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS strlist (stl INTEGER PRIMARY KEY, entity INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS label_ref (src INTEGER NOT NULL, list INTEGER NOT NULL, label TEXT NOT NULL, path INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS file_field (file INTEGER PRIMARY KEY, paths BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS field_stat (grp INTEGER NOT NULL, path INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (grp, path)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS field_rare (grp INTEGER NOT NULL, path INTEGER NOT NULL, file INTEGER NOT NULL, PRIMARY KEY (grp, path, file)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, level TEXT NOT NULL, message TEXT NOT NULL);
 "#;
 
@@ -70,6 +74,9 @@ pub const INDEXES: &[(&str, &str)] = &[
     ("num_v", "num(v)"),
     ("numf_v", "numf(v)"),
     ("strlist_entity", "strlist(entity)"),
+    ("label_ref_src", "label_ref(src)"),
+    ("label_ref_list", "label_ref(list, label)"),
+    ("field_rare_file", "field_rare(file)"),
 ];
 
 /// Child tables keyed by the file that produced the rows (cleaned up when a file is replaced or removed).
@@ -84,6 +91,8 @@ pub const CHILD_TABLES: &[(&str, &str)] = &[
     ("image", "tex"),
     ("num", "file"),
     ("numf", "file"),
+    ("label_ref", "src"),
+    ("file_field", "file"),
 ];
 
 fn tune(conn: &Connection) -> Result<()> {
@@ -208,16 +217,18 @@ pub fn create_indexes(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// (Re)creates the full-text tables from `file` and `label`.
+/// (Re)creates the full-text tables from `file` and `label`, plus `fts_vocab` (words with their string counts).
 pub fn rebuild_fts(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         r#"
+        DROP TABLE IF EXISTS fts_vocab;
         DROP TABLE IF EXISTS fts_name;
         DROP TABLE IF EXISTS fts_text;
         CREATE VIRTUAL TABLE fts_name USING fts5(name, display, content='file', content_rowid='id', tokenize='trigram');
         CREATE VIRTUAL TABLE fts_text USING fts5(text, content='label', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
         INSERT INTO fts_name(fts_name) VALUES ('rebuild');
         INSERT INTO fts_text(fts_text) VALUES ('rebuild');
+        CREATE VIRTUAL TABLE fts_vocab USING fts5vocab(fts_text, 'row');
         "#,
     )?;
     Ok(())

@@ -277,6 +277,7 @@ fn step_text(step: &str) -> Option<&'static str> {
         "strings" => "linking string lists to their files",
         "degrees" => "counting references in and out of every file",
         "search" => "building the full-text search tables",
+        "fields" => "counting which fields each group fills in",
         "stats" => "counting rows for the build summary",
         "checks" => "checking our edges against outgoingSnoReferences.json",
         _ => return None,
@@ -785,6 +786,24 @@ impl Writer {
                     .execute(params![id, r.value, p])?;
             }
         }
+        let mut seen: HashSet<(i64, &str, i64)> = HashSet::new();
+        for r in &ex.label_refs {
+            let p = self.path_id(conn, &r.path)?;
+            if seen.insert((r.list, r.label.as_str(), p)) {
+                conn.prepare_cached(
+                    "INSERT INTO label_ref(src, list, label, path) VALUES (?1, ?2, ?3, ?4)",
+                )?
+                .execute(params![id, r.list, r.label, p])?;
+            }
+        }
+        if !ex.fields.is_empty() {
+            let mut ids = Vec::with_capacity(ex.fields.len());
+            for f in &ex.fields {
+                ids.push(self.path_id(conn, f)?);
+            }
+            conn.prepare_cached("INSERT INTO file_field(file, paths) VALUES (?1, ?2)")?
+                .execute(params![id, crate::fieldstats::encode(&mut ids)])?;
+        }
         for r in &ex.gb_rows {
             conn.prepare_cached(
                 "INSERT INTO gb_row(file, gb_type, gbid, name, ordinal) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -948,6 +967,9 @@ fn finalize(conn: &mut Connection, src: &Source, groups: &Groups, ctx: &mut Ctx)
 
     ctx.step(Phase::Finalizing, Some("search"));
     schema::rebuild_fts(conn)?;
+
+    ctx.step(Phase::Finalizing, Some("fields"));
+    crate::fieldstats::rebuild(conn)?;
 
     ctx.step(Phase::Finalizing, Some("stats"));
     let count = |sql: &str| -> Result<i64> { Ok(conn.query_row(sql, [], |r| r.get(0))?) };

@@ -63,6 +63,14 @@ pub struct StrLink {
     pub path: String,
 }
 
+/// A label named by text: a `StringLabelHandleEx {snoStringList, szLabel}`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LabelRef {
+    pub list: i64,
+    pub label: String,
+    pub path: String,
+}
+
 /// A GameBalance row: an object with a `tHeader` of type `GBIDHeader`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GbRow {
@@ -98,6 +106,7 @@ pub struct Extracted {
     pub marker_refs: Vec<MarkerRef>,
     pub hash_links: Vec<HashLink>,
     pub str_links: Vec<StrLink>,
+    pub label_refs: Vec<LabelRef>,
     pub gb_rows: Vec<GbRow>,
     pub labels: Vec<Label>,
     pub images: Vec<ImageFrame>,
@@ -105,6 +114,9 @@ pub struct Extracted {
     pub ints: Vec<i64>,
     /// Distinct non-integral floats rounded to 6 significant digits (only when enabled).
     pub floats: Vec<f64>,
+    /// Distinct field paths (array indexes folded) whose value isn't the default: a number other than 0, a
+    /// non-empty string, `true`, or a reference that names something. StringList rows and atlas frames are left out.
+    pub fields: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -152,6 +164,7 @@ pub fn extract(root: &Value, opts: Options) -> Extracted {
         opts,
         ints: HashSet::new(),
         floats: HashSet::new(),
+        field_seen: HashSet::new(),
     };
     walker.object(map);
 
@@ -172,6 +185,7 @@ struct Walker<'v> {
     opts: Options,
     ints: HashSet<i64>,
     floats: HashSet<u64>,
+    field_seen: HashSet<u64>,
 }
 
 const ARRAY: &str = "[]";
@@ -188,6 +202,22 @@ impl<'v> Walker<'v> {
             }
         }
         s
+    }
+
+    /// Notes that the current path holds a non-default value (hashing the path first, so a path is only turned
+    /// into a string once per file).
+    fn field(&mut self) {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for seg in &self.path {
+            for b in seg.bytes().chain(std::iter::once(0)) {
+                h ^= u64::from(b);
+                h = h.wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        if self.field_seen.insert(h) {
+            let p = self.path_string();
+            self.out.fields.push(p);
+        }
     }
 
     /// The nearest field name (skipping array levels).
@@ -212,14 +242,19 @@ impl<'v> Walker<'v> {
             }
             Value::Number(n) => self.number(n),
             Value::String(s) => {
-                if self.key() == "szString" && !s.is_empty() {
+                if s.is_empty() {
+                    return;
+                }
+                self.field();
+                if self.key() == "szString" {
                     self.out.str_links.push(StrLink {
                         value: s.clone(),
                         path: self.path_string(),
                     });
                 }
             }
-            Value::Bool(_) | Value::Null => {}
+            Value::Bool(true) => self.field(),
+            Value::Bool(false) | Value::Null => {}
         }
     }
 
@@ -228,6 +263,7 @@ impl<'v> Walker<'v> {
             Some("DT_SNO" | "DT_SNO_NAME") => return self.sno_ref(m),
             Some("DT_GBID") => return self.gbid_ref(m),
             Some("MarkerHandle") => self.marker_handle(m),
+            Some("StringLabelHandleEx") => self.label_ref(m),
             Some("StringTableEntry") => return self.label(m),
             Some("TexFrame") => return self.tex_frame(m),
             _ => {}
@@ -251,6 +287,9 @@ impl<'v> Walker<'v> {
         let key = self.key();
         if key == "dwType" {
             return;
+        }
+        if n.as_f64().is_some_and(|f| f != 0.0) {
+            self.field();
         }
         if let Some(i) = n.as_i64().or_else(|| n.as_u64().map(|u| u as i64)) {
             if is_handle_key(key) {
@@ -279,6 +318,7 @@ impl<'v> Walker<'v> {
         let Some(dst) = int_of(m.get("__raw__")).filter(|v| *v > 0) else {
             return;
         };
+        self.field();
         let status = if m.contains_key("__encrypted__") {
             status::ENCRYPTED
         } else if m.contains_key("__replaced__") {
@@ -303,6 +343,7 @@ impl<'v> Walker<'v> {
         if gbid == 0 || gbid == -1 || gbid == 0xFFFF_FFFF {
             return;
         }
+        self.field();
         self.out.gbid_refs.push(GbidRef {
             gb_type: int_of(m.get("group")).unwrap_or(-1),
             gbid,
@@ -323,6 +364,24 @@ impl<'v> Walker<'v> {
             self.out.marker_refs.push(MarkerRef {
                 marker_set,
                 nid,
+                path: self.path_string(),
+            });
+        }
+    }
+
+    fn label_ref(&mut self, m: &Map<String, Value>) {
+        let list = match m.get("snoStringList") {
+            Some(Value::Object(r)) => int_of(r.get("__raw__")),
+            _ => None,
+        };
+        let label = m.get("szLabel").and_then(Value::as_str).unwrap_or_default();
+        if let Some(list) = list
+            && list > 0
+            && !label.is_empty()
+        {
+            self.out.label_refs.push(LabelRef {
+                list,
+                label: label.to_owned(),
                 path: self.path_string(),
             });
         }
@@ -491,6 +550,44 @@ mod tests {
         assert_eq!(ex.str_links[0].path, ".tEvent.szString");
         assert_eq!(ex.ints, vec![3, 42]);
         assert_eq!(ex.floats, vec![1.23457]);
+    }
+
+    #[test]
+    fn fields_and_label_refs() {
+        let ex = run(json!({
+            "__snoID__": 9,
+            "nZero": 0, "nSet": 4, "flSet": 0.5, "szEmpty": "", "bOff": false, "bOn": true, "ptNull": null,
+            "arItems": [ { "nCount": 0 }, { "nCount": 2 }, { "nCount": 3 } ],
+            "snoNone": { "__raw__": -1, "__type__": "DT_SNO" },
+            "snoThing": { "__raw__": 9001, "__type__": "DT_SNO", "__group__": 1, "name": "Thing" },
+            "hText": {
+                "__type__": "StringLabelHandleEx",
+                "snoStringList": { "__raw__": 9002, "__type__": "DT_SNO", "__group__": 42, "name": "Some_List" },
+                "szLabel": "Greeting"
+            }
+        }));
+        let mut fields = ex.fields.clone();
+        fields.sort();
+        assert_eq!(
+            fields,
+            vec![
+                ".arItems[].nCount",
+                ".bOn",
+                ".flSet",
+                ".hText.snoStringList",
+                ".hText.szLabel",
+                ".nSet",
+                ".snoThing",
+            ]
+        );
+        assert_eq!(
+            ex.label_refs,
+            vec![LabelRef {
+                list: 9002,
+                label: "Greeting".into(),
+                path: ".hText".into()
+            }]
+        );
     }
 
     #[test]

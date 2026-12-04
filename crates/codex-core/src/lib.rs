@@ -15,6 +15,7 @@ pub mod enums;
 pub mod extract;
 pub mod fielddiff;
 pub mod fieldquery;
+pub mod fieldstats;
 pub mod fromgame;
 pub mod geom;
 pub mod graph;
