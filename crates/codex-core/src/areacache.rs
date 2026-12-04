@@ -16,7 +16,7 @@ use anyhow::{Context, Result, bail};
 use crate::map::{Area, AreaSpec};
 
 /// Bump when [`crate::map::build_area`]'s output changes (cached areas are rebuilt).
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 const MAGIC: &[u8; 8] = b"HCAREA01";
 /// Default size cap per build.
 pub const DEFAULT_CAP: u64 = 512 << 20;

@@ -6,7 +6,9 @@
 //! - Zone MarkerSets ("<Subzone> (<Layer>)", already in world coordinates) of the subzones the tiles belong to
 //!   are walked too, keeping what falls inside the area. Each one is its own toggle.
 //! - Static scenery is instanced: a MarkerSet's `ptChunks` point into its payload (instance groups of 64 bytes,
-//!   instances of 88 bytes). Prefabs nested in a "(Merged)" set are already flattened into its chunks.
+//!   instances of 88 bytes). Prefabs nested in a "(Merged)" set are already flattened into its chunks. A tile
+//!   layer's own chunks follow its toggle; a Merged instance names the set it was flattened from
+//!   (`snoDebugMarkerSet`) and follows that set's layer, or stays base scenery. Only base layers start on.
 //! - A tile's ground is its scene appearance (with a collision heightfield), coloured by the 16 m section layers
 //!   of the "(Merged)" set's heightfield marker.
 //!
@@ -38,6 +40,22 @@ pub const MAX_TILES: u32 = 7;
 pub const INSTANCE_BYTES: usize = 44;
 /// Layers that hold nothing drawable.
 const SKIP_LAYERS: &[&str] = &["(Lighting)", "(Audio)", "(Cameras)", "(VFX)"];
+
+/// Tile layers every copy of a tile has; the others (quests, themes, events, blockers, variants) start off.
+const BASE_LAYERS: &[&str] = &[
+    "Merged",
+    "Merged_Props",
+    "Game",
+    "Props",
+    "Server_Props",
+    "Terrain",
+    "Shared",
+    "Population",
+    "Road",
+    "Water",
+    "Checkpoint",
+    "PushNetwork",
+];
 pub(crate) const SCENE_CHUNK_PATH: &str = ".ptServerData[].ptSceneChunks[].snoname";
 const WORLD_SET_PATH: &str = ".arWorldMarkerSets[].snoMarkerSet";
 /// Zone-set instances this far outside the area are still kept (big props straddle the edge).
@@ -703,10 +721,23 @@ pub fn world_overview(
 
 // ---- instance chunks ------------------------------------------------------------------------------------
 
-/// Instances in a MarkerSet payload: for each `(offset, size)` of `ptInstanceGroups`, 64-byte groups (appearance
-/// i32 at 0; the instance array's offset and size at 32 and 36), each instance 88 bytes (rotation x y z w at 0,
-/// position at 16, scale at 28, all f32). Returns (appearance, transform in the set's space).
-pub fn instance_groups(pay: &[u8], groups: &[(u64, u64)]) -> Vec<(i64, Transform)> {
+/// One static instance read from a payload.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChunkInstance {
+    /// The appearance (model).
+    pub model: i64,
+    /// Transform in the set's space.
+    pub xf: Transform,
+    /// `snoDebugMarkerSet`: the set the instance was placed in before a "(Merged)" set flattened it (a tile
+    /// layer set or a prefab inside one; the Merged set itself for its own props). 0 when unset.
+    pub from_set: i64,
+}
+
+/// Instances in a MarkerSet payload: for each `(offset, size)` of `ptInstanceGroups`, 64-byte
+/// `MarkerInstanceGroup`s (appearance i32 at 0; the instance array's offset and size at 32 and 36), each
+/// `InstanceGroupInstance` 88 bytes (rotation x y z w at 0, position at 16, scale at 28, all f32;
+/// `snoDebugMarkerSet` i32 at 80).
+pub fn instance_groups(pay: &[u8], groups: &[(u64, u64)]) -> Vec<ChunkInstance> {
     let f = |at: usize| {
         f64::from(f32::from_le_bytes([
             pay[at],
@@ -737,14 +768,15 @@ pub fn instance_groups(pay: &[u8], groups: &[(u64, u64)]) -> Vec<(i64, Transform
             }
             for ii in 0..isz / 88 {
                 let o = io + ii * 88;
-                out.push((
+                out.push(ChunkInstance {
                     model,
-                    Transform {
+                    xf: Transform {
                         q: [f(o), f(o + 4), f(o + 8), f(o + 12)],
                         p: [f(o + 16), f(o + 20), f(o + 24)],
                         s: [f(o + 28), f(o + 32), f(o + 36)],
                     },
-                ));
+                    from_set: i64::from(int(o + 80)).max(0),
+                });
             }
         }
     }
@@ -752,6 +784,29 @@ pub fn instance_groups(pay: &[u8], groups: &[(u64, u64)]) -> Vec<(i64, Transform
 }
 
 // ---- building an area ------------------------------------------------------------------------------------
+
+/// (tile, set) → (tag, chain) of the tile layer that reached the set.
+type SetLayers = HashMap<(u32, i64), (u32, u32)>;
+
+/// Where a chunk instance belongs: (tag, chain, set). A "(Merged)" set's instance goes to the tile layer it was
+/// flattened from (`snoDebugMarkerSet`, looked up per tile in `merged_from`), with the chain down to that set;
+/// its own props, and sets no other layer reaches, keep `tag` (base scenery).
+fn origin(
+    cs: &ChunkSet,
+    inst: &ChunkInstance,
+    tag: u32,
+    merged_from: Option<&SetLayers>,
+) -> (u32, u32, i64) {
+    match merged_from {
+        Some(layers) if inst.from_set > 0 && inst.from_set != cs.sno => {
+            match layers.get(&(cs.scene, inst.from_set)) {
+                Some(&(t, c)) => (t, c, inst.from_set),
+                None => (tag, cs.chain, inst.from_set),
+            }
+        }
+        _ => (tag, cs.chain, cs.sno),
+    }
+}
 
 struct RawInstance {
     model: i64,
@@ -766,6 +821,10 @@ struct ChunkSet {
     xf: Transform,
     tag: u32,
     chain: u32,
+    /// A "(Merged)" set: its instances carry the set they were flattened from.
+    merged: bool,
+    /// The tile it belongs to (u32::MAX for zone sets).
+    scene: u32,
 }
 
 struct Builder<'a, 'b> {
@@ -782,6 +841,11 @@ struct Builder<'a, 'b> {
     labels: Vec<Label>,
     label_tags: Vec<u32>,
     chunk_sets: Vec<ChunkSet>,
+    /// Sets reached from a tile layer other than "(Merged)" (the layer set and the prefabs inside it), per tile →
+    /// that layer's tag and the chain down to the set: where a Merged set's instances came from.
+    set_layer: SetLayers,
+    /// The tile being walked (u32::MAX while walking zone sets).
+    scene: u32,
     problems: Problems,
 }
 
@@ -876,13 +940,21 @@ impl Builder<'_, '_> {
         let inside_merged = chain[..chain.len() - 1]
             .iter()
             .any(|c| c.contains("(Merged"));
+        let merged = r.name.contains("(Merged");
         if !doc.chunks.is_empty() && !inside_merged {
             self.chunk_sets.push(ChunkSet {
                 sno: r.sno,
                 xf: parent,
                 tag,
                 chain: chain_id,
+                merged,
+                scene: self.scene,
             });
+        }
+        if !inside_merged && !merged && self.tag_keys[tag as usize].starts_with("layer:") {
+            self.set_layer
+                .entry((self.scene, r.sno))
+                .or_insert((tag, chain_id));
         }
         for m in &doc.markers {
             let Some(target) = &m.snoname else { continue };
@@ -921,11 +993,13 @@ impl Builder<'_, '_> {
         chain.pop();
     }
 
-    /// Reads a set's instance chunks from its payload, keeping instances that pass `keep`.
+    /// Reads a set's instance chunks from its payload, keeping instances that pass `keep`. For a "(Merged)" set,
+    /// `merged_from` maps the sets its instances came from (`snoDebugMarkerSet`) to their tile layer's tag.
     fn chunk_instances(
         &mut self,
         cs: &ChunkSet,
         tag: u32,
+        merged_from: Option<&SetLayers>,
         keep: &dyn Fn(&[f64; 3]) -> bool,
     ) -> Result<()> {
         let Some(doc) = self.sets.get(&cs.sno).cloned().flatten() else {
@@ -953,22 +1027,25 @@ impl Builder<'_, '_> {
             .filter_map(|c| c.groups.as_ref())
             .map(|g| (g.value.offset, g.value.size))
             .collect();
-        let source = self.source(Source {
-            tag,
-            chain: cs.chain,
-            actor: 0,
-            set: cs.sno,
-        });
-        for (model, local) in instance_groups(&pay, &groups) {
-            let w = cs.xf.compose(&local);
-            if keep(&w.p) {
-                self.instances.push(RawInstance {
-                    model,
-                    tag,
-                    xf: w,
-                    source,
-                });
+        for inst in instance_groups(&pay, &groups) {
+            let w = cs.xf.compose(&inst.xf);
+            if !keep(&w.p) {
+                continue;
             }
+            // a Merged set's instance goes to the tile layer it was flattened from; its own props stay `tag`
+            let (tag, chain, set) = origin(cs, &inst, tag, merged_from);
+            let source = self.source(Source {
+                tag,
+                chain,
+                actor: 0,
+                set,
+            });
+            self.instances.push(RawInstance {
+                model: inst.model,
+                tag,
+                xf: w,
+                source,
+            });
         }
         Ok(())
     }
@@ -979,11 +1056,11 @@ impl Builder<'_, '_> {
 fn tag_label(key: &str) -> (String, bool) {
     match key {
         "terrain" => return ("Tile meshes".into(), true),
-        "static" => return ("Static scenery".into(), true),
+        "static" => return ("Base scenery (Merged layer)".into(), true),
         _ => {}
     }
     if let Some(layer) = key.strip_prefix("layer:") {
-        return (format!("Tile layer: {layer}"), true);
+        return (format!("Tile layer: {layer}"), BASE_LAYERS.contains(&layer));
     }
     if let Some(set) = key.strip_prefix("zone:") {
         let on = matches!(layer_of(set), "Game" | "Public");
@@ -1139,6 +1216,8 @@ pub fn build_area_with(
         labels: Vec::new(),
         label_tags: Vec::new(),
         chunk_sets: Vec::new(),
+        set_layer: HashMap::new(),
+        scene: u32::MAX,
         problems: Problems::default(),
     };
 
@@ -1147,6 +1226,7 @@ pub fn build_area_with(
     let n_scenes = scenes.len();
     for (i, (r, xf, size, zones)) in scenes.into_iter().enumerate() {
         progress("tiles", i, n_scenes);
+        b.scene = i as u32;
         let Some((_, scene)) = b.load::<SceneDoc>("Scene", &r) else {
             continue;
         };
@@ -1239,6 +1319,7 @@ pub fn build_area_with(
             && p[1] >= bounds[1] - pad
             && p[1] <= bounds[3] + pad
     };
+    b.scene = u32::MAX;
     let zone_refs = if interior {
         Vec::new()
     } else {
@@ -1277,13 +1358,21 @@ pub fn build_area_with(
     let static_tag = b.tag("static");
     let zone_tags: Vec<bool> = b.tag_keys.iter().map(|k| k.starts_with("zone:")).collect();
     let chunk_sets = std::mem::take(&mut b.chunk_sets);
+    let set_layer = std::mem::take(&mut b.set_layer);
     let n_chunks = chunk_sets.len();
     for (i, cs) in chunk_sets.into_iter().enumerate() {
         progress("scenery chunks", i, n_chunks);
+        // zone sets keep their own tag; a tile layer's own chunks follow its layer toggle, and a Merged set's
+        // instances follow the layer each came from (its own props are base scenery)
         let zone = zone_tags[cs.tag as usize];
-        let tag = if zone { cs.tag } else { static_tag };
+        let tag = if zone || !cs.merged {
+            cs.tag
+        } else {
+            static_tag
+        };
         let keep = |p: &[f64; 3]| !zone || inside(p, ZONE_PAD);
-        b.chunk_instances(&cs, tag, &keep)?;
+        let layers = (cs.merged && !zone).then_some(&set_layer);
+        b.chunk_instances(&cs, tag, layers, &keep)?;
     }
 
     // terrain section colours
@@ -1452,18 +1541,62 @@ mod tests {
         for (x, s) in [(1.0f32, 1.0f32), (5.0, 2.0)] {
             let start = pay.len();
             put_f32(&mut pay, &[0.0, 0.0, 0.0, 1.0, x, 2.0, 3.0, s, s, s]);
+            pay.resize(start + 80, 0);
+            // snoDebugMarkerSet: the first instance came from set 9040
+            let from: i32 = if x == 1.0 { 9040 } else { -1 };
+            pay.extend_from_slice(&from.to_le_bytes());
             pay.resize(start + 88, 0);
         }
         let got = instance_groups(&pay, &[(0, 64)]);
         assert_eq!(got.len(), 2);
-        assert_eq!(got[0].0, 9031);
-        assert_eq!(got[0].1.p, [1.0, 2.0, 3.0]);
-        assert_eq!(got[1].1.p, [5.0, 2.0, 3.0]);
-        assert_eq!(got[1].1.s, [2.0; 3]);
-        assert_eq!(got[1].1.q, [0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(got[0].model, 9031);
+        assert_eq!(got[0].xf.p, [1.0, 2.0, 3.0]);
+        assert_eq!(got[1].xf.p, [5.0, 2.0, 3.0]);
+        assert_eq!(got[1].xf.s, [2.0; 3]);
+        assert_eq!(got[1].xf.q, [0.0, 0.0, 0.0, 1.0]);
+        assert_eq!((got[0].from_set, got[1].from_set), (9040, 0));
         // ranges past the end are skipped, not read
         assert!(instance_groups(&pay, &[(0, 1000)]).is_empty());
         assert!(instance_groups(&pay[..100], &[(0, 64)]).is_empty());
+    }
+
+    #[test]
+    fn merged_instances_follow_their_source_layer() {
+        let cs = ChunkSet {
+            sno: 9050,
+            xf: Transform::IDENTITY,
+            tag: 1,
+            chain: 0,
+            merged: true,
+            scene: 2,
+        };
+        let inst = |from_set| ChunkInstance {
+            model: 9031,
+            xf: Transform::IDENTITY,
+            from_set,
+        };
+        // tile 2: prefab 9061 came from quest layer tag 7 (chain 4); tile 3 has it under tag 8
+        let layers = HashMap::from([((2, 9061), (7, 4)), ((3, 9061), (8, 5))]);
+        let static_tag = 0;
+        assert_eq!(
+            origin(&cs, &inst(9061), static_tag, Some(&layers)),
+            (7, 4, 9061)
+        );
+        // the Merged set's own props and sets no other layer reaches stay base scenery
+        assert_eq!(
+            origin(&cs, &inst(9050), static_tag, Some(&layers)),
+            (0, 0, 9050)
+        );
+        assert_eq!(
+            origin(&cs, &inst(9062), static_tag, Some(&layers)),
+            (0, 0, 9062)
+        );
+        assert_eq!(
+            origin(&cs, &inst(0), static_tag, Some(&layers)),
+            (0, 0, 9050)
+        );
+        // a layer's own chunks keep its tag
+        assert_eq!(origin(&cs, &inst(9061), 1, None), (1, 0, 9050));
     }
 
     #[test]
@@ -1491,6 +1624,8 @@ mod tests {
         assert!(tag_label("zone:Somewhere (Public)").1);
         assert!(!tag_label("zone:Somewhere (Props)").1);
         assert!(tag_label("layer:Props").1);
+        assert!(!tag_label("layer:QST_Somewhere_01").1);
+        assert!(!tag_label("layer:Theme_Gore").1);
     }
 
     #[test]

@@ -182,7 +182,8 @@ function useDebounced<T>(value: T, ms: number): T {
   return out;
 }
 
-/** Whether a toggle starts on. 2D shows only the Game tile layer, like the in-game map; 3D shows every layer. */
+/** Whether a toggle starts on. 2D shows only the Game tile layer, like the in-game map; 3D shows the base layers
+ * (quest, theme, event and variant layers start off; the area decides which are which). */
 export function defaultOn(tag: Tag, view: MapView): boolean {
   if (view === '2d' && tag.key.startsWith('layer:')) return tag.key === 'layer:Game';
   return tag.on;
@@ -677,7 +678,11 @@ function AreaPanel({
             checked={layers.scenery}
             disabled={!staticTag}
             count={staticTag?.instances}
-            title={staticTag ? 'Every merged scenery piece, as faint dots' : 'No scenery read (it needs the game install)'}
+            title={
+              staticTag
+                ? 'Base scenery and that of the tile layers turned on, as faint dots'
+                : 'No scenery read (it needs the game install)'
+            }
             onChange={(v) => setLayers({ ...layers, scenery: v })}
           />
         </Section>
@@ -967,13 +972,17 @@ export function MapPage() {
   const staticXY = useMemo(() => {
     const inst = sceneryQuery.data;
     if (!inst || !area || !layers.scenery) return null;
-    const tag = area.tags.findIndex((t) => t.key === 'static');
+    // base scenery, plus the scenery of tile layers that are turned on
+    const shown = new Set(
+      area.tags.flatMap((t, i) => (t.key === 'static' || (t.key.startsWith('layer:') && on[t.key]) ? [i] : [])),
+    );
     const xy: number[] = [];
     for (let i = 0; i < inst.count; i++) {
-      if (area.sources[inst.sources[i * 11 + 10]]?.tag === tag) xy.push(inst.floats[i * 11], inst.floats[i * 11 + 1]);
+      const src = area.sources[inst.sources[i * 11 + 10]];
+      if (src && src.actor === 0 && shown.has(src.tag)) xy.push(inst.floats[i * 11], inst.floats[i * 11 + 1]);
     }
     return new Float32Array(xy);
-  }, [sceneryQuery.data, area, layers.scenery]);
+  }, [sceneryQuery.data, area, layers.scenery, on]);
 
   const q = query.trim().toLowerCase();
   const searchText = useMemo(() => (area ? labelSearchText(area) : []), [area]);

@@ -320,7 +320,10 @@ which one opens first.
   after that.
 
 The panel on the right turns each tile layer and zone marker set on or off. Zone sets start on only for the
-gameplay layers (Game and Public); quest, event and lighting sets start off. **Highlight markers** finds markers by name or by the prefab that
+gameplay layers (Game and Public); quest, event and lighting sets start off. Tile layers work the same way: the
+base layers (Merged, Game, Props and the like) start on, and quest, theme, event and variant layers start off. A
+layer's scenery follows its toggle too, including props the game baked into the tile's Merged set, and clicking an
+object names the layer it belongs to. **Highlight markers** finds markers by name or by the prefab that
 placed them. In 3D, **Editor helpers** shows the trigger volumes, spawn points and blockers that designers placed
 but the game never draws, and **Greybox blockout** shows leftover level-design shapes.
 
