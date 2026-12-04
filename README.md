@@ -245,7 +245,12 @@ Filter by group, kind of change or file name, and open a file to see a side-by-s
 
 **Patterns** groups the files with real changes by their first five changes, so files edited the same way sit
 together ("40 files: changed `eRefundCostCurrencyType` 0 → 98, …"). Turn on **Group by changed fields only** to
-ignore the values and group files that changed the same fields in different ways.
+ignore the values and group files that changed the same fields in different ways. Global markers changed between
+the builds are grouped the same way, by the fields that changed. Above them, **Odd one out** cards name a marker that
+didn't get a change most of its siblings got (same actor, marker-set family, dungeon type or change), such as one
+portal of nine that wasn't given the new visibility condition. Turn on **Show noise rules** to see what the
+classifier folded away: one entry per rule and field, with how many files it touched, the most common values and
+sample files, so a game-wide change hidden as format-only noise can be checked by eye.
 
 **Markers** lists every global marker (entrances, waypoints, hidden caches) that was added, removed or changed,
 with a map button for each, and every modified marker set whose markers changed: objects placed or removed,
@@ -254,13 +259,15 @@ where, so renumbered marker IDs don't count. By default it shows gameplay change
 decals, effects and baked data** for everything. Opening a marker set shows the same marker summary above its
 field diff. The marker comparison runs right after the field diff and takes well under a minute.
 
-**Reports** holds your watch lists and four reference reports. A watch list is a name and a pattern (a regular
+**Reports** holds your watch lists and six reference reports. A watch list is a name and a pattern (a regular
 expression matched against file names, ignoring case, such as `^S1[0-9]_|secret`). Picking one sorts the matching
 files into new, real changes, renamed, not diffed yet and removed. Create, edit and delete lists right there; they
 are kept in `watch-lists.json` in the app data folder, never in the export. The reference reports list new files
 that nothing references, old files that nothing referenced before and something references now, files whose
 references changed (targets added and removed), and references that newly point at a file the newer build doesn't
-export (missing, not exported, encrypted or replaced). Each takes a few seconds. Click a file to see its diff, or to
+export (missing, not exported, encrypted or replaced). **Unlocked** lists files that were encrypted in the older
+build and are readable now, and **Newly encrypted** the reverse, each with its key name where the export gives one.
+Each takes a few seconds. Click a file to see its diff, or to
 open it when it's the same in both builds.
 **Across builds** compares several builds with the older build at once (up to four, such as the live build, the
 PTR and a release candidate), one column each, with the changed groups as rows. Each cell shows the files with real
@@ -271,7 +278,7 @@ another one.
 
 ### 9. Play detective
 
-**Detective** works on the build selected at the top left and has four tools:
+**Detective** works on the build selected at the top left and has six tools:
 
 - **Nearby IDs** lists the SNO ids on either side of one, exported or not. The export has no dates, but files made
   in the same batch get neighbouring ids, so this is the best clue to what was made together. Pick a group to see
@@ -279,11 +286,18 @@ another one.
   a file's page opens this tool on that file.
 - **Values** finds every file holding a number and shows the fields that hold it, with array positions
   (`.arCosts[2].nValue`). Integers match exactly; decimals match at six significant digits.
+- **Triggers** lists every quest callback by the event it waits for (server message, interact, pick up, equip,
+  phase started, and the rest), with its parameter (the message, actor, item or marker it filters on), its quest,
+  phase and condition. Filter by parameter (`EVENT_WORLD_SECRET_KILL`) or quest, pick event types, and pick an older
+  build to list only the callbacks that are new or changed since then. Event names are inferred.
 - **Dangling references** lists the files this build references but doesn't export, most referenced first, by
-  status (missing, encrypted, replaced, not exported) and by group, with the files that point at each one.
+  status (missing, encrypted, replaced, not exported) and by group, with the files that point at each one. Type
+  in the filter box to narrow it to an SNO id or part of a name, and click a target to open its page.
 - **Unreferenced files** lists the files nothing references. StringLists that belong to an entity, GameBalance tables
   used through GBIDs and the "Axe Bad Data" placeholders don't count. Groups that are 90% or more unreferenced
   (the game seems to load them by type) are left out unless you include them.
+- **Map coverage** sorts every world by whether the map can draw it (from scene chunks, from linked tiles, or
+  neither) and lists the layer marker sets no world reaches.
 
 ### 10. Look at the map
 
@@ -464,6 +478,8 @@ hcodex near QST_Example --vs "3.2.4 live" --build "3.3.0 live"     # ids made ar
 hcodex values 1250 --build "3.3.0 live"                            # files holding a number, with fields
 hcodex dangling --status missing --build "3.3.0 live"
 hcodex orphans --group Item --build "3.3.0 live"                   # files nothing references
+hcodex triggers --param EVENT_WORLD_SECRET_KILL --build "3.3.0 live"   # quest callbacks waiting on it
+hcodex row PopupRift --build "3.3.0 live"                          # GameBalance rows by part of a name
 hcodex diff QST_Example --build "3.3.0 live" --vs "3.2.4 live"
 hcodex validate --build "3.3.0 live"                      # check references against d4data's list
 hcodex casc installs                                      # Diablo IV installs found on this PC
@@ -482,9 +498,11 @@ data folder, for example to keep test indexes apart from your real ones.
 ### Use it from an AI assistant (MCP)
 
 `hcodex mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server. It serves the read-only commands
-(builds, search, get, refs, graph, path, placements, logic, compare, diff, near, values, dangling, orphans, hash,
-enums) as tools to any assistant that can start a local MCP server (the "stdio" kind). Each tool runs the command of
-the same name, so the answers match the CLI. `hcodex` itself indexes, writes and sends nothing; the answers it gives
+(builds, search, get, refs, graph, path, placements, logic, fields, compare, diff, history, near, values,
+triggers, dangling, orphans, hash, enums, map coverage, GameBalance rows and server messages) as tools to any
+assistant that can start a local MCP server (the "stdio" kind). Each tool runs the command of the same name, so the
+answers match the CLI. Results leave out empty fields, and a long one comes in pages the assistant can step
+through. `hcodex` itself indexes, writes and sends nothing; the answers it gives
 go to your assistant's service like anything else you share with it.
 
 Every setup below runs the same thing: `hcodex.exe` with the arguments `mcp --build "3.3.0 live"`. `--build` picks

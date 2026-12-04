@@ -217,6 +217,21 @@ enum Command {
         #[arg(long)]
         path: Option<String>,
     },
+    /// GameBalance rows whose name contains NAME, in every table (or one). A single or exact match comes with
+    /// its fields and the files that read it.
+    Row {
+        name: String,
+        #[arg(long)]
+        build: Option<String>,
+        /// Only rows of this table (SNO id, Group/Name or name of a GameBalance file).
+        #[arg(long)]
+        table: Option<String>,
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+        /// JSON depth of the matched row's fields.
+        #[arg(long, default_value_t = 3)]
+        depth: u32,
+    },
     /// List references to or from a file. Without --group, incoming references are counted per group.
     Refs {
         key: String,
@@ -624,7 +639,39 @@ struct GetResult {
     elapsed_ms: f64,
 }
 
-/// `ptData.0.tEntries.3`, `.ptData[0].tEntries[3]` or `ptData/0/tEntries/3` as pointer segments.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RowHit {
+    name: String,
+    gbid: i64,
+    gb_type: i64,
+    ordinal: i64,
+    table_sno: i64,
+    table: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RowDetail {
+    name: String,
+    table: String,
+    at: Vec<String>,
+    fields: Vec<codex_core::doc::Node>,
+    readers: Vec<entity::InRef>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RowResult {
+    query: String,
+    rows: Vec<RowHit>,
+    /// More rows matched than `limit`.
+    more: bool,
+    /// The single or exact match, in full.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    row: Option<RowDetail>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct IncomingResult {
@@ -805,6 +852,95 @@ fn run(cli: Cli) -> Result<String> {
                 &conn,
                 &registry::source(&dir, &b),
             )?)?
+        }
+        Command::Row {
+            name,
+            build,
+            table,
+            limit,
+            depth,
+        } => {
+            let (b, conn) = open_build(build.as_deref())?;
+            let table = match table.as_deref() {
+                Some(t) => Some(resolve_key(&conn, t)?),
+                None => None,
+            };
+            let escaped = name
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_");
+            let mut stmt = conn.prepare(
+                "SELECT r.name, r.gbid, r.gb_type, r.ordinal, f.id, f.sno, f.name, f.relpath
+                 FROM gb_row r JOIN file f ON f.id = r.file
+                 WHERE r.name LIKE ?1 ESCAPE '\\' AND (?2 IS NULL OR f.sno = ?2)
+                 ORDER BY (r.name = ?3 COLLATE NOCASE) DESC, length(r.name), r.name LIMIT ?4",
+            )?;
+            let found: Vec<(RowHit, i64, String)> = stmt
+                .query_map(
+                    codex_core::rusqlite::params![
+                        format!("%{escaped}%"),
+                        table,
+                        name,
+                        limit as i64 + 1
+                    ],
+                    |r| {
+                        Ok((
+                            RowHit {
+                                name: r.get(0)?,
+                                gbid: r.get(1)?,
+                                gb_type: r.get(2)?,
+                                ordinal: r.get(3)?,
+                                table_sno: r.get(5)?,
+                                table: r.get(6)?,
+                            },
+                            r.get(4)?,
+                            r.get(7)?,
+                        ))
+                    },
+                )?
+                .collect::<codex_core::rusqlite::Result<_>>()?;
+            let more = found.len() > limit;
+            let exact: Vec<&(RowHit, i64, String)> = found
+                .iter()
+                .filter(|(h, _, _)| h.name.eq_ignore_ascii_case(&name))
+                .collect();
+            let pick = match (found.len(), exact.len()) {
+                (1, _) => found.first(),
+                (_, 1) => exact.first().copied(),
+                _ => None,
+            };
+            let mut row = None;
+            if let Some((hit, file_id, relpath)) = pick {
+                let doc = Doc::from_bytes(src(&b)?.read(relpath)?)?;
+                if let Some(pointer) = doc.find_row(&hit.name)? {
+                    let mut nodes = doc
+                        .children(
+                            &pointer,
+                            &ChildOptions {
+                                offset: 0,
+                                limit: 500,
+                                clean: true,
+                                depth: depth.max(1),
+                                budget: 20_000,
+                            },
+                        )?
+                        .nodes;
+                    entity::resolve_links(&conn, Some(*file_id), &mut nodes)?;
+                    row = Some(RowDetail {
+                        name: hit.name.clone(),
+                        table: hit.table.clone(),
+                        at: pointer,
+                        fields: nodes,
+                        readers: entity::row_readers(&conn, hit.gbid, hit.gb_type, 200)?,
+                    });
+                }
+            }
+            serde_json::to_string_pretty(&RowResult {
+                query: name.clone(),
+                rows: found.into_iter().take(limit).map(|f| f.0).collect(),
+                more,
+                row,
+            })?
         }
         Command::Get {
             key,

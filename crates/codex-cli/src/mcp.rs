@@ -16,7 +16,8 @@ use crate::{Cli, run};
 /// Protocol revisions this server speaks (newest first). A client asking for another gets the newest.
 const PROTOCOLS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-/// Longest tool result, in characters. Longer ones are cut with a note on how to page.
+/// Longest tool result, in characters. Longer JSON results come in pages over their largest list (text ones
+/// by characters); only a single item longer than this is cut.
 const MAX_TEXT: usize = 60_000;
 
 const INSTRUCTIONS: &str = "Read-only access to Horadric Codex indexes of Diablo IV d4data exports. Files are \
@@ -24,7 +25,7 @@ named by SNO id, Group/Name (e.g. Quest/QST_Example) or a bare name. Most tools 
 id from `builds`); it can be left out when only one build is indexed or the server was started with --build. \
 Start with `search` to find files, `get` to read one, `refs` (incoming with `incoming: true`) for what references \
 it, `placements` for where it is placed in the world (with the conditions in plain English) and `logic` for \
-conditions, quests and how to get into a world. Enum names marked '?' are inferred, not confirmed.";
+conditions, quests and how to get into a world. Enum names marked '?' are inferred, not confirmed. Results leave out empty fields (compact: false keeps them). A long result comes in pages: it carries `_page` (list, offset, returned, total, nextCursor); call the tool again with the same arguments plus cursor = nextCursor for the next page, and page_limit to take fewer items at a time.";
 
 #[derive(Clone, Copy)]
 enum Kind {
@@ -527,6 +528,108 @@ const TOOLS: &[Tool] = &[
         ],
     },
     Tool {
+        name: "gb_row",
+        description: "GameBalance rows whose name contains the text, across every table (or one table). A single or exact match comes back in full: its fields, where it sits in the table and the files that read it.",
+        command: &["row"],
+        args: &[
+            pos("name", "Part of a row name, e.g. PopupRift."),
+            BUILD,
+            opt(
+                "table",
+                Kind::Str,
+                "--table",
+                "Only this GameBalance table (SNO id, Group/Name or name).",
+            ),
+            opt_or("limit", Kind::Int, "--limit", "30", "Rows to list."),
+            opt_or(
+                "depth",
+                Kind::Int,
+                "--depth",
+                "3",
+                "JSON depth of the matched row.",
+            ),
+        ],
+    },
+    Tool {
+        name: "messages",
+        description: "Server messages (ScriptEventParamString text, e.g. EVENT_WORLD_SECRET_KILL) containing the text, with the files that send or listen for each. For the quest callbacks waiting on a message, use triggers with param.",
+        command: &["search", "--scope=messages"],
+        args: &[
+            pos("query", "Part of a message."),
+            BUILD,
+            opt_or("limit", Kind::Int, "--limit", "30", "Hits to return."),
+            opt(
+                "group",
+                Kind::Str,
+                "--group",
+                "Only files of these groups, comma-separated.",
+            ),
+        ],
+    },
+    Tool {
+        name: "triggers",
+        description: "Trigger census: quest callbacks by the event they wait for (36 server message, 57 power or emote, 32 interact, 22 equip, 18 pickup, 74 phase started, ...), each with its parameter (message, actor, item, marker), quest, phase, filters and condition, plus counts per event type. vs lists only callbacks new or changed since that older build.",
+        command: &["triggers"],
+        args: &[
+            BUILD,
+            opt(
+                "event",
+                Kind::List,
+                "--event",
+                "Event type numbers, e.g. [\"36\", \"32\"].",
+            ),
+            opt(
+                "param",
+                Kind::Str,
+                "--param",
+                "Part of the parameter (message, actor, item, marker) or the condition's name.",
+            ),
+            opt(
+                "quest",
+                Kind::Str,
+                "--quest",
+                "Part of the quest name, or its SNO.",
+            ),
+            opt(
+                "vs",
+                Kind::Str,
+                "--vs",
+                "Older build: only callbacks new or changed since it.",
+            ),
+            LIMIT_50,
+            OFFSET,
+        ],
+    },
+    Tool {
+        name: "history",
+        description: "One file across every indexed build, oldest first: whether each build has it (file, encrypted, not exported, absent) and what changed between neighbouring builds (added, changed with field rows and string changes, renamed, removed, same). Noise rows are left out unless noise.",
+        command: &["history"],
+        args: &[
+            KEY,
+            opt(
+                "build",
+                Kind::Str,
+                "--build",
+                "The build to look the key up in (default: the newest).",
+            ),
+            opt(
+                "noise",
+                Kind::Bool,
+                "--noise",
+                "Include rows the noise rules filter out.",
+            ),
+        ],
+    },
+    Tool {
+        name: "map_coverage",
+        description: "Map coverage: every world drawn from scene chunks, linked to tiles, or neither, and the layer marker sets no world reaches (summary unless full).",
+        command: &["map", "coverage"],
+        args: &[
+            BUILD,
+            opt("full", Kind::Bool, "--full", "List every world and set."),
+        ],
+    },
+    Tool {
         name: "watch_lists",
         description: "The user's watch lists (named patterns over file names) for compare's watch report.",
         command: &["watch"],
@@ -556,6 +659,12 @@ fn schema(tool: &Tool) -> Value {
         if a.required {
             required.push(a.name);
         }
+    }
+    for (name, ty, description) in PAGING_ARGS {
+        props.insert(
+            (*name).to_owned(),
+            json!({"type": ty, "description": description}),
+        );
     }
     json!({"type": "object", "properties": props, "required": required, "additionalProperties": false})
 }
@@ -703,6 +812,275 @@ fn cut(mut text: String) -> String {
     text
 }
 
+// ---- paging and compact results ----
+
+/// Arguments every tool takes, handled here rather than by the command.
+const PAGING_ARGS: &[(&str, &str, &str)] = &[
+    (
+        "cursor",
+        "string",
+        "From a previous result's _page.nextCursor: the next page of the same call (same arguments).",
+    ),
+    (
+        "page_limit",
+        "integer",
+        "Most list items per page (default: as many as fit).",
+    ),
+    (
+        "compact",
+        "boolean",
+        "Leave out empty fields, nulls and timings (default true).",
+    ),
+];
+
+/// Room kept for the `_page` note.
+const PAGE_NOTE: usize = 400;
+
+/// A fingerprint of a call, so a cursor can't be used with other arguments.
+fn fingerprint(name: &str, args: &Map<String, Value>) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    name.hash(&mut h);
+    let mut keys: Vec<&String> = args
+        .keys()
+        .filter(|k| !PAGING_ARGS.iter().any(|p| p.0 == k.as_str()))
+        .collect();
+    keys.sort();
+    for k in keys {
+        k.hash(&mut h);
+        args[k].to_string().hash(&mut h);
+    }
+    format!("{:08x}", h.finish() as u32)
+}
+
+/// Drops nulls, empty strings, arrays and objects, and timing fields.
+fn compact(v: Value) -> Value {
+    match v {
+        Value::Object(m) => Value::Object(
+            m.into_iter()
+                .filter(|(k, _)| k != "elapsedMs" && k != "elapsed_ms")
+                .map(|(k, v)| (k, compact(v)))
+                .filter(|(_, v)| match v {
+                    Value::Null => false,
+                    Value::String(s) => !s.is_empty(),
+                    Value::Array(a) => !a.is_empty(),
+                    Value::Object(o) => !o.is_empty(),
+                    _ => true,
+                })
+                .collect(),
+        ),
+        Value::Array(a) => Value::Array(a.into_iter().map(compact).collect()),
+        other => other,
+    }
+}
+
+fn size(v: &Value) -> usize {
+    v.to_string().chars().count()
+}
+
+/// The path (keys and indexes) of the largest array worth paging, searched a few levels deep.
+fn largest_array(
+    v: &Value,
+    path: &mut Vec<String>,
+    best: &mut Option<(usize, Vec<String>)>,
+    depth: usize,
+) {
+    if depth > 5 {
+        return;
+    }
+    match v {
+        Value::Array(a) => {
+            if a.len() >= 2 {
+                let n = size(v);
+                if best.as_ref().is_none_or(|b| n > b.0) {
+                    *best = Some((n, path.clone()));
+                }
+            }
+            // a list of one big item: look inside it
+            if a.len() == 1 {
+                path.push("0".into());
+                largest_array(&a[0], path, best, depth + 1);
+                path.pop();
+            }
+        }
+        Value::Object(m) => {
+            for (k, child) in m {
+                path.push(k.clone());
+                largest_array(child, path, best, depth + 1);
+                path.pop();
+            }
+        }
+        _ => {}
+    }
+}
+
+fn at_path<'a>(v: &'a mut Value, path: &[String]) -> Option<&'a mut Value> {
+    path.iter().try_fold(v, |v, k| match v {
+        Value::Object(m) => m.get_mut(k),
+        Value::Array(a) => k.parse::<usize>().ok().and_then(|i| a.get_mut(i)),
+        _ => None,
+    })
+}
+
+fn chars_cut(text: &str, from: usize, n: usize) -> (String, bool) {
+    let mut it = text.chars().skip(from);
+    let chunk: String = it.by_ref().take(n).collect();
+    let more = it.next().is_some();
+    (chunk, more)
+}
+
+/// One page of a tool's output: JSON is paged over its largest list, text by characters. Small results come back
+/// whole. Errors are about the cursor.
+fn page(
+    text: String,
+    fp: &str,
+    cursor: Option<&str>,
+    limit: Option<usize>,
+    compact_mode: bool,
+) -> Result<String, String> {
+    // cursor: v1:<fingerprint>:<path or #text>:<offset>
+    let parsed = match cursor {
+        Some(c) => {
+            let parts: Vec<&str> = c.splitn(4, ':').collect();
+            let [v, f, path, offset] = parts[..] else {
+                return Err("the cursor isn't one this server made".into());
+            };
+            if v != "v1" {
+                return Err("the cursor isn't one this server made".into());
+            }
+            if f != fp {
+                return Err("the cursor belongs to a call with other arguments; repeat that call's arguments".into());
+            }
+            let offset: usize = offset
+                .parse()
+                .map_err(|_| "bad cursor offset".to_string())?;
+            Some((path.to_string(), offset))
+        }
+        None => None,
+    };
+    let value = serde_json::from_str::<Value>(&text).ok();
+    let Some(mut value) = value else {
+        // plain text, by characters
+        let from = match &parsed {
+            Some((p, o)) if p == "#text" => *o,
+            Some(_) => return Err("this result is text; its cursor names a list".into()),
+            None => 0,
+        };
+        if from == 0 && text.chars().count() <= MAX_TEXT {
+            return Ok(text);
+        }
+        let n = MAX_TEXT - PAGE_NOTE;
+        let (chunk, more) = chars_cut(&text, from, n);
+        let note = if more {
+            format!(
+                "\n… characters {from}–{} of {}. Next page: cursor \"v1:{fp}:#text:{}\".",
+                from + n,
+                text.chars().count(),
+                from + n
+            )
+        } else {
+            format!("\n… characters {from}– (end).")
+        };
+        return Ok(chunk + &note);
+    };
+    if compact_mode {
+        value = compact(value);
+    }
+    let whole = value.to_string();
+    if parsed.is_none() && limit.is_none() && whole.chars().count() <= MAX_TEXT {
+        return Ok(whole);
+    }
+    let (path, offset) = match parsed {
+        Some((p, o)) if p != "#text" => (
+            if p.is_empty() {
+                Vec::new()
+            } else {
+                p.split('.').map(String::from).collect()
+            },
+            o,
+        ),
+        Some(_) => return Err("this result is JSON; its cursor names text".into()),
+        None => {
+            let mut best = None;
+            largest_array(&value, &mut Vec::new(), &mut best, 0);
+            match best {
+                Some((_, p)) => (p, 0),
+                None => return Ok(cut(whole)),
+            }
+        }
+    };
+    let items = match at_path(&mut value, &path) {
+        Some(Value::Array(a)) => std::mem::take(a),
+        _ => return Err("the cursor's list isn't in this result any more".into()),
+    };
+    let total = items.len();
+    let rest = size(&value) + PAGE_NOTE;
+    let budget = MAX_TEXT.saturating_sub(rest);
+    let mut taken = Vec::new();
+    let mut used = 0usize;
+    for item in items.into_iter().skip(offset) {
+        let n = size(&item) + 1;
+        if !taken.is_empty() && (used + n > budget || limit.is_some_and(|l| taken.len() >= l)) {
+            break;
+        }
+        used += n;
+        taken.push(item);
+    }
+    let returned = taken.len();
+    if let Some(slot) = at_path(&mut value, &path) {
+        *slot = Value::Array(taken);
+    }
+    let next = offset + returned;
+    let mut note = json!({
+        "list": path.join("."),
+        "offset": offset,
+        "returned": returned,
+        "total": total,
+    });
+    if next < total {
+        note["nextCursor"] = json!(format!("v1:{fp}:{}:{next}", path.join(".")));
+    }
+    let out = match value {
+        Value::Object(mut m) => {
+            m.insert("_page".into(), note);
+            Value::Object(m)
+        }
+        other => json!({"items": other, "_page": note}),
+    };
+    Ok(cut(out.to_string()))
+}
+
+/// A tool call with paging and compact output.
+fn call_paged(
+    name: &str,
+    args: &Map<String, Value>,
+    default_build: Option<&str>,
+) -> (String, bool) {
+    let cursor = args
+        .get("cursor")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let limit = args
+        .get("page_limit")
+        .and_then(Value::as_u64)
+        .map(|n| n.max(1) as usize);
+    let compact_mode = args.get("compact").and_then(Value::as_bool).unwrap_or(true);
+    let fp = fingerprint(name, args);
+    let own: Map<String, Value> = args
+        .iter()
+        .filter(|(k, _)| !PAGING_ARGS.iter().any(|p| p.0 == k.as_str()))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let (text, is_error) = call(name, &own, default_build);
+    if is_error {
+        return (cut(text), true);
+    }
+    match page(text, &fp, cursor.as_deref(), limit, compact_mode) {
+        Ok(t) => (t, false),
+        Err(e) => (e, true),
+    }
+}
+
 /// The reply to one message, or None for notifications.
 pub fn handle(msg: &Value, default_build: Option<&str>) -> Option<Value> {
     let id = msg.get("id").cloned()?;
@@ -730,8 +1108,8 @@ pub fn handle(msg: &Value, default_build: Option<&str>) -> Option<Value> {
                 .get("arguments")
                 .and_then(Value::as_object)
                 .unwrap_or(&empty);
-            let (text, is_error) = call(name, args, default_build);
-            json!({"content": [{"type": "text", "text": cut(text)}], "isError": is_error})
+            let (text, is_error) = call_paged(name, args, default_build);
+            json!({"content": [{"type": "text", "text": text}], "isError": is_error})
         }
         _ => {
             return Some(json!({
@@ -907,6 +1285,85 @@ mod tests {
         )
         .unwrap();
         assert_eq!(unknown["result"]["isError"], true);
+    }
+
+    #[test]
+    fn long_results_come_in_pages() {
+        let rows: Vec<Value> = (0..3000)
+            .map(
+                |i| json!({"id": i, "name": format!("Test_Row_{i:05}"), "empty": null, "list": []}),
+            )
+            .collect();
+        let text = json!({"total": 3000, "elapsedMs": 1.5, "rows": rows}).to_string();
+        let fp = "abcd0123";
+        let first: Value =
+            serde_json::from_str(&page(text.clone(), fp, None, None, true).unwrap()).unwrap();
+        let p = &first["_page"];
+        assert_eq!(p["list"], "rows");
+        assert_eq!(p["offset"], 0);
+        assert_eq!(p["total"], 3000);
+        let n = p["returned"].as_u64().unwrap() as usize;
+        assert!(n > 100 && n < 3000);
+        // compact: nulls, empty lists and timings are gone
+        assert!(first.get("elapsedMs").is_none());
+        assert!(first["rows"][0].get("empty").is_none() && first["rows"][0].get("list").is_none());
+        let cursor = p["nextCursor"].as_str().unwrap();
+        let second: Value =
+            serde_json::from_str(&page(text.clone(), fp, Some(cursor), None, true).unwrap())
+                .unwrap();
+        assert_eq!(second["rows"][0]["id"], n as u64);
+        // page_limit takes fewer; the last page has no cursor
+        let small: Value =
+            serde_json::from_str(&page(text.clone(), fp, None, Some(10), true).unwrap()).unwrap();
+        assert_eq!(small["_page"]["returned"], 10);
+        let last: Value = serde_json::from_str(
+            &page(
+                text.clone(),
+                fp,
+                Some(&format!("v1:{fp}:rows:2995")),
+                None,
+                true,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(last["_page"]["returned"], 5);
+        assert!(last["_page"].get("nextCursor").is_none());
+        // a cursor from other arguments is refused
+        assert!(page(text.clone(), "ffffffff", Some(cursor), None, true).is_err());
+        // small results come back whole; compact: false keeps empty fields
+        let small = json!({"a": null, "b": [1]}).to_string();
+        assert_eq!(
+            page(small.clone(), fp, None, None, true).unwrap(),
+            r#"{"b":[1]}"#
+        );
+        assert_eq!(
+            page(small, fp, None, None, false).unwrap(),
+            r#"{"a":null,"b":[1]}"#
+        );
+        // plain text pages by characters
+        let long = "x".repeat(MAX_TEXT * 2);
+        let t = page(long.clone(), fp, None, None, true).unwrap();
+        assert!(t.contains(&format!("cursor \"v1:{fp}:#text:")));
+        let t2 = page(
+            long,
+            fp,
+            Some(&format!("v1:{fp}:#text:{}", MAX_TEXT - PAGE_NOTE)),
+            None,
+            true,
+        )
+        .unwrap();
+        assert!(t2.starts_with('x'));
+        // the fingerprint ignores the paging arguments
+        let a = args(json!({"key": "1", "cursor": "x", "page_limit": 3}));
+        assert_eq!(
+            fingerprint("get", &a),
+            fingerprint("get", &args(json!({"key": "1"})))
+        );
+        assert_ne!(
+            fingerprint("get", &a),
+            fingerprint("get", &args(json!({"key": "2"})))
+        );
     }
 
     #[test]
