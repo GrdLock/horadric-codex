@@ -24,6 +24,33 @@ It's meant for anyone curious about how the game is put together. If you've neve
 the [Getting started](#getting-started) section walks you through it. If you have, skip to
 [Tips for dataminers](#tips-for-dataminers).
 
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/home.png" alt="Home page with two indexed builds and the changes between them"></td>
+    <td width="50%"><img src="assets/screenshots/how-do-i-get-in.png" alt="How do I get in? tab of a World"></td>
+  </tr>
+  <tr>
+    <td><b>Home</b>: your indexed builds, what changed between them group by group, and the files you opened
+      recently.</td>
+    <td><b>How do I get in?</b>: for any world, the portals that lead there, where they stand, the conditions that
+      enable and show them, and the quests that name it.</td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/graph.png" alt="Reference graph around an item"></td>
+    <td><img src="assets/screenshots/map-3d.webp" alt="3D map of a town area"></td>
+  </tr>
+  <tr>
+    <td><b>Graph</b>: the files a file references and the ones that reference it, grown outward a level at a
+      time.</td>
+    <td><b>Map</b>: a 3D view of any area built from your own install, with each tile layer and zone marker set as
+      a toggle and click-to-identify on every object.</td>
+  </tr>
+</table>
+
+The screenshots show the app reading a local export; the repository itself holds no game data files.
+
 ## What you can do with it
 
 - **Get the data without leaving the app**: download d4data's latest export, or build the same JSON from your own
