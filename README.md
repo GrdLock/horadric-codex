@@ -586,8 +586,10 @@ claude mcp add --transport stdio --scope user horadric-codex -- "$hc" mcp --buil
 `--scope user` makes it available in every folder; leave it out to add it to the current project only. `claude mcp
 list` checks it.
 
-**Claude Desktop**: Settings → Developer → **Edit Config** opens `%APPDATA%\Claude\claude_desktop_config.json`. Add
-the JSON above, then quit Claude completely (from the tray icon too) and start it again.
+**Claude Desktop**: open the menu at the top left of the app and choose **Help → Troubleshooting → Enable Developer
+Mode**. Then open the menu again and choose **Developer → Open App Config File**, which opens
+`%APPDATA%\Claude\claude_desktop_config.json`. Add the JSON above, save the file, then quit Claude completely (from
+the tray icon too) and start it again.
 
 **ChatGPT desktop app and OpenAI Codex CLI**
 
