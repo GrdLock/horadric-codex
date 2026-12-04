@@ -16,6 +16,7 @@ use codex_core::enums::{self, EnumTable};
 use codex_core::fieldquery::{self, FieldQuery};
 use codex_core::graph;
 use codex_core::logic;
+use codex_core::noise::{self, NoiseSettings, NoiseView};
 use codex_core::placement::{self, PlacementCache};
 use codex_core::rusqlite::Connection;
 use codex_core::source::Source;
@@ -1179,6 +1180,20 @@ async fn condition_trees(
     .await
 }
 
+/// Settings → Compare noise rules: the built-in rules and the user's changes.
+#[tauri::command]
+fn noise_rules() -> NoiseView {
+    noise::view(&noise::active())
+}
+
+/// Saves the user's changes to the noise rules. Compares redo their field diffs on the next run.
+#[tauri::command]
+fn noise_rules_save(settings: NoiseSettings) -> CmdResult<NoiseView> {
+    let home = paths::app_data_dir().ok_or("Can't find the app data folder.")?;
+    let rules = noise::save(&home, &settings).map_err(anyhow_err)?;
+    Ok(noise::view(&rules))
+}
+
 /// Every enum name in use (seeds, the build's enum files, the user's names), for the Settings editor.
 #[tauri::command]
 async fn enum_table(build_id: Option<String>) -> CmdResult<Vec<enums::EnumGroup>> {
@@ -1449,7 +1464,11 @@ struct CompareJobRow {
 async fn compare_summary(a: String, b: String) -> CmdResult<compare::Summary> {
     blocking(move || {
         let db = compare_db(&a, &b)?;
-        compare::summary(&compare::open_read(&db).map_err(anyhow_err)?).map_err(anyhow_err)
+        compare::summary(
+            &compare::open_read(&db).map_err(anyhow_err)?,
+            &noise::active(),
+        )
+        .map_err(anyhow_err)
     })
     .await
 }
@@ -1696,8 +1715,14 @@ async fn compare_noise_patterns(
 async fn compare_file(a: String, b: String, id: i64) -> CmdResult<Option<FileCompare>> {
     blocking(move || {
         let db = compare_db(&a, &b)?;
-        let Some(diff) =
-            compare::diff_now(&db, &build_root(&a)?, &build_root(&b)?, id).map_err(anyhow_err)?
+        let Some(diff) = compare::diff_now(
+            &db,
+            &build_root(&a)?,
+            &build_root(&b)?,
+            id,
+            &noise::active(),
+        )
+        .map_err(anyhow_err)?
         else {
             return Ok(None);
         };
@@ -1791,7 +1816,9 @@ fn start_compare_fields(
                         );
                     }
                 };
+                let rules = noise::active();
                 let req = compare::FieldRequest {
+                    rules: &rules,
                     db_path: &db,
                     a_root: &root_a,
                     b_root: &root_b,
@@ -1981,6 +2008,8 @@ pub fn run() {
             entity_logic,
             condition_trees,
             enum_table,
+            noise_rules,
+            noise_rules_save,
             set_enum_name,
             save_png,
             save_file,

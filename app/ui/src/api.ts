@@ -975,6 +975,48 @@ export async function setEnumName(key: string, value: number, name: string | nul
   await invoke('set_enum_name', { key, value, name, note });
 }
 
+// ---- Compare noise rules ----
+
+/** A built-in noise rule; `id` is what its switch is stored by (the key, path pattern or rule name). */
+export interface NoiseBuiltIn {
+  name: string;
+  id: string;
+  description: string;
+}
+
+export interface NoiseUserPathRule {
+  name: string;
+  pattern: string;
+}
+
+/** The user's changes to the built-in noise rules (kept in noise-rules.json in the app data folder). */
+export interface NoiseSettings {
+  keysOff: string[];
+  pathsOff: string[];
+  valuesOff: string[];
+  keys: string[];
+  paths: NoiseUserPathRule[];
+}
+
+export interface NoiseView {
+  keys: NoiseBuiltIn[];
+  paths: NoiseBuiltIn[];
+  values: NoiseBuiltIn[];
+  settings: NoiseSettings;
+  /** The rules key: the plain rules version for the built-in set. */
+  key: string;
+}
+
+export async function noiseRules(): Promise<NoiseView | null> {
+  if (!inTauri()) return null;
+  return invoke<NoiseView>('noise_rules');
+}
+
+export async function saveNoiseRules(settings: NoiseSettings): Promise<NoiseView> {
+  requireTauri();
+  return invoke<NoiseView>('noise_rules_save', { settings });
+}
+
 // ---- Compare (M3) ----
 
 export type ChangeStatus = 'modified' | 'added' | 'removed' | 'renamed';

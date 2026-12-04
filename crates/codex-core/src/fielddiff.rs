@@ -9,6 +9,8 @@
 //!   original applied the tolerance to integers too, which hid small ID changes);
 //! - a few keys are ignored everywhere, and each change row is checked against the noise rules, which mark
 //!   format changes between builds (not content changes).
+//!
+//! The constants here are the built-in rules; [`crate::noise`] applies the user's changes to them.
 
 use std::collections::HashMap;
 use std::io::{self, Write};
@@ -16,6 +18,8 @@ use std::io::{self, Write};
 use serde::Serialize;
 use serde_json::{Number, Value};
 use xxhash_rust::xxh3::Xxh3;
+
+use crate::noise::NoiseRules;
 
 /// Bump when the diff or the noise rules change: cached field diffs are then recomputed.
 /// 2: values in diff rows are written compactly (references as `Group/Name`, ignored keys left out).
@@ -145,7 +149,7 @@ pub struct Row {
     pub old: String,
     pub new: String,
     /// The noise rule that matched, or `None` for a real change.
-    pub noise: Option<&'static str>,
+    pub noise: Option<String>,
 }
 
 #[derive(Debug, Default, Clone, Serialize)]
@@ -169,12 +173,13 @@ impl Diff {
     }
 }
 
-/// Compares two parsed files.
-pub fn diff(a: &Value, b: &Value, max_rows: usize) -> Diff {
+/// Compares two parsed files with the given noise rules.
+pub fn diff(a: &Value, b: &Value, max_rows: usize, rules: &NoiseRules) -> Diff {
     let mut d = Differ {
         out: Diff::default(),
         max: max_rows,
         path: String::new(),
+        rules,
     };
     d.walk(a, b);
     d.out
@@ -197,10 +202,6 @@ pub fn path_matches(pattern: &str, path: &str) -> bool {
     }
 }
 
-fn ignored(key: &str) -> bool {
-    IGNORED_KEYS.contains(&key)
-}
-
 fn int_of(n: &Number) -> Option<i128> {
     n.as_i64()
         .map(i128::from)
@@ -220,13 +221,13 @@ fn numbers_equal(a: &Number, b: &Number) -> bool {
 
 /// Hashes a value the way the comparison sees it: ignored keys left out, numbers by value (`1` and `1.0`
 /// are the same), object keys in document order.
-pub fn canonical(v: &Value) -> u128 {
+pub fn canonical(v: &Value, rules: &NoiseRules) -> u128 {
     let mut h = Xxh3::new();
-    feed(&mut h, v);
+    feed(&mut h, v, rules);
     h.digest128()
 }
 
-fn feed(h: &mut Xxh3, v: &Value) {
+fn feed(h: &mut Xxh3, v: &Value, rules: &NoiseRules) {
     match v {
         Value::Null => h.update(b"n"),
         Value::Bool(b) => h.update(if *b { b"t" } else { b"f" }),
@@ -254,20 +255,20 @@ fn feed(h: &mut Xxh3, v: &Value) {
             h.update(b"[");
             h.update(&(xs.len() as u64).to_le_bytes());
             for x in xs {
-                feed(h, x);
+                feed(h, x, rules);
             }
             h.update(b"]");
         }
         Value::Object(m) => {
             h.update(b"{");
             for (k, x) in m {
-                if ignored(k) {
+                if rules.is_ignored(k) {
                     continue;
                 }
                 h.update(b"k");
                 h.update(&(k.len() as u64).to_le_bytes());
                 h.update(k.as_bytes());
-                feed(h, x);
+                feed(h, x, rules);
             }
             h.update(b"}");
         }
@@ -341,7 +342,7 @@ fn reference_label(map: &serde_json::Map<String, Value>) -> Option<String> {
 
 /// Writes `v` as compact JSON for a diff row: ignored keys are left out and references shrink to their label.
 /// Stops at the first write the capped buffer refuses.
-fn write_compact(w: &mut Capped, v: &Value) -> io::Result<()> {
+fn write_compact(w: &mut Capped, v: &Value, rules: &NoiseRules) -> io::Result<()> {
     match v {
         Value::Object(map) => {
             if let Some(label) = reference_label(map) {
@@ -349,14 +350,14 @@ fn write_compact(w: &mut Capped, v: &Value) -> io::Result<()> {
             }
             w.write_all(b"{")?;
             let mut first = true;
-            for (key, value) in map.iter().filter(|(k, _)| !ignored(k)) {
+            for (key, value) in map.iter().filter(|(k, _)| !rules.is_ignored(k)) {
                 if !first {
                     w.write_all(b",")?;
                 }
                 first = false;
                 serde_json::to_writer(&mut *w, key).map_err(io::Error::other)?;
                 w.write_all(b":")?;
-                write_compact(w, value)?;
+                write_compact(w, value, rules)?;
             }
             w.write_all(b"}")
         }
@@ -366,7 +367,7 @@ fn write_compact(w: &mut Capped, v: &Value) -> io::Result<()> {
                 if i > 0 {
                     w.write_all(b",")?;
                 }
-                write_compact(w, item)?;
+                write_compact(w, item, rules)?;
             }
             w.write_all(b"]")
         }
@@ -376,7 +377,7 @@ fn write_compact(w: &mut Capped, v: &Value) -> io::Result<()> {
 
 /// A value as shown in a diff row, cut to [`SHORT`] characters. Objects and arrays are written compactly
 /// (see [`write_compact`]); a reference on its own is just its label.
-pub fn short(v: &Value) -> String {
+pub fn short(v: &Value, rules: &NoiseRules) -> String {
     let text = match v {
         Value::String(s) => s.clone(),
         Value::Object(map) if reference_label(map).is_some() => {
@@ -387,7 +388,7 @@ pub fn short(v: &Value) -> String {
                 buf: Vec::new(),
                 cap: SHORT * 4 + 4,
             };
-            let _ = write_compact(&mut w, v);
+            let _ = write_compact(&mut w, v, rules);
             String::from_utf8_lossy(&w.buf).into_owned()
         }
     };
@@ -409,10 +410,16 @@ fn parse_hex(s: &str) -> Option<u128> {
 }
 
 /// The noise rule a change row matches, if any.
-fn noise_of(path: &str, kind: Kind, a: Option<&Value>, b: Option<&Value>) -> Option<&'static str> {
+fn noise_of<'r>(
+    rules: &'r NoiseRules,
+    path: &str,
+    kind: Kind,
+    a: Option<&Value>,
+    b: Option<&Value>,
+) -> Option<&'r str> {
     match (kind, a, b) {
         (Kind::Type, Some(Value::Number(old)), Some(Value::String(new)))
-            if path.ends_with("dwContentLicenseRequirements") =>
+            if rules.value_rule_on(0) && path.ends_with("dwContentLicenseRequirements") =>
         {
             if let (Some(old), Some(new)) = (int_of(old), parse_hex(new))
                 && old >= 0
@@ -422,7 +429,7 @@ fn noise_of(path: &str, kind: Kind, a: Option<&Value>, b: Option<&Value>) -> Opt
             }
         }
         (Kind::Chg, Some(Value::Number(old)), Some(Value::Number(new)))
-            if path.ends_with(".eAttribute") =>
+            if rules.value_rule_on(1) && path.ends_with(".eAttribute") =>
         {
             if let (Some(old), Some(new)) = (int_of(old), int_of(new))
                 && new - old == 1
@@ -431,7 +438,8 @@ fn noise_of(path: &str, kind: Kind, a: Option<&Value>, b: Option<&Value>) -> Opt
             }
         }
         (Kind::Type, Some(Value::Object(old)), Some(Value::Null))
-            if path.ends_with(".snoStaggerPower")
+            if rules.value_rule_on(2)
+                && path.ends_with(".snoStaggerPower")
                 && old
                     .get("name")
                     .and_then(Value::as_str)
@@ -441,21 +449,20 @@ fn noise_of(path: &str, kind: Kind, a: Option<&Value>, b: Option<&Value>) -> Opt
         }
         _ => {}
     }
-    NOISE_PATHS
-        .iter()
-        .find(|r| path_matches(r.pattern, path))
-        .map(|r| r.name)
+    rules.path_rule(path)
 }
 
-struct Differ {
+struct Differ<'r> {
     out: Diff,
     max: usize,
     path: String,
+    rules: &'r NoiseRules,
 }
 
-impl Differ {
+impl Differ<'_> {
     fn push(&mut self, kind: Kind, a: Option<&Value>, b: Option<&Value>) {
-        let noise = noise_of(&self.path, kind, a, b);
+        let rules = self.rules;
+        let noise = noise_of(rules, &self.path, kind, a, b);
         self.out.total += 1;
         if noise.is_some() {
             self.out.noise += 1;
@@ -464,9 +471,9 @@ impl Differ {
             self.out.rows.push(Row {
                 path: self.path.clone(),
                 kind,
-                old: a.map(short).unwrap_or_default(),
-                new: b.map(short).unwrap_or_default(),
-                noise,
+                old: a.map(|v| short(v, rules)).unwrap_or_default(),
+                new: b.map(|v| short(v, rules)).unwrap_or_default(),
+                noise: noise.map(str::to_string),
             });
         }
     }
@@ -476,7 +483,7 @@ impl Differ {
             (Value::Object(ma), Value::Object(mb)) => {
                 let len = self.path.len();
                 for (k, va) in ma {
-                    if ignored(k) {
+                    if self.rules.is_ignored(k) {
                         continue;
                     }
                     self.path.push('.');
@@ -488,7 +495,7 @@ impl Differ {
                     self.path.truncate(len);
                 }
                 for (k, vb) in mb {
-                    if ignored(k) || ma.contains_key(k) {
+                    if self.rules.is_ignored(k) || ma.contains_key(k) {
                         continue;
                     }
                     self.path.push('.');
@@ -513,8 +520,8 @@ impl Differ {
     }
 
     fn array(&mut self, a: &[Value], b: &[Value]) {
-        let ca: Vec<u128> = a.iter().map(canonical).collect();
-        let cb: Vec<u128> = b.iter().map(canonical).collect();
+        let ca: Vec<u128> = a.iter().map(|v| canonical(v, self.rules)).collect();
+        let cb: Vec<u128> = b.iter().map(|v| canonical(v, self.rules)).collect();
         let unmatched = |mine: &[u128], theirs: &[u128]| -> Vec<usize> {
             let mut left: HashMap<u128, u32> = HashMap::with_capacity(theirs.len());
             for c in theirs {
@@ -556,8 +563,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn rows(a: Value, b: Value) -> Vec<(String, Kind, String, String, Option<&'static str>)> {
-        diff(&a, &b, 100)
+    fn rows(a: Value, b: Value) -> Vec<(String, Kind, String, String, Option<String>)> {
+        diff(&a, &b, 100, &NoiseRules::default())
             .rows
             .into_iter()
             .map(|r| (r.path, r.kind, r.old, r.new, r.noise))
@@ -648,7 +655,7 @@ mod tests {
                 "ptMonsterData": [{"snoStaggerPower": null}]
             }),
         );
-        let noise: Vec<_> = got.iter().map(|r| (r.0.as_str(), r.4)).collect();
+        let noise: Vec<_> = got.iter().map(|r| (r.0.as_str(), r.4.as_deref())).collect();
         assert_eq!(
             noise,
             vec![
@@ -669,10 +676,43 @@ mod tests {
     }
 
     #[test]
+    fn user_rules_change_what_counts_as_noise() {
+        use crate::noise::{NoiseSettings, UserPathRule};
+        let a = json!({"__synthetic__": 1, "dwType": 1, "unk_synthetic": 1, "tFormula": {"compiled": "A"}, "eAttribute": 5, "tX": 1});
+        let b = json!({"__synthetic__": 1, "dwType": 2, "unk_synthetic": 2, "tFormula": {"compiled": "B"}, "eAttribute": 6, "tX": 2});
+        let rules = NoiseRules::from_settings(&NoiseSettings {
+            keys_off: vec!["dwType".into()],
+            keys: vec!["unk_synthetic".into()],
+            paths_off: vec![".compiled$".into()],
+            values_off: vec!["attribute renumbered".into()],
+            paths: vec![UserPathRule {
+                name: "synthetic".into(),
+                pattern: "^.tX$".into(),
+            }],
+        });
+        let d = diff(&a, &b, 100, &rules);
+        let got: Vec<_> = d
+            .rows
+            .iter()
+            .map(|r| (r.path.as_str(), r.noise.as_deref()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (".dwType", None),
+                (".tFormula.compiled", None),
+                (".eAttribute", None),
+                (".tX", Some("synthetic")),
+            ]
+        );
+        assert_eq!((d.total, d.noise), (4, 1));
+    }
+
+    #[test]
     fn caps_rows_but_counts_all() {
         let a = json!((0..50).map(|i| json!({"v": i})).collect::<Vec<_>>());
         let b = json!((0..50).map(|i| json!({"v": i + 1000})).collect::<Vec<_>>());
-        let d = diff(&a, &b, 10);
+        let d = diff(&a, &b, 10, &NoiseRules::default());
         assert_eq!(d.total, 50);
         assert_eq!(d.rows.len(), 10);
         assert!(d.truncated());
@@ -681,12 +721,15 @@ mod tests {
     #[test]
     fn short_values() {
         let long = "x".repeat(400);
-        assert_eq!(short(&json!(long)).chars().count(), SHORT);
-        assert!(short(&json!(long)).ends_with("..."));
+        assert_eq!(
+            short(&json!(long), &NoiseRules::default()).chars().count(),
+            SHORT
+        );
+        assert!(short(&json!(long), &NoiseRules::default()).ends_with("..."));
         let big = json!((0..10_000).collect::<Vec<_>>());
-        let s = short(&big);
+        let s = short(&big, &NoiseRules::default());
         assert_eq!(s.chars().count(), SHORT);
-        assert_eq!(short(&json!("plain")), "plain");
+        assert_eq!(short(&json!("plain"), &NoiseRules::default()), "plain");
     }
 
     #[test]
@@ -695,14 +738,17 @@ mod tests {
             "__raw__": 77, "__group__": 31, "__type__": "DT_SNO", "__targetFileName__": "x",
             "groupName": "Quest", "name": "QST_Test_Alpha"
         });
-        assert_eq!(short(&quest), "Quest/QST_Test_Alpha");
+        assert_eq!(
+            short(&quest, &NoiseRules::default()),
+            "Quest/QST_Test_Alpha"
+        );
         let leaf = json!({
             "__type__": "QuestSubcondition", "__typeHash__": 9, "dwType": 9, "bNegate": 0, "snoQuest": quest,
             "gbidThing": {"__raw__": 5, "__type__": "DT_GBID", "group": 45, "name": "Test_Var"},
             "snoLocked": {"__raw__": 6, "__group__": 31, "__type__": "DT_SNO", "__encrypted__": true}
         });
         assert_eq!(
-            short(&leaf),
+            short(&leaf, &NoiseRules::default()),
             r#"{"__type__":"QuestSubcondition","bNegate":0,"snoQuest":"Quest/QST_Test_Alpha","gbidThing":"Test_Var","snoLocked":"SNO 6 (encrypted)"}"#
         );
     }

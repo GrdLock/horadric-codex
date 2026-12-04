@@ -13,7 +13,7 @@ use rusqlite::{Connection, params_from_iter};
 use serde::Serialize;
 
 use crate::compare::verdict;
-use crate::fielddiff::{self, Kind};
+use crate::fielddiff::Kind;
 
 /// Rows that make up a signature.
 pub const SIGNATURE_ROWS: usize = 5;
@@ -285,16 +285,9 @@ pub struct NoiseReport {
 }
 
 fn rule_why(rule: &str, path: &str) -> String {
-    if let Some((_, why)) = fielddiff::VALUE_RULES.iter().find(|(n, _)| *n == rule) {
-        return why.to_string();
-    }
-    match fielddiff::NOISE_PATHS
-        .iter()
-        .find(|r| r.name == rule && fielddiff::path_matches(r.pattern, path))
-    {
-        Some(r) => format!("the field path matches {}", r.pattern),
-        None => String::new(),
-    }
+    crate::noise::active()
+        .reason(rule, path)
+        .unwrap_or_default()
 }
 
 /// Noise rows grouped by rule and field, over the same files as [`patterns`] (any verdict).

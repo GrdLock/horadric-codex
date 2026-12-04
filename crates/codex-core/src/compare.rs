@@ -25,6 +25,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::fielddiff::{self, Diff, Kind, RULES_VERSION, Row};
+use crate::noise::NoiseRules;
 use crate::source::Source;
 use crate::{graph, registry, schema, util};
 
@@ -546,6 +547,8 @@ pub struct FieldRequest<'a> {
     pub a_root: &'a Source,
     pub b_root: &'a Source,
     pub threads: Option<usize>,
+    /// The noise rules to judge changes with (usually [`crate::noise::active`]).
+    pub rules: &'a NoiseRules,
 }
 
 struct Pending {
@@ -589,6 +592,7 @@ pub fn diff_files(
     b_root: &Source,
     relpath_a: &str,
     relpath_b: &str,
+    rules: &NoiseRules,
 ) -> Result<Diff> {
     let read = |src: &Source, rel: &str| -> Result<Value> {
         let bytes = src.read(rel)?;
@@ -596,13 +600,13 @@ pub fn diff_files(
     };
     let a = read(a_root, relpath_a)?;
     let b = read(b_root, relpath_b)?;
-    Ok(fielddiff::diff(&a, &b, MAX_ROWS))
+    Ok(fielddiff::diff(&a, &b, MAX_ROWS, rules))
 }
 
 /// Drops field diffs made with other rules.
-fn reset_if_rules_changed(conn: &Connection) -> Result<()> {
+fn reset_if_rules_changed(conn: &Connection, rules: &NoiseRules) -> Result<()> {
     let current = schema::get_meta(conn, "rules_version")?;
-    if current != Some(RULES_VERSION.to_string()) {
+    if current.as_deref() != Some(rules.key()) {
         conn.execute_batch(
             "BEGIN;
              DELETE FROM fdiff;
@@ -612,7 +616,7 @@ fn reset_if_rules_changed(conn: &Connection) -> Result<()> {
                WHERE diff_state IN (1, 2);
              COMMIT;",
         )?;
-        schema::set_meta(conn, "rules_version", &RULES_VERSION.to_string())?;
+        schema::set_meta(conn, "rules_version", rules.key())?;
     }
     Ok(())
 }
@@ -686,7 +690,7 @@ pub fn run_fields(
 ) -> Result<FieldProgress> {
     let started = Instant::now();
     let conn = open_write(req.db_path)?;
-    reset_if_rules_changed(&conn)?;
+    reset_if_rules_changed(&conn, req.rules)?;
     let mut todo: Vec<Pending> = conn
         .prepare(
             "SELECT id, relpath_a, relpath_b, coalesce(size_a, 0) + coalesce(size_b, 0) FROM change
@@ -746,8 +750,14 @@ pub fn run_fields(
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(p) = todo.get(i) else { break };
                     budget.take(p.bytes);
-                    let result = diff_files(req.a_root, req.b_root, &p.relpath_a, &p.relpath_b)
-                        .map_err(|e| format!("{e:#}"));
+                    let result = diff_files(
+                        req.a_root,
+                        req.b_root,
+                        &p.relpath_a,
+                        &p.relpath_b,
+                        req.rules,
+                    )
+                    .map_err(|e| format!("{e:#}"));
                     budget.give(p.bytes);
                     if tx.send((i, result)).is_err() {
                         break;
@@ -872,14 +882,14 @@ pub struct Summary {
     pub groups: Vec<GroupDelta>,
 }
 
-pub fn summary(conn: &Connection) -> Result<Summary> {
+pub fn summary(conn: &Connection, rules: &NoiseRules) -> Result<Summary> {
     let meta = |k: &str| schema::get_meta(conn, k).ok().flatten();
     let side = |p: &str| Side {
         id: meta(p).unwrap_or_default(),
         label: meta(&format!("{p}_label")).unwrap_or_default(),
         version: meta(&format!("{p}_version")).filter(|v| !v.is_empty()),
     };
-    let rules_outdated = meta("rules_version").is_some_and(|v| v != RULES_VERSION.to_string());
+    let rules_outdated = meta("rules_version").is_some_and(|v| v != rules.key());
     let mut groups: HashMap<i64, GroupDelta> = HashMap::new();
     let names: HashMap<i64, (String, bool)> = conn
         .prepare("SELECT id, name, art FROM grp")?
@@ -1169,19 +1179,10 @@ pub fn file_diff(conn: &Connection, id: i64) -> Result<Option<FileDiff>> {
             kind: Kind::from_code(kind),
             old,
             new,
-            noise: noise.map(|n| noise_name(&n)),
+            noise,
         })
         .collect();
     Ok(Some(FileDiff { change, rows }))
-}
-
-fn noise_name(stored: &str) -> &'static str {
-    fielddiff::NOISE_PATHS
-        .iter()
-        .map(|r| r.name)
-        .chain(fielddiff::VALUE_RULES.iter().map(|r| r.0))
-        .find(|n| *n == stored)
-        .unwrap_or("noise")
 }
 
 /// Diffs one change now (if it's still pending) and stores the result.
@@ -1190,16 +1191,17 @@ pub fn diff_now(
     a_root: &Source,
     b_root: &Source,
     id: i64,
+    rules: &NoiseRules,
 ) -> Result<Option<FileDiff>> {
     let conn = open_write(db_path)?;
-    reset_if_rules_changed(&conn)?;
+    reset_if_rules_changed(&conn, rules)?;
     let Some(c) = change(&conn, id)? else {
         return Ok(None);
     };
     if c.diff_state == "pending"
         && let (Some(ra), Some(rb)) = (&c.relpath_a, &c.relpath_b)
     {
-        let result = diff_files(a_root, b_root, ra, rb).map_err(|e| format!("{e:#}"));
+        let result = diff_files(a_root, b_root, ra, rb, rules).map_err(|e| format!("{e:#}"));
         let mut writer = Writer {
             conn: &conn,
             paths: HashMap::new(),

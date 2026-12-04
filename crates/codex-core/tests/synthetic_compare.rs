@@ -2,6 +2,7 @@
 //! time (one file only re-hashed, a StringList edited, a marker renumbered, a texture removed, a world renamed
 //! and an item added that references an SNO nothing exports).
 
+use codex_core::noise::NoiseRules;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -118,7 +119,7 @@ fn compares_two_builds() {
 
     let db = compare::ensure(&builds, &compare_dir, "syn-a", "syn-b").unwrap();
     let conn = compare::open_read(&db).unwrap();
-    let s = compare::summary(&conn).unwrap();
+    let s = compare::summary(&conn, &NoiseRules::default()).unwrap();
     assert_eq!(s.a.label, "Synthetic A");
     assert_eq!(
         (
@@ -154,6 +155,7 @@ fn compares_two_builds() {
     // Field pass.
     let progress = compare::run_fields(
         &compare::FieldRequest {
+            rules: &NoiseRules::default(),
             db_path: &db,
             a_root: &Source::folder(fixture()),
             b_root: &Source::folder(&src_b),
@@ -167,7 +169,7 @@ fn compares_two_builds() {
     assert_eq!((progress.files_total, progress.errors), (3, 0));
 
     let conn = compare::open_read(&db).unwrap();
-    let s = compare::summary(&conn).unwrap();
+    let s = compare::summary(&conn, &NoiseRules::default()).unwrap();
     assert_eq!((s.totals.real, s.totals.noise, s.totals.same), (1, 1, 1));
     let verdict_of = |name: &str| {
         let page = compare::changes(
@@ -211,7 +213,7 @@ fn compares_two_builds() {
     let fd = compare::file_diff(&conn, markers.id).unwrap().unwrap();
     assert_eq!(fd.rows.len(), 1);
     assert_eq!(fd.rows[0].path, ".tMarkerSet[].nID");
-    assert_eq!(fd.rows[0].noise, Some("marker ID"));
+    assert_eq!(fd.rows[0].noise.as_deref(), Some("marker ID"));
 
     // Markers: the set is compared marker by marker; a renumbered ID isn't a marker change.
     assert_eq!(markerdiff::pending(&conn).unwrap(), 1);
@@ -223,6 +225,7 @@ fn compares_two_builds() {
     );
     let mp = markerdiff::run_markers(
         &compare::FieldRequest {
+            rules: &NoiseRules::default(),
             db_path: &db,
             a_root: &Source::folder(fixture()),
             b_root: &Source::folder(&src_b),
@@ -383,6 +386,7 @@ fn compares_two_builds() {
     drop(conn);
     let again = compare::run_fields(
         &compare::FieldRequest {
+            rules: &NoiseRules::default(),
             db_path: &db,
             a_root: &Source::folder(fixture()),
             b_root: &Source::folder(&src_b),

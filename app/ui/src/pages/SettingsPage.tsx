@@ -3,6 +3,7 @@ import { Body1, Caption1, Field, Link, makeStyles, Radio, RadioGroup, Subtitle2,
 import { PageHeader } from './PageHeader';
 import { EnumEditor } from './settings/EnumEditor';
 import { MapSettings } from './settings/MapSettings';
+import { NoiseRulesEditor } from './settings/NoiseRulesEditor';
 import { UpdateSettings } from './settings/UpdateSettings';
 import { useThemeMode, type ThemeMode } from '../theme';
 import { getAppInfo, inTauri, openCommunity, type AppInfo } from '../tauri';
@@ -81,6 +82,11 @@ export function SettingsPage() {
       <section className={styles.section}>
         <Subtitle2 as="h2">Enum names</Subtitle2>
         <EnumEditor />
+      </section>
+
+      <section className={styles.section}>
+        <Subtitle2 as="h2">Compare noise rules</Subtitle2>
+        <NoiseRulesEditor />
       </section>
 
       <section className={styles.section}>

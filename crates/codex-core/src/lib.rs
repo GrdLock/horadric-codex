@@ -28,6 +28,7 @@ pub mod map;
 pub mod mapfind;
 pub mod markerdiff;
 pub mod mesh;
+pub mod noise;
 pub mod notebook;
 pub mod paths;
 pub mod patterns;

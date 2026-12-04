@@ -278,7 +278,7 @@ fn step(builds_dir: &Path, a: &Side, b: &Side) -> Step {
                 };
                 match (read(a, &fa.relpath), read(b, &fb.relpath)) {
                     (Ok(va), Ok(vb)) => {
-                        let d = fielddiff::diff(&va, &vb, MAX_ROWS);
+                        let d = fielddiff::diff(&va, &vb, MAX_ROWS, &crate::noise::active());
                         s.truncated = d.truncated();
                         s.total = d.total;
                         s.noise = d.noise;

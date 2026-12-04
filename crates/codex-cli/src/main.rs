@@ -1467,7 +1467,10 @@ fn run(cli: Cli) -> Result<String> {
                     limit.clamp(1, 100_000),
                 )?)?
             } else {
-                serde_json::to_string_pretty(&compare::summary(&conn)?)?
+                serde_json::to_string_pretty(&compare::summary(
+                    &conn,
+                    &codex_core::noise::active(),
+                )?)?
             }
         }
         Command::Casc { command } => run_casc(command)?,
@@ -1532,8 +1535,14 @@ fn diff_one(key: &str, a: &str, b: &str, noise: bool) -> Result<DiffResult> {
         });
     };
     drop(conn);
-    let fd = compare::diff_now(&db, &src(&ba)?, &src(&bb)?, change.id)?
-        .context("the change disappeared while diffing")?;
+    let fd = compare::diff_now(
+        &db,
+        &src(&ba)?,
+        &src(&bb)?,
+        change.id,
+        &codex_core::noise::active(),
+    )?
+    .context("the change disappeared while diffing")?;
     let strings = compare::string_diff(&conn_a, &conn_b, fd.change.sno_a, fd.change.sno_b)?;
     let strings = (!strings.changes.is_empty()).then_some(strings);
     let total = fd.rows.len();
@@ -1586,7 +1595,9 @@ fn run_fields(db: &Path, a_root: &Source, b_root: &Source) -> Result<FieldProgre
             p.errors
         );
     };
+    let rules = codex_core::noise::active();
     let req = compare::FieldRequest {
+        rules: &rules,
         db_path: db,
         a_root,
         b_root,

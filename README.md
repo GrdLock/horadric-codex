@@ -428,7 +428,9 @@ Press **?** in the app for the full list. The most useful:
   marker sets that a Subzone lists are already in world coordinates. Global markers carry their own world
   transform and conditions.
 - **Noise rules** in Compare cover things like `__typeHash__`, renumbered marker `nID`s, rebaked bounds and the
-  3.3.0 `eAttribute` shift. A file's diff has a switch to show the rows they filtered out.
+  3.3.0 `eAttribute` shift. A file's diff has a switch to show the rows they filtered out. In **Settings →
+  Compare noise rules** you can turn any of them off and add ignored keys and field-path rules of your own; your
+  changes are kept in the app data folder, and compares redo their field diffs the next time they run.
 - **Map coordinates** are the game's world coordinates, the same ones placements and global markers show. A tile
   is 96 units on a side.
 - **Inferred names are opinions.** Every inferred enum name carries a confidence. When the meaning matters, check
