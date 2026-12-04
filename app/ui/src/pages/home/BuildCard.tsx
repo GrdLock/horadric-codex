@@ -66,7 +66,8 @@ const useStyles = makeStyles({
   },
   path: { fontFamily: tokens.fontFamilyMonospace, wordBreak: 'break-all' },
   progress: { display: 'flex', flexDirection: 'column', gap: '6px' },
-  actions: { display: 'flex', gap: '8px', alignItems: 'center' },
+  // pushed to the bottom, so the buttons of cards side by side line up
+  actions: { display: 'flex', gap: '8px', alignItems: 'center', marginTop: 'auto' },
   error: { color: tokens.colorPaletteRedForeground1 },
   warning: { color: tokens.colorPaletteMarigoldForeground1 },
 });

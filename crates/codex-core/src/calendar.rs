@@ -335,7 +335,7 @@ pub fn report(conn: &Connection, src: &Source, enums: &EnumTable) -> Result<Cale
 
 /// Keeps rows of one kind (season, date, event, timer), rare timers only, or whose name/what contains `text`.
 pub fn filter(r: &mut CalendarReport, kind: Option<&str>, rare: bool, text: Option<&str>) {
-    let text = text.map(str::to_lowercase).filter(|t| !t.is_empty());
+    let text = crate::util::TextQuery::new(text);
     r.rows.retain(|row| {
         let k = match row.kind {
             CalKind::Season => "season",
@@ -345,13 +345,18 @@ pub fn filter(r: &mut CalendarReport, kind: Option<&str>, rare: bool, text: Opti
         };
         kind.is_none_or(|w| w == k)
             && (!rare || row.rare)
-            && text.as_ref().is_none_or(|t| {
-                row.file.name.to_lowercase().contains(t.as_str())
+            && text.as_ref().is_none_or(|q| {
+                q.hit_file(
+                    Some(&row.file.name),
+                    row.file.display.as_deref(),
+                    Some(row.file.sno),
+                ) || q.hit(&row.file.group)
+                    || q.hit_opt(row.row.as_deref())
+                    || q.hit(&row.what)
                     || row
-                        .row
-                        .as_ref()
-                        .is_some_and(|n| n.to_lowercase().contains(t.as_str()))
-                    || row.what.to_lowercase().contains(t.as_str())
+                        .used_by_files
+                        .iter()
+                        .any(|f| q.hit_file(Some(&f.name), f.display.as_deref(), Some(f.sno)))
             })
     });
 }

@@ -23,7 +23,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       'Detective → Server text: lines in free-standing string lists with how many files use each one, the first build that has it, and filters for no sender, blank templates and new lines.',
       'Detective → Calendar: season tests, files and rows named after days, dates and events, and variables with unusual reset timers, with what each one switches on.',
       'Detective → Emotes: quest steps that wait for an emote, where to stand (with a map button) and what happens next, plus steps unlocked by emote conditions.',
-      "Detective → Dormant interactables: placed gizmos, portals and global markers that wait on a condition, each with a verdict (can't be met yet, season or date, the server decides, nothing rules it out) and its evidence.",
+      "Detective → Dormant interactables: placed gizmos, portals and global markers that wait on a condition, each with a verdict (can't be met yet, season or date, the server decides, nothing rules it out) and its evidence; search any part of a name, place or condition across every tab.",
       'Area history: what changed at one place, build by build (a marker set or scene on its History tab, or the area on the map): markers added, removed or moved, or "no change".',
       'Map → Your pins: put your own list of places on the map from pasted rows or a CSV file (strongholds, waypoints, places, actors, files or coordinates), review what matched, colour, label or connect pins by a column, and export or import a layer.',
       `Map → What's near this?: everything placed around a spot on every layer (off ones too), with distance, height, layer and gates, a small plot, and what lies along the object's facing line. Also on placement rows.`,
@@ -31,7 +31,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       'File page → Versions tab: books, signs, doors and portals that stand on one spot under different conditions, side by side with the rule that picks each one and its full text.',
       'Textures → Captures: record which version of every texture your install holds and compare two captures after a patch: what changed, was added or removed, with swipe, blink and side-by-side views and the changed parts outlined.',
       'Textures → Symbols: turn, flip, invert or add contrast to a texture, mark its symbols with letters, and read the whole texture with that glyph map (unknown shapes show as ?); glyph maps save on this PC and export as one file.',
-      'Detective → Cipher bench: test ways of reading a set of codes (book cipher, running key, letter swap, list lookup, numbers, map walks, reorder or your own steps) against game text or your own, with Try all on any setting, the run sized before it starts, every reading checked against shuffled codes, and runs kept as ruled out or worth a look (export and import).',
+      'Detective → Cipher bench, built for the Chat Gem: import Chat Gem lines as pasted or from a file, then test ways of reading the codes (book cipher, running key, letter swap, list lookup, numbers, map walks, reorder or your own steps) against game text or your own, with Try all on any setting, the run sized before it starts, every reading checked against shuffled codes, and runs kept as ruled out or worth a look (export and import).',
       'Help on every screen: the ? button says what you are looking at, what you can do and what it can tell you, with one thing to try; underlined words explain themselves, and the guide has a Glossary page.',
       'Graph → Name links: dashed links between files tied only by their names (a world and its layer marker sets, a file and its string list, a conversation and its voice lines), each saying why; also listed under Referenced by.',
     ],
@@ -46,7 +46,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     ],
     fixed: [
       'Adding a build under a name another build already uses no longer replaces that build; the dialog asks for another name.',
-      'Fixes for notebooks, refreshing pages after a re-index, a build card vanishing while it re-indexes, stopping d4data downloads and field searches, graphs after a theme change, and how the app checks folders and saves its settings.',
+      'Fixes for notebooks, refreshing pages after a re-index, a build card vanishing while it re-indexes, table headers and badges on the Detective pages, long names in narrow windows, stopping d4data downloads and field searches, graphs after a theme change, and how the app checks folders and saves its settings.',
     ],
   },
   {

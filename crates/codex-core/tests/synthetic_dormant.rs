@@ -139,9 +139,21 @@ fn one_marker_per_verdict() {
     assert!(only_new.rows.is_empty());
     assert_eq!(only_new.counts.get(&Verdict::Season), Some(&1));
     let mut text = r.clone();
-    dormant::filter(&mut text, None, false, None, Some("test_cow"));
-    assert_eq!(text.rows.len(), 1);
-    assert_eq!(text.rows[0].verdict, Verdict::Open);
+    // any part of a name, a condition's text or the evidence: the blocked row says its key list holds Test_Cow_World
+    dormant::filter(&mut text, None, false, None, Some("cow_world"));
+    let mut verdicts: Vec<_> = text.rows.iter().map(|x| x.verdict).collect();
+    verdicts.sort_by_key(|v| format!("{v:?}"));
+    assert_eq!(verdicts, [Verdict::Blocked, Verdict::Open]);
+    assert_eq!(text.counts.get(&Verdict::Blocked), Some(&1));
+    // a condition's name alone, in the middle of the name
+    let mut by_name = r.clone();
+    dormant::filter(&mut by_name, None, false, None, Some("_horse"));
+    assert!(by_name.rows.iter().all(|x| {
+        x.gates
+            .iter()
+            .any(|g| g.condition.name.as_deref() == Some("Test_Horse"))
+    }));
+    assert!(!by_name.rows.is_empty());
     let page = dormant::page(r, 1, 2);
     assert_eq!((page.total, page.rows.len()), (5, 2));
 }

@@ -117,11 +117,11 @@ const useStyles = makeStyles({
     borderRadius: tokens.borderRadiusLarge,
     backgroundColor: tokens.colorSubtleBackgroundHover,
   },
-  tools: { display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px 12px 4px' },
+  tools: { display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px 12px 8px' },
   form: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
   input: { minWidth: '280px' },
   picker: { minWidth: '180px' },
-  scroll: { overflow: 'auto', flex: '1 1 auto', minHeight: 0, padding: '4px 12px 12px' },
+  scroll: { overflow: 'auto', flex: '1 1 auto', minHeight: 0, padding: '0 12px 12px' },
   about: { maxWidth: '820px' },
   row: {
     display: 'grid',

@@ -129,7 +129,9 @@ it is, where it stands (with a map button), each condition in plain English, and
 | **Nothing in the client rules it out** | Every test is about the player or the game (world tier, level, a public game). The client can rule things out but can't prove a thing can be met, so this isn't a promise. |
 
 When a row has several conditions, the strictest verdict wins. The tabs show how many rows each verdict holds.
-Pick an older build under **New since** and switch on **Only new** to see rows whose marker set, actor or condition
+The search box finds any part of a name: the actor, marker set, condition, world or level area (internal name, in-game
+name or SNO id), a condition's text or the evidence. The tab counts follow the search, and a search with nothing on
+the open tab moves to the first tab that has matches. Pick an older build under **New since** and switch on **Only new** to see rows whose marker set, actor or condition
 wasn't in that build, or narrow the list to one of your watch lists.
 
 The first visit reads every marker set that has a gated marker, which takes a few seconds (longer on a cold disk).
@@ -157,13 +159,27 @@ and lists the layer marker sets no world reaches.
 
 ## Cipher bench
 
-**Cipher bench** (under **Workbench**) tests ways of reading a set of codes, such as numbers found on signs or in
-item text, without writing code. You fill in four steps on one screen:
+**Cipher bench** (under **Workbench**) is built for the **Chat Gem**'s codes, and works for any set of numbers, such
+as numbers found on signs or in item text. It tests ways of reading them without writing code.
 
-1. **The codes.** Paste them, or take a column from one of [your pin layers](map-and-textures.md#your-pins) (then
-   each code keeps its place on the map). Choose how each code splits into parts: at the marks (`12-3-4`), into pairs
-   or single digits, as one number, or in fixed widths.
-2. **The method.** Pick a card:
+The bar at the top says the whole recipe as one sentence, how many versions it covers and about how long they take,
+and holds **Run** (a run can be paused or cancelled). A run that would take too long asks you to narrow a setting
+first. **Presets** sets every choice at once (**Single choices** or **Try all on everything**); **Recipes** saves the
+codes and settings under a name, loads one or deletes one.
+
+Below it are four steps. Each folds away and shows a one-line summary when closed:
+
+1. **The codes.** Type or paste them, or:
+   - **Import Chat Gem lines…**: paste the chat lines as they are, or open a saved text file. The time, tags in
+     brackets and the speaker's name are dropped from each line, and every piece holding a digit becomes a code. The
+     dialog shows what it found before you use it (replace the codes or add to them). The Chat Gem's messages come
+     from the game's server, so they aren't in the export files.
+   - **From a pin layer…**: take a column from one of [your pin layers](map-and-textures.md#your-pins); each code then
+     keeps its place on the map.
+
+   Choose how each code splits into parts: at the marks (`12-3-4`), into pairs or single digits, as one number, or in
+   fixed widths.
+2. **How to read them.** Pick a card:
    - **Book cipher**: the parts point at a page, paragraph, line, sentence, word or letter of a text.
    - **Running key**: each number is combined with the letters of a text, starting at any position.
    - **Letter swap**: A = 1, phone keys, a 5×5 or 6×6 square, a keyword alphabet, shifts and Atbash.
@@ -172,17 +188,14 @@ item text, without writing code. You fill in four steps on one screen:
    - **Map walk**: each code is a direction and a distance from its place; the bench checks where the walks end.
    - **Reorder first** and **Build your own** add steps before the method (sort, columns, rails, add, multiply,
      digit sums...). A method you build can be saved and shows up with the cards.
-3. **The text.** Game text from the build (books and lore, conversations, quests, items, places, other), narrowed to
-   text new since an older build, to names containing a word, or to one list or file; and texts of your own (a file
-   or pasted; a line of `---` starts a new page). Methods that don't read a text still use it as the word list for
-   "reads like English".
-4. **How to judge.** Reads like English, contains names from the build, and the same code gives the same piece every
-   time. Each reading is also compared with the same search run on shuffled codes (the **control**).
+3. **The text to read.** Game text from the build (books and lore, conversations, quests, items, places, other).
+   **Narrow the game text** limits it to text new since an older build, to names containing a word, or to one list or
+   file. **Add your own text…** takes a file or a pasted text (a line of `---` starts a new page). Methods that don't
+   read a text still use it as the word list for "reads like English".
+4. **How to judge a reading.** Reads like English, contains names from the build, and the same code gives the same
+   piece every time. Each reading is also compared with the same search run on shuffled codes (the **control**).
 
-Every setting has **Try all**, which tests each of its choices; **Single choices** and **Try all on everything** set
-them all at once. The line at the bottom says the whole recipe as one sentence, how many versions it covers and
-about how long they take; a run that would take too long asks you to narrow a setting first. A run can be paused or
-cancelled.
+Every setting has **Try all**, which tests each of its choices.
 
 Results are sorted by score. **Beats control** means a reading scored higher than every shuffled copy; a reading
 without it is most likely chance. With only a few codes (under 8) even shuffled copies often read like words, so expect ties. Open a row to see its settings and where each piece came from. Map walks show a

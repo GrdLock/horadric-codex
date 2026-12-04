@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Body1, Button, Caption1, Field, Link, makeStyles, Radio, RadioGroup, Subtitle2, Switch, tokens } from '@fluentui/react-components';
-import { HELP_PULSE_KEY } from '../help/store';
+import { Body1, Button, Caption1, Field, Link, makeStyles, Radio, RadioGroup, Subtitle2, tokens } from '@fluentui/react-components';
 import { SparkleRegular } from '@fluentui/react-icons';
 import { PageHeader } from './PageHeader';
 import { EnumEditor } from './settings/EnumEditor';
@@ -52,31 +51,6 @@ const useStyles = makeStyles({
   },
 });
 
-/** The first-run pulse on the "?" (Explain this screen) button. */
-function HelpPulseSetting() {
-  const [on, setOn] = useState(() => {
-    try {
-      return localStorage.getItem(HELP_PULSE_KEY) !== 'off';
-    } catch {
-      return true;
-    }
-  });
-  return (
-    <Switch
-      checked={on}
-      label="Make the ? (Explain this screen) button pulse until I have opened it once"
-      onChange={(_, d) => {
-        setOn(d.checked);
-        try {
-          localStorage.setItem(HELP_PULSE_KEY, d.checked ? 'on' : 'off');
-        } catch {
-          /* storage off */
-        }
-      }}
-    />
-  );
-}
-
 export function SettingsPage() {
   const styles = useStyles();
   const { mode, setMode } = useThemeMode();
@@ -108,7 +82,6 @@ export function SettingsPage() {
             <Radio value="dark" label="Dark" />
           </RadioGroup>
         </Field>
-        <HelpPulseSetting />
       </section>
 
       <section className={styles.section}>

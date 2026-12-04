@@ -718,8 +718,9 @@ pub fn report(
     })
 }
 
-/// Keeps rows with the verdict, new ones only, and those whose actor, marker set or a condition matches `pattern`
-/// (a watch-list regular expression), or names `text`.
+/// Keeps rows with the verdict, new ones only, those whose actor, marker set or a condition matches `pattern`
+/// (a watch-list regular expression), and those where `text` appears anywhere: in an actor, marker set, condition,
+/// world or level area (internal name, display name or SNO id), the kind of entry, a condition's text or the evidence.
 pub fn filter(
     r: &mut DormantReport,
     verdict: Option<Verdict>,
@@ -727,10 +728,7 @@ pub fn filter(
     pattern: Option<&regex::Regex>,
     text: Option<&str>,
 ) {
-    let text = text
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .map(str::to_lowercase);
+    let text = crate::util::TextQuery::new(text);
     r.rows.retain(|row| {
         let names = || {
             row.actor
@@ -739,11 +737,22 @@ pub fn filter(
                 .chain(row.gates.iter().map(|g| &g.condition))
                 .filter_map(|t| t.name.as_deref())
         };
+        let found = |q: &crate::util::TextQuery| {
+            row.actor
+                .iter()
+                .chain(row.marker_set.iter())
+                .chain(row.world.iter())
+                .chain(row.level_area.iter())
+                .chain(row.gates.iter().map(|g| &g.condition))
+                .any(|t| q.hit_target(t))
+                || q.hit_opt(row.actor_type.as_deref())
+                || q.hit_opt(row.data.as_deref())
+                || row.gates.iter().any(|g| q.hit(&g.text))
+                || row.evidence.iter().any(|e| q.hit(e))
+        };
         (!new_only || row.new)
             && pattern.is_none_or(|p| names().any(|n| p.is_match(n)))
-            && text
-                .as_ref()
-                .is_none_or(|t| names().any(|n| n.to_lowercase().contains(t)))
+            && text.as_ref().is_none_or(found)
     });
     // the counts follow every filter but the verdict, so each verdict tab shows what it would list
     r.counts.clear();

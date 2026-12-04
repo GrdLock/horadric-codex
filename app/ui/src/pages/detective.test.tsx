@@ -18,6 +18,8 @@ vi.mock('../api', async (importOriginal) => {
     detectiveDangling: vi.fn(),
     detectiveTriggers: vi.fn(),
     detectiveOrphans: vi.fn(),
+    detectiveDormant: vi.fn(),
+    watchLists: vi.fn(),
   };
 });
 
@@ -199,6 +201,48 @@ describe('detective page', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Test_Secret_Quest' }));
     expect(router.state.location.pathname).toBe('/entity/test-build/9200');
+  });
+
+  test('dormant: a search with nothing on the open tab moves to a tab with matches', async () => {
+    vi.mocked(api.watchLists).mockResolvedValue([]);
+    const target = (sno: number, group: string, name: string, display: string | null = null): api.RefTarget => ({
+      sno,
+      group,
+      name,
+      display,
+      status: 'ok',
+    });
+    const row: api.DormantRow = {
+      source: 'marker',
+      actor: target(9001, 'Actor', 'Test_Portal', 'Test Land'),
+      actorType: 'Gizmo',
+      markerSet: target(9002, 'MarkerSet', 'Test_Set'),
+      nid: 4,
+      index: null,
+      data: null,
+      world: null,
+      levelArea: null,
+      pos: null,
+      gates: [{ role: 'visibility', condition: target(9003, 'Condition', 'Test_Cond'), text: 'Test text', judged: { verdict: 'server', evidence: [] } }],
+      verdict: 'server',
+      evidence: ['Test evidence'],
+      new: false,
+    };
+    vi.mocked(api.detectiveDormant).mockImplementation((_b, q) =>
+      Promise.resolve({
+        rows: q.verdict === 'server' ? [row] : [],
+        total: q.verdict === 'server' ? 1 : 0,
+        counts: { server: 1 },
+        setsRead: 1,
+        setsSkipped: 0,
+        vs: null,
+        elapsedMs: 1,
+      }),
+    );
+    const router = renderAt('/detective?tool=dormant&text=land');
+    expect(await screen.findByText('Test Land')).toBeInTheDocument();
+    expect((router.state.location.search as { verdict?: string }).verdict).toBe('server');
+    expect(api.detectiveDormant).toHaveBeenCalledWith('test-build', expect.objectContaining({ verdict: 'blocked', text: 'land' }));
   });
 
   test('event lists parse from the URL', () => {

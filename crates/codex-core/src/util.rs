@@ -222,6 +222,39 @@ impl Drop for FileLock {
     }
 }
 
+/// A search box's text, matched anywhere in a name (case ignored). Display names are matched without their
+/// StringList markup, and a number also matches an SNO id.
+#[derive(Debug, Clone)]
+pub struct TextQuery {
+    q: String,
+}
+
+impl TextQuery {
+    /// None for an empty box.
+    pub fn new(text: Option<&str>) -> Option<TextQuery> {
+        let q = text?.trim().to_lowercase();
+        (!q.is_empty()).then_some(TextQuery { q })
+    }
+
+    pub fn hit(&self, s: &str) -> bool {
+        s.to_lowercase().contains(&self.q)
+            || (s.contains('{') && crate::mapfind::plain(s).to_lowercase().contains(&self.q))
+    }
+
+    pub fn hit_opt(&self, s: Option<&str>) -> bool {
+        s.is_some_and(|s| self.hit(s))
+    }
+
+    /// A file by its internal name, display name or SNO id.
+    pub fn hit_file(&self, name: Option<&str>, display: Option<&str>, sno: Option<i64>) -> bool {
+        self.hit_opt(name) || self.hit_opt(display) || sno.is_some_and(|n| n.to_string() == self.q)
+    }
+
+    pub fn hit_target(&self, t: &crate::entity::Target) -> bool {
+        self.hit_file(t.name.as_deref(), t.display.as_deref(), t.sno)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,6 +325,24 @@ mod tests {
         assert!(inside(root, r"base\meta\Quest\a.qst.json").is_ok());
         assert!(inside(root, r"..\x").is_err());
         assert!(inside(root, r"C:\other").is_err());
+    }
+
+    #[test]
+    fn text_query_matches_any_part() {
+        assert!(TextQuery::new(Some("  ")).is_none());
+        let q = TextQuery::new(Some("WHIMSY")).unwrap();
+        assert!(q.hit("Test_Whimsyland_Portal"));
+        assert!(q.hit_file(
+            Some("Test_Portal"),
+            Some("{c_gold}Whimsyland{/c}"),
+            Some(9001)
+        ));
+        assert!(!q.hit_file(Some("Test_Portal"), None, Some(9001)));
+        assert!(
+            TextQuery::new(Some("9001"))
+                .unwrap()
+                .hit_file(Some("x"), None, Some(9001))
+        );
     }
 
     #[test]

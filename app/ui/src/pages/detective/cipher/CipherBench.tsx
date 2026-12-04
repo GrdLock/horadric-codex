@@ -1,15 +1,33 @@
-// Detective → Cipher bench: test any way of reading a set of codes against any text, in four steps on one screen
-// (the codes, the method, the text, how to judge), with the recipe as one sentence, the size of the run, and every
-// finished run kept as "ruled out" or "worth a look".
+// Detective → Cipher bench, built for the Chat Gem's codes: test any way of reading a set of codes against any text.
+// A bar at the top holds the recipe as one sentence, the size of the run, presets, saved recipes and Run; below it
+// the four steps (the codes, the method, the text, how to judge) fold away with a one-line summary each. Every
+// finished run is kept as "ruled out" or "worth a look".
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Accordion,
+  AccordionHeader,
+  AccordionItem,
+  AccordionPanel,
   Badge,
   Body1,
   Button,
   Caption1,
   Checkbox,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
   Input,
   makeStyles,
+  Menu,
+  MenuDivider,
+  MenuGroupHeader,
+  MenuItem,
+  MenuList,
+  MenuPopover,
+  MenuTrigger,
   mergeClasses,
   ProgressBar,
   Select,
@@ -19,7 +37,18 @@ import {
   Textarea,
   tokens,
 } from '@fluentui/react-components';
-import { ChevronDownRegular, ChevronRightRegular, DeleteRegular, DocumentRegular, PauseRegular, PlayRegular, StopRegular } from '@fluentui/react-icons';
+import {
+  ChatRegular,
+  ChevronDownRegular,
+  ChevronRightRegular,
+  DeleteRegular,
+  DocumentRegular,
+  PauseRegular,
+  PinRegular,
+  PlayRegular,
+  SaveRegular,
+  StopRegular,
+} from '@fluentui/react-icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { groupCounts, openUserFile, pinsList, pinsSave, saveFile, type BuildRow, type PinLayer } from '../../../api';
 import { formatCount } from '../../../format';
@@ -43,6 +72,7 @@ import {
 import {
   METHOD_CARDS,
   SPLITS,
+  chatCodes,
   TEXT_KINDS,
   defaultMethod,
   formatDuration,
@@ -104,7 +134,7 @@ const useStyles = makeStyles({
     borderRadius: tokens.borderRadiusLarge,
     border: `1px solid ${tokens.colorBrandStroke2}`,
     position: 'sticky',
-    bottom: 0,
+    top: 0,
     backgroundColor: tokens.colorNeutralBackground1,
     zIndex: 1,
   },
@@ -114,6 +144,12 @@ const useStyles = makeStyles({
   swatch: { display: 'inline-block', width: '14px', height: '14px', borderRadius: '3px', marginRight: '3px', verticalAlign: 'middle' },
   detail: { display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '2px 10px', padding: '4px 0 8px 18px' },
   textArea: { minHeight: '64px' },
+  bigText: { minHeight: '160px' },
+  grow: { flex: '1 1 auto' },
+  stepHead: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', padding: '2px 0' },
+  panel: { margin: 0 },
+  panelBody: { display: 'flex', flexDirection: 'column', gap: '8px', padding: '0 4px 10px' },
+  more: { display: 'flex', flexDirection: 'column', gap: '6px', '& > summary': { cursor: 'pointer', color: tokens.colorBrandForegroundLink } },
 });
 
 function load(): Recipe {
@@ -425,6 +461,12 @@ export function CipherBench({ build, builds }: { build: string; builds: BuildRow
   const [paused, setPaused] = useState(false);
   const [outcome, setOutcome] = useState<RunOutcome | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  // the steps open: the codes first while there are none, then the method
+  const [open, setOpen] = useState<string[]>(() => (recipe.codes.length ? ['method'] : ['codes']));
+  const [chatOpen, setChatOpen] = useState(false);
+  const [pinOpen, setPinOpen] = useState(false);
+  const [textOpen, setTextOpen] = useState(false);
+  const [saveOpen, setSaveOpen] = useState(false);
 
   useEffect(() => {
     localStorage.setItem(STORE, JSON.stringify(recipe));
@@ -530,304 +572,67 @@ export function CipherBench({ build, builds }: { build: string; builds: BuildRow
   const running = run.isPending;
   const est = estimate.data;
 
+  const codesSummary =
+    recipe.codes.length === 0
+      ? 'none yet'
+      : `${formatCount(recipe.codes.length)} code${recipe.codes.length === 1 ? '' : 's'}, up to ${parts} part${parts === 1 ? '' : 's'} each`;
+  const methodSummary =
+    card === 'custom'
+      ? `your own steps, then ${METHOD_CARDS.find((m) => m.id === recipe.method.kind)?.title.toLowerCase() ?? recipe.method.kind}`
+      : (METHOD_CARDS.find((m) => m.id === card)?.title ?? card);
+  const textSummary = [
+    g ? (g.kinds.length ? `game text (${g.kinds.length} kind${g.kinds.length === 1 ? '' : 's'})` : 'all game text') : null,
+    recipe.text.pasted.length ? `${recipe.text.pasted.length} of your own` : null,
+  ]
+    .filter(Boolean)
+    .join(' + ') || 'no text';
+  const judgeSummary = [
+    recipe.judge.english && 'reads like English',
+    recipe.judge.names && 'names',
+    recipe.judge.consistent && 'consistent',
+    recipe.judge.controls > 0 ? `${recipe.judge.controls} shuffled copies` : 'no control',
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const header = (n: number, title: string, summary: string) => (
+    <span className={styles.stepHead}>
+      <b>
+        {n}. {title}
+      </b>
+      <Caption1 className={styles.muted}>{summary}</Caption1>
+    </span>
+  );
+  const saveRecipe = (custom: boolean) => {
+    const name = recipeName.trim();
+    if (!name) return;
+    void cipherSaveRecipe({ id: '', name, custom, recipe })
+      .then(() => client.invalidateQueries({ queryKey: ['cipherRecipes'] }))
+      .then(() => {
+        setNote(custom ? `Saved the method “${name}”.` : `Saved the recipe “${name}”.`);
+        setRecipeName('');
+        setSaveOpen(false);
+      })
+      .catch((e) => setNote(String(e)));
+  };
+  const loadRecipe = (r: Recipe) => {
+    setRecipe(r);
+    setCard(cardOf(r));
+    setCodesText(r.codes.map((c) => c.text).join(' '));
+  };
+
   return (
     <div className={styles.wrap}>
       <Body1 className={styles.muted}>
-        Test a way of reading a set of codes against game text or your own, without writing code. Pick the codes, a
-        method and the text; every setting can <b>Try all</b> its choices, and each reading is compared with the same
-        search on shuffled codes (the <Term id="control">control</Term>).
+        Built for the <b>Chat Gem</b>: paste what it said (or any set of numbers), pick a way of reading them and the
+        text to read them against, then Run. Any setting can <b>Try all</b> its choices, and every reading is compared
+        with the same search on shuffled codes (the <Term id="control">control</Term>).
       </Body1>
-
-      <section className={styles.section} aria-label="1. The codes" data-help="cipher-codes">
-        <Subtitle2>1. The codes</Subtitle2>
-        <Textarea
-          className={styles.textArea}
-          aria-label="Codes"
-          placeholder="Paste numbers: 12-3-4 7-1-2 … or 1203 0704 …"
-          value={codesText}
-          resize="vertical"
-          onChange={(_, d) => setCodes(d.value)}
-        />
-        <div className={styles.row}>
-          <span>Or take them from a pin layer:</span>
-          <Select size="small" aria-label="Pin layer" value={pinLayer} onChange={(_, d) => setPinLayer(d.value)}>
-            <option value="">Pick a layer…</option>
-            {pins.data?.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.name} ({l.pins.length})
-              </option>
-            ))}
-          </Select>
-          {layer && (
-            <>
-              <Select size="small" aria-label="Column" value={String(pinColumn)} onChange={(_, d) => setPinColumn(Number(d.value))}>
-                {layer.columns.map((c, i) => (
-                  <option key={i} value={i}>
-                    {c}
-                  </option>
-                ))}
-              </Select>
-              <Button size="small" onClick={takePins}>
-                Use this column
-              </Button>
-            </>
-          )}
-        </div>
-        <Choice sentence="Split each code" options={SPLITS} value={recipe.split} onChange={(split) => update({ split })} />
-        <div className={styles.row}>
-          <span>or in fixed widths</span>
-          <Input
-            size="small"
-            aria-label="Widths"
-            placeholder="2,1,2"
-            value={recipe.split[0]?.kind === 'widths' ? recipe.split[0].widths.join(',') : ''}
-            onChange={(_, d) => {
-              const widths = d.value.split(/[,\s]+/).map(Number).filter((n) => n > 0);
-              update({ split: widths.length ? [{ kind: 'widths', widths }] : [{ kind: 'asWritten' }] });
-            }}
-          />
-        </div>
-        <Caption1 className={styles.muted}>
-          {recipe.codes.length === 0
-            ? 'No codes yet.'
-            : `${recipe.codes.length} codes, up to ${parts} part${parts === 1 ? '' : 's'} each: ${recipe.codes
-                .slice(0, 4)
-                .map((c) => splitCode(c.text, recipe.split[0] ?? { kind: 'asWritten' }).join(' · '))
-                .join('  |  ')}${recipe.codes.length > 4 ? ' …' : ''}`}
-          {recipe.codes.some((c) => c.place) && ` · ${recipe.codes.filter((c) => c.place).length} with a place`}
-        </Caption1>
-        {recipe.codes.length > 0 && recipe.codes.length < 8 && (
-          <Caption1 className={styles.muted}>
-            Few codes: short readings often look like words by chance, so trust only readings that beat the control.
-          </Caption1>
-        )}
-      </section>
-
-      <section className={styles.section} aria-label="2. The method" data-help="cipher-method">
-        <Subtitle2>2. The method</Subtitle2>
-        <div className={styles.cards}>
-          {METHOD_CARDS.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className={mergeClasses(styles.card, card === m.id && styles.cardOn)}
-              aria-pressed={card === m.id}
-              onClick={() => pickCard(m.id)}
-            >
-              <b>{m.title}</b>
-              <Caption1 className={styles.muted}>{m.hint}</Caption1>
-            </button>
-          ))}
-          {myMethods.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className={styles.card}
-              onClick={() => {
-                setCard('custom');
-                update({ steps: m.recipe.steps, method: m.recipe.method });
-              }}
-            >
-              <b>{m.name}</b>
-              <Caption1 className={styles.muted}>Your method: {m.recipe.steps.length} steps, then {m.recipe.method.kind}</Caption1>
-            </button>
-          ))}
-        </div>
-        {card === 'reorder' && recipe.steps[0] && (
-          <>
-            <StepsEditor steps={recipe.steps.slice(0, 1)} onChange={(steps) => update({ steps: steps.length ? steps : recipe.steps })} />
-            {thenMethod}
-          </>
-        )}
-        {card === 'custom' && (
-          <>
-            <StepsEditor steps={recipe.steps} onChange={(steps) => update({ steps })} />
-            {thenMethod}
-            <div className={styles.row}>
-              <Input size="small" aria-label="Method name" placeholder="Name for this method" value={recipeName} onChange={(_, d) => setRecipeName(d.value)} />
-              <Button
-                size="small"
-                disabled={!recipeName.trim()}
-                onClick={() =>
-                  void cipherSaveRecipe({ id: '', name: recipeName.trim(), custom: true, recipe })
-                    .then(() => client.invalidateQueries({ queryKey: ['cipherRecipes'] }))
-                    .then(() => setNote(`Saved the method “${recipeName.trim()}”.`))
-                    .catch((e) => setNote(String(e)))
-                }
-              >
-                Save as a method
-              </Button>
-            </div>
-          </>
-        )}
-        <MethodFields
-          method={recipe.method}
-          onChange={(method: Method) => update({ method })}
-          parts={parts}
-          groups={(groups.data ?? []).map((x) => x.group).sort()}
-        />
-      </section>
-
-      <section className={styles.section} aria-label="3. The text" data-help="cipher-text">
-        <Subtitle2>3. The text</Subtitle2>
-        {!usesText(recipe.method) && (
-          <Caption1 className={styles.muted}>This method doesn't read a text; the words of the text below help judge "reads like English".</Caption1>
-        )}
-        <Checkbox label="Game text from this build" checked={g !== null} onChange={(_, d) => update({ text: { ...recipe.text, game: d.checked ? { kinds: [], newSince: null, name: null, file: null } : null } })} />
-        {g && (
-          <>
-            <div className={styles.row}>
-              {TEXT_KINDS.map((k) => (
-                <Checkbox
-                  key={k.value}
-                  label={k.label}
-                  checked={g.kinds.includes(k.value)}
-                  onChange={(_, d) => setGame({ kinds: d.checked ? [...g.kinds, k.value] : g.kinds.filter((x) => x !== k.value) })}
-                />
-              ))}
-              <Caption1 className={styles.muted}>{g.kinds.length === 0 ? '(none ticked = all of them)' : ''}</Caption1>
-            </div>
-            <div className={styles.row}>
-              <span>Only text new since</span>
-              <Select size="small" aria-label="New since" value={g.newSince ?? ''} onChange={(_, d) => setGame({ newSince: d.value || null })}>
-                <option value="">any build (all text)</option>
-                {others.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.label}
-                  </option>
-                ))}
-              </Select>
-              <span>names containing</span>
-              <Input size="small" aria-label="Names containing" placeholder="e.g. S07 or Lore" value={g.name ?? ''} onChange={(_, d) => setGame({ name: d.value || null })} />
-              <span>or only the list or file</span>
-              <Input size="small" aria-label="Only the list or file" placeholder="List or file name" value={g.file ?? ''} onChange={(_, d) => setGame({ file: d.value || null })} />
-            </div>
-            <Caption1 className={styles.muted}>English only: the exports hold one language.</Caption1>
-          </>
-        )}
-        {recipe.text.pasted.map((p, i) => (
-          <div key={i} className={styles.row}>
-            <DocumentRegular />
-            <span>{p.name}</span>
-            <Caption1 className={styles.muted}>{formatCount(p.text.length)} characters</Caption1>
-            <Button size="small" appearance="subtle" onClick={() => update({ text: { ...recipe.text, pasted: recipe.text.pasted.filter((_, j) => j !== i) } })}>
-              Remove
-            </Button>
-          </div>
-        ))}
-        <div className={styles.row}>
-          <Button
-            size="small"
-            onClick={() =>
-              void openUserFile('text')
-                .then((f) => f && update({ text: { ...recipe.text, pasted: [...recipe.text.pasted, { name: f.name, text: f.text }] } }))
-                .catch((e) => setNote(String(e)))
-            }
-          >
-            Add a text file…
-          </Button>
-          <Input size="small" aria-label="Pasted text name" placeholder="Name" value={pasteName} onChange={(_, d) => setPasteName(d.value)} />
-        </div>
-        <Textarea
-          aria-label="Paste a text"
-          placeholder="Or paste a text here (a line of --- starts a new page), then Add."
-          value={pasteText}
-          resize="vertical"
-          onChange={(_, d) => setPasteText(d.value)}
-        />
-        <div>
-          <Button
-            size="small"
-            disabled={!pasteText.trim()}
-            onClick={() => {
-              update({ text: { ...recipe.text, pasted: [...recipe.text.pasted, { name: pasteName.trim() || `Pasted text ${recipe.text.pasted.length + 1}`, text: pasteText }] } });
-              setPasteText('');
-              setPasteName('');
-            }}
-          >
-            Add
-          </Button>
-        </div>
-      </section>
-
-      <section className={styles.section} aria-label="4. How to judge" data-help="cipher-judge">
-        <Subtitle2>4. How to judge</Subtitle2>
-        <Checkbox label="Reads like English" checked={recipe.judge.english} onChange={(_, d) => update({ judge: { ...recipe.judge, english: d.checked === true } })} />
-        <Checkbox label="Contains names from this build (places, people, items)" checked={recipe.judge.names} onChange={(_, d) => update({ judge: { ...recipe.judge, names: d.checked === true } })} />
-        <Checkbox label="The same code gives the same piece every time" checked={recipe.judge.consistent} onChange={(_, d) => update({ judge: { ...recipe.judge, consistent: d.checked === true } })} />
-        <div className={styles.row}>
-          <span>Beats the same search on</span>
-          <SpinButton
-            size="small"
-            aria-label="Shuffled copies"
-            min={0}
-            max={10}
-            value={recipe.judge.controls}
-            onChange={(_, d) => update({ judge: { ...recipe.judge, controls: Math.max(0, Math.min(10, Number(d.value ?? d.displayValue) || 0)) } })}
-          />
-          <span>shuffled copies of the codes (0 = no control)</span>
-        </div>
-      </section>
 
       <section className={styles.recipe} aria-label="The recipe" data-help="cipher-recipe">
         <Body1>{sentence(recipe)}</Body1>
         <div className={styles.row}>
-          <Caption1 className={styles.muted}>Presets:</Caption1>
-          <Button size="small" onClick={() => setRecipe(singleChoices(recipe))}>
-            Single choices
-          </Button>
-          <Button size="small" onClick={() => setRecipe(tryAllOnEverything(recipe))}>
-            Try all on everything
-          </Button>
-          <Select
-            size="small"
-            aria-label="Load a saved recipe"
-            value=""
-            onChange={(_, d) => {
-              const s = myRecipes.find((x) => x.id === d.value);
-              if (s) {
-                setRecipe(s.recipe);
-                setCard(cardOf(s.recipe));
-                setCodesText(s.recipe.codes.map((c) => c.text).join(' '));
-              }
-            }}
-          >
-            <option value="">Load a recipe…</option>
-            {myRecipes.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </Select>
-          <Input size="small" aria-label="Recipe name" placeholder="Recipe name" value={recipeName} onChange={(_, d) => setRecipeName(d.value)} />
-          <Button
-            size="small"
-            disabled={!recipeName.trim()}
-            onClick={() =>
-              void cipherSaveRecipe({ id: '', name: recipeName.trim(), custom: false, recipe })
-                .then(() => client.invalidateQueries({ queryKey: ['cipherRecipes'] }))
-                .then(() => setNote(`Saved the recipe “${recipeName.trim()}”.`))
-                .catch((e) => setNote(String(e)))
-            }
-          >
-            Save recipe
-          </Button>
-          {myRecipes.length > 0 && (
-            <Button
-              size="small"
-              appearance="subtle"
-              onClick={() => {
-                const last = myRecipes[myRecipes.length - 1];
-                void cipherRemoveRecipe(last.id).then(() => client.invalidateQueries({ queryKey: ['cipherRecipes'] }));
-              }}
-            >
-              Delete the last saved recipe
-            </Button>
-          )}
-        </div>
-        <div className={styles.row}>
           {recipe.codes.length === 0 ? (
-            <Caption1 className={styles.muted}>Paste some codes to size the run.</Caption1>
+            <Caption1 className={styles.muted}>Add some codes to size the run.</Caption1>
           ) : estimate.isFetching ? (
             <Spinner size="tiny" label="Counting the versions…" />
           ) : est ? (
@@ -839,6 +644,63 @@ export function CipherBench({ build, builds }: { build: string; builds: BuildRow
           ) : estimate.error ? (
             <ErrorNote error={estimate.error} />
           ) : null}
+          <span className={styles.grow} />
+          <Menu>
+            <MenuTrigger disableButtonEnhancement>
+              <Button size="small" appearance="subtle">
+                Presets
+              </Button>
+            </MenuTrigger>
+            <MenuPopover>
+              <MenuList>
+                <MenuItem onClick={() => setRecipe(singleChoices(recipe))}>Single choices (one of each)</MenuItem>
+                <MenuItem onClick={() => setRecipe(tryAllOnEverything(recipe))}>Try all on everything</MenuItem>
+              </MenuList>
+            </MenuPopover>
+          </Menu>
+          <Menu>
+            <MenuTrigger disableButtonEnhancement>
+              <Button size="small" appearance="subtle">
+                Recipes
+              </Button>
+            </MenuTrigger>
+            <MenuPopover>
+              <MenuList>
+                <MenuItem icon={<SaveRegular />} onClick={() => setSaveOpen(true)}>
+                  Save this recipe…
+                </MenuItem>
+                {myRecipes.length > 0 && (
+                  <>
+                    <MenuDivider />
+                    <MenuGroupHeader>Load</MenuGroupHeader>
+                    {myRecipes.map((s) => (
+                      <MenuItem key={s.id} onClick={() => loadRecipe(s.recipe)}>
+                        {s.name}
+                      </MenuItem>
+                    ))}
+                    <MenuDivider />
+                    <Menu>
+                      <MenuTrigger disableButtonEnhancement>
+                        <MenuItem icon={<DeleteRegular />}>Delete</MenuItem>
+                      </MenuTrigger>
+                      <MenuPopover>
+                        <MenuList>
+                          {myRecipes.map((s) => (
+                            <MenuItem
+                              key={s.id}
+                              onClick={() => void cipherRemoveRecipe(s.id).then(() => client.invalidateQueries({ queryKey: ['cipherRecipes'] }))}
+                            >
+                              {s.name}
+                            </MenuItem>
+                          ))}
+                        </MenuList>
+                      </MenuPopover>
+                    </Menu>
+                  </>
+                )}
+              </MenuList>
+            </MenuPopover>
+          </Menu>
           {!running ? (
             <Button appearance="primary" icon={<PlayRegular />} disabled={recipe.codes.length === 0 || est?.tooBig} onClick={() => run.mutate()}>
               Run
@@ -873,14 +735,395 @@ export function CipherBench({ build, builds }: { build: string; builds: BuildRow
         {note && <Caption1 className={styles.muted}>{note}</Caption1>}
       </section>
 
+      <Accordion multiple collapsible openItems={open} onToggle={(_, d) => setOpen(d.openItems as string[])}>
+        <AccordionItem value="codes" className={styles.section}>
+          <AccordionHeader expandIconPosition="end">{header(1, 'The codes', codesSummary)}</AccordionHeader>
+          <AccordionPanel className={styles.panel}>
+            <div data-help="cipher-codes" className={styles.panelBody}>
+              <Textarea
+                className={styles.textArea}
+                aria-label="Codes"
+                placeholder="Numbers like 12-3-4 7-1-2 … or 1203 0704 …"
+                value={codesText}
+                resize="vertical"
+                onChange={(_, d) => setCodes(d.value)}
+              />
+              <div className={styles.row}>
+                <Button size="small" icon={<ChatRegular />} onClick={() => setChatOpen(true)}>
+                  Import Chat Gem lines…
+                </Button>
+                <Button size="small" icon={<PinRegular />} disabled={!pins.data?.length} onClick={() => setPinOpen(true)}>
+                  From a pin layer…
+                </Button>
+              </div>
+              <Choice sentence="Split each code" options={SPLITS} value={recipe.split} onChange={(split) => update({ split })} />
+              <div className={styles.row}>
+                <span>or in fixed widths</span>
+                <Input
+                  size="small"
+                  aria-label="Widths"
+                  placeholder="2,1,2"
+                  value={recipe.split[0]?.kind === 'widths' ? recipe.split[0].widths.join(',') : ''}
+                  onChange={(_, d) => {
+                    const widths = d.value.split(/[,\s]+/).map(Number).filter((n) => n > 0);
+                    update({ split: widths.length ? [{ kind: 'widths', widths }] : [{ kind: 'asWritten' }] });
+                  }}
+                />
+              </div>
+              <Caption1 className={styles.muted}>
+                {recipe.codes.length === 0
+                  ? 'No codes yet.'
+                  : `${recipe.codes.length} codes, up to ${parts} part${parts === 1 ? '' : 's'} each: ${recipe.codes
+                      .slice(0, 4)
+                      .map((c) => splitCode(c.text, recipe.split[0] ?? { kind: 'asWritten' }).join(' · '))
+                      .join('  |  ')}${recipe.codes.length > 4 ? ' …' : ''}`}
+                {recipe.codes.some((c) => c.place) && ` · ${recipe.codes.filter((c) => c.place).length} with a place`}
+              </Caption1>
+              {recipe.codes.length > 0 && recipe.codes.length < 8 && (
+                <Caption1 className={styles.muted}>
+                  Few codes: short readings often look like words by chance, so trust only readings that beat the control.
+                </Caption1>
+              )}
+            </div>
+          </AccordionPanel>
+        </AccordionItem>
+
+        <AccordionItem value="method" className={styles.section}>
+          <AccordionHeader expandIconPosition="end">{header(2, 'How to read them', methodSummary)}</AccordionHeader>
+          <AccordionPanel className={styles.panel}>
+            <div data-help="cipher-method" className={styles.panelBody}>
+              <div className={styles.cards}>
+                {METHOD_CARDS.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={mergeClasses(styles.card, card === m.id && styles.cardOn)}
+                    aria-pressed={card === m.id}
+                    onClick={() => pickCard(m.id)}
+                  >
+                    <b>{m.title}</b>
+                    <Caption1 className={styles.muted}>{m.hint}</Caption1>
+                  </button>
+                ))}
+                {myMethods.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={styles.card}
+                    onClick={() => {
+                      setCard('custom');
+                      update({ steps: m.recipe.steps, method: m.recipe.method });
+                    }}
+                  >
+                    <b>{m.name}</b>
+                    <Caption1 className={styles.muted}>Your method: {m.recipe.steps.length} steps, then {m.recipe.method.kind}</Caption1>
+                  </button>
+                ))}
+              </div>
+              {card === 'reorder' && recipe.steps[0] && (
+                <>
+                  <StepsEditor steps={recipe.steps.slice(0, 1)} onChange={(steps) => update({ steps: steps.length ? steps : recipe.steps })} />
+                  {thenMethod}
+                </>
+              )}
+              {card === 'custom' && (
+                <>
+                  <StepsEditor steps={recipe.steps} onChange={(steps) => update({ steps })} />
+                  {thenMethod}
+                  <div className={styles.row}>
+                    <Input size="small" aria-label="Method name" placeholder="Name for this method" value={recipeName} onChange={(_, d) => setRecipeName(d.value)} />
+                    <Button size="small" disabled={!recipeName.trim()} onClick={() => saveRecipe(true)}>
+                      Save as a method
+                    </Button>
+                  </div>
+                </>
+              )}
+              <MethodFields
+                method={recipe.method}
+                onChange={(method: Method) => update({ method })}
+                parts={parts}
+                groups={(groups.data ?? []).map((x) => x.group).sort()}
+              />
+            </div>
+          </AccordionPanel>
+        </AccordionItem>
+
+        <AccordionItem value="text" className={styles.section}>
+          <AccordionHeader expandIconPosition="end">{header(3, 'The text to read', textSummary)}</AccordionHeader>
+          <AccordionPanel className={styles.panel}>
+            <div data-help="cipher-text" className={styles.panelBody}>
+              {!usesText(recipe.method) && (
+                <Caption1 className={styles.muted}>This method doesn't read a text; the words of the text below help judge "reads like English".</Caption1>
+              )}
+              <Checkbox
+                label="Game text from this build"
+                checked={g !== null}
+                onChange={(_, d) => update({ text: { ...recipe.text, game: d.checked ? { kinds: [], newSince: null, name: null, file: null } : null } })}
+              />
+              {g && (
+                <>
+                  <div className={styles.row}>
+                    {TEXT_KINDS.map((k) => (
+                      <Checkbox
+                        key={k.value}
+                        label={k.label}
+                        checked={g.kinds.includes(k.value)}
+                        onChange={(_, d) => setGame({ kinds: d.checked ? [...g.kinds, k.value] : g.kinds.filter((x) => x !== k.value) })}
+                      />
+                    ))}
+                    <Caption1 className={styles.muted}>{g.kinds.length === 0 ? '(none ticked = all of them)' : ''}</Caption1>
+                  </div>
+                  <details className={styles.more}>
+                    <summary>Narrow the game text{g.newSince || g.name || g.file ? ' (narrowed)' : ''}</summary>
+                    <div className={styles.row}>
+                      <span>Only text new since</span>
+                      <Select size="small" aria-label="New since" value={g.newSince ?? ''} onChange={(_, d) => setGame({ newSince: d.value || null })}>
+                        <option value="">any build (all text)</option>
+                        {others.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.label}
+                          </option>
+                        ))}
+                      </Select>
+                      <span>names containing</span>
+                      <Input size="small" aria-label="Names containing" placeholder="e.g. S07 or Lore" value={g.name ?? ''} onChange={(_, d) => setGame({ name: d.value || null })} />
+                      <span>or only the list or file</span>
+                      <Input size="small" aria-label="Only the list or file" placeholder="List or file name" value={g.file ?? ''} onChange={(_, d) => setGame({ file: d.value || null })} />
+                    </div>
+                    <Caption1 className={styles.muted}>English only: the exports hold one language.</Caption1>
+                  </details>
+                </>
+              )}
+              {recipe.text.pasted.map((p, i) => (
+                <div key={i} className={styles.row}>
+                  <DocumentRegular />
+                  <span>{p.name}</span>
+                  <Caption1 className={styles.muted}>{formatCount(p.text.length)} characters</Caption1>
+                  <Button size="small" appearance="subtle" onClick={() => update({ text: { ...recipe.text, pasted: recipe.text.pasted.filter((_, j) => j !== i) } })}>
+                    Remove
+                  </Button>
+                </div>
+              ))}
+              <div className={styles.row}>
+                <Button size="small" onClick={() => setTextOpen(true)}>
+                  Add your own text…
+                </Button>
+              </div>
+            </div>
+          </AccordionPanel>
+        </AccordionItem>
+
+        <AccordionItem value="judge" className={styles.section}>
+          <AccordionHeader expandIconPosition="end">{header(4, 'How to judge a reading', judgeSummary)}</AccordionHeader>
+          <AccordionPanel className={styles.panel}>
+            <div data-help="cipher-judge" className={styles.panelBody}>
+              <Checkbox label="Reads like English" checked={recipe.judge.english} onChange={(_, d) => update({ judge: { ...recipe.judge, english: d.checked === true } })} />
+              <Checkbox
+                label="Contains names from this build (places, people, items)"
+                checked={recipe.judge.names}
+                onChange={(_, d) => update({ judge: { ...recipe.judge, names: d.checked === true } })}
+              />
+              <Checkbox
+                label="The same code gives the same piece every time"
+                checked={recipe.judge.consistent}
+                onChange={(_, d) => update({ judge: { ...recipe.judge, consistent: d.checked === true } })}
+              />
+              <div className={styles.row}>
+                <span>Beats the same search on</span>
+                <SpinButton
+                  size="small"
+                  aria-label="Shuffled copies"
+                  min={0}
+                  max={10}
+                  value={recipe.judge.controls}
+                  onChange={(_, d) => update({ judge: { ...recipe.judge, controls: Math.max(0, Math.min(10, Number(d.value ?? d.displayValue) || 0)) } })}
+                />
+                <span>shuffled copies of the codes (0 = no control)</span>
+              </div>
+            </div>
+          </AccordionPanel>
+        </AccordionItem>
+      </Accordion>
+
       {outcome && <Results outcome={outcome} />}
-      <PastRuns
-        onLoad={(r) => {
-          setRecipe(r);
-          setCard(cardOf(r));
-          setCodesText(r.codes.map((c) => c.text).join(' '));
+      <PastRuns onLoad={loadRecipe} />
+
+      <ChatGemDialog
+        open={chatOpen}
+        onClose={() => setChatOpen(false)}
+        onUse={(codes, add) => {
+          const next = add ? [...recipe.codes, ...codes] : codes;
+          setCodesText(next.map((c) => c.text).join(' '));
+          update({ codes: next });
+          setChatOpen(false);
         }}
+        onError={(e) => setNote(e)}
       />
+      <Dialog open={pinOpen} onOpenChange={(_, d) => setPinOpen(d.open)}>
+        <DialogSurface>
+          <DialogBody>
+            <DialogTitle>Codes from a pin layer</DialogTitle>
+            <DialogContent className={styles.panelBody}>
+              <Body1>Each pin's value in the column you pick becomes a code, and keeps the pin's place on the map.</Body1>
+              <div className={styles.row}>
+                <Select aria-label="Pin layer" value={pinLayer} onChange={(_, d) => setPinLayer(d.value)}>
+                  <option value="">Pick a layer…</option>
+                  {pins.data?.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name} ({l.pins.length})
+                    </option>
+                  ))}
+                </Select>
+                {layer && (
+                  <Select aria-label="Column" value={String(pinColumn)} onChange={(_, d) => setPinColumn(Number(d.value))}>
+                    {layer.columns.map((c, i) => (
+                      <option key={i} value={i}>
+                        {c}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </div>
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => setPinOpen(false)}>Cancel</Button>
+              <Button
+                appearance="primary"
+                disabled={!layer}
+                onClick={() => {
+                  takePins();
+                  setPinOpen(false);
+                }}
+              >
+                Use this column
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </DialogSurface>
+      </Dialog>
+      <Dialog open={textOpen} onOpenChange={(_, d) => setTextOpen(d.open)}>
+        <DialogSurface>
+          <DialogBody>
+            <DialogTitle>Add your own text</DialogTitle>
+            <DialogContent className={styles.panelBody}>
+              <Body1>Paste a text or pick a file. A line of --- starts a new page.</Body1>
+              <Input aria-label="Pasted text name" placeholder="Name (optional)" value={pasteName} onChange={(_, d) => setPasteName(d.value)} />
+              <Textarea aria-label="Paste a text" className={styles.bigText} value={pasteText} resize="vertical" onChange={(_, d) => setPasteText(d.value)} />
+            </DialogContent>
+            <DialogActions>
+              <Button
+                onClick={() =>
+                  void openUserFile('text')
+                    .then((f) => {
+                      if (!f) return;
+                      update({ text: { ...recipe.text, pasted: [...recipe.text.pasted, { name: f.name, text: f.text }] } });
+                      setTextOpen(false);
+                    })
+                    .catch((e) => setNote(String(e)))
+                }
+              >
+                Pick a file…
+              </Button>
+              <Button onClick={() => setTextOpen(false)}>Cancel</Button>
+              <Button
+                appearance="primary"
+                disabled={!pasteText.trim()}
+                onClick={() => {
+                  update({
+                    text: { ...recipe.text, pasted: [...recipe.text.pasted, { name: pasteName.trim() || `Pasted text ${recipe.text.pasted.length + 1}`, text: pasteText }] },
+                  });
+                  setPasteText('');
+                  setPasteName('');
+                  setTextOpen(false);
+                }}
+              >
+                Add
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </DialogSurface>
+      </Dialog>
+      <Dialog open={saveOpen} onOpenChange={(_, d) => setSaveOpen(d.open)}>
+        <DialogSurface>
+          <DialogBody>
+            <DialogTitle>Save this recipe</DialogTitle>
+            <DialogContent className={styles.panelBody}>
+              <Body1>Keeps the codes and every setting under a name, in the app data folder.</Body1>
+              <Input aria-label="Recipe name" placeholder="Recipe name" value={recipeName} onChange={(_, d) => setRecipeName(d.value)} />
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => setSaveOpen(false)}>Cancel</Button>
+              <Button appearance="primary" disabled={!recipeName.trim()} onClick={() => saveRecipe(false)}>
+                Save recipe
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </DialogSurface>
+      </Dialog>
     </div>
+  );
+}
+
+/** Paste what the Chat Gem said (or open a saved chat log): the codes are taken out of the lines and shown first. */
+function ChatGemDialog({
+  open,
+  onClose,
+  onUse,
+  onError,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onUse: (codes: Code[], add: boolean) => void;
+  onError: (e: string) => void;
+}) {
+  const styles = useStyles();
+  const [text, setText] = useState('');
+  const found = useMemo(() => chatCodes(text), [text]);
+  return (
+    <Dialog open={open} onOpenChange={(_, d) => !d.open && onClose()}>
+      <DialogSurface>
+        <DialogBody>
+          <DialogTitle>Import Chat Gem lines</DialogTitle>
+          <DialogContent className={styles.panelBody}>
+            <Body1>
+              Paste the chat lines as they are, or open a saved text file. The time, tags in brackets and the speaker's name
+              are dropped from each line; every piece holding a digit becomes a code.
+            </Body1>
+            <Textarea
+              aria-label="Chat lines"
+              className={styles.bigText}
+              placeholder={'[12:34] Speaker: 12-3-4 7-1-2\n[12:35] Speaker: 3-9-1'}
+              value={text}
+              resize="vertical"
+              onChange={(_, d) => setText(d.value)}
+            />
+            <Caption1 className={styles.muted} aria-label="Codes found">
+              {found.lines === 0
+                ? 'Nothing pasted yet.'
+                : `${formatCount(found.codes.length)} code${found.codes.length === 1 ? '' : 's'} from ${formatCount(found.withCodes)} of ${formatCount(found.lines)} lines${
+                    found.codes.length ? `: ${found.codes.slice(0, 8).map((c) => c.text).join(' ')}${found.codes.length > 8 ? ' …' : ''}` : ''
+                  }`}
+            </Caption1>
+          </DialogContent>
+          <DialogActions>
+            <Button
+              onClick={() =>
+                void openUserFile('text')
+                  .then((f) => f && setText(f.text))
+                  .catch((e) => onError(String(e)))
+              }
+            >
+              Open a file…
+            </Button>
+            <Button disabled={!found.codes.length} onClick={() => onUse(found.codes, true)}>
+              Add to the codes
+            </Button>
+            <Button appearance="primary" disabled={!found.codes.length} onClick={() => onUse(found.codes, false)}>
+              Use these codes
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
   );
 }

@@ -55,7 +55,6 @@ export function registerHelp(ref: HelpRef): () => void {
 }
 
 export const HELP_OPENED_KEY = 'hc.helpOpened';
-export const HELP_PULSE_KEY = 'hc.helpPulse';
 
 export function openHelp(ref?: HelpRef | null) {
   const topic = ref ?? currentHelp();
@@ -77,10 +76,10 @@ export function toggleHelp() {
   else openHelp();
 }
 
-/** Whether the "?" button should pulse: until help is opened once, unless turned off in Settings. */
+/** Whether the "?" button should pulse: until help has been opened once. */
 export function helpPulseWanted(): boolean {
   try {
-    return localStorage.getItem(HELP_PULSE_KEY) !== 'off' && localStorage.getItem(HELP_OPENED_KEY) !== '1';
+    return localStorage.getItem(HELP_OPENED_KEY) !== '1';
   } catch {
     return false;
   }

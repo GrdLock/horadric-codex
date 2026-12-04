@@ -8,11 +8,12 @@ import { groupColor } from '../../groups';
 import { plainText } from '../../markup';
 
 export const useToolStyles = makeStyles({
-  tools: { display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px 12px 4px' },
+  tools: { display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px 12px 8px' },
   form: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
   input: { minWidth: '240px' },
   picker: { minWidth: '200px' },
-  scroll: { overflow: 'auto', flex: '1 1 auto', minHeight: 0, padding: '4px 12px 12px' },
+  // no top padding: a sticky header stops below it, and rows would show through the gap
+  scroll: { overflow: 'auto', flex: '1 1 auto', minHeight: 0, padding: '0 12px 12px' },
   muted: { color: tokens.colorNeutralForeground3 },
   about: { maxWidth: '820px' },
   mono: { fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200 },
@@ -23,12 +24,20 @@ export const useToolStyles = makeStyles({
     padding: '6px 8px',
     position: 'sticky',
     top: 0,
+    // above badges and links in the rows, which are positioned and would otherwise paint over it
+    zIndex: 2,
     backgroundColor: tokens.colorNeutralBackground1,
     whiteSpace: 'nowrap',
     cursor: 'pointer',
     userSelect: 'none',
   },
-  td: { padding: '5px 8px', verticalAlign: 'top', borderTop: `1px solid ${tokens.colorNeutralStroke3}` },
+  td: {
+    padding: '5px 8px',
+    verticalAlign: 'top',
+    borderTop: `1px solid ${tokens.colorNeutralStroke3}`,
+    // long names break inside the cell when the window is narrow, instead of running past the table
+    overflowWrap: 'anywhere',
+  },
   row: { cursor: 'pointer', ':hover': { backgroundColor: tokens.colorSubtleBackgroundHover } },
   badges: { display: 'flex', gap: '4px', flexWrap: 'wrap' },
   more: { alignSelf: 'flex-start', marginTop: '8px' },

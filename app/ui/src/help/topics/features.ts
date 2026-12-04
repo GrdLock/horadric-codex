@@ -108,12 +108,12 @@ export const FEATURE_TOPICS: Record<string, HelpTopic> = {
   'detective.cipher': {
     title: 'Cipher bench',
     looking: [
-      'Ways of reading a set of codes, tested without writing code: the codes, a method, the text and how to judge.',
-      'The recipe as one sentence, how many versions it covers and about how long they take.',
+      'Ways of reading the Chat Gem’s codes (or any numbers), in four steps that fold away.',
+      'At the top: the recipe as one sentence, how many versions it covers, about how long they take, and Run.',
     ],
     can: [
-      'Tick "Try all" on any setting to test every choice; the presets set all of them at once.',
-      'Read codes as a book cipher, a running key, a letter swap, a list lookup, numbers or map walks, or reorder them first.',
+      'Import Chat Gem lines as pasted or from a file: times and names are dropped. Tick "Try all" to test every choice.',
+      'Read them as a book cipher, running key, letter swap, list lookup, numbers or map walk, or reorder first.',
       'Mark runs "ruled out" or "worth a look"; export them to share.',
     ],
     tells: [

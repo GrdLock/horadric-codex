@@ -23,7 +23,7 @@ export const TOOL_INFO: Record<DetectiveTool, ToolInfo> = {
   dangling: { label: 'Dangling references', hint: 'Links that point at no file' },
   orphans: { label: 'Unreferenced files', hint: 'Files nothing else uses' },
   coverage: { label: 'Map coverage', hint: "Worlds the map can't draw" },
-  cipher: { label: 'Cipher bench', hint: 'Test ways of reading a set of codes' },
+  cipher: { label: 'Cipher bench', hint: 'Test ways of reading the Chat Gem’s codes' },
 };
 
 export interface ToolSection {

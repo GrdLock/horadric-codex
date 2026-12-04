@@ -3,6 +3,7 @@ import {
   Button,
   Caption1,
   Dropdown,
+  makeStaticStyles,
   makeStyles,
   mergeClasses,
   NavDrawer,
@@ -48,6 +49,12 @@ import { toggleHelp } from '../help/store';
 /** The nav value of the "Update available" entry: opens the update dialog (or the release page) instead of navigating. */
 const UPDATE_NAV = '#update';
 import markUrl from '../../../src-tauri/icons/64x64.png';
+
+// A badge is a one-line pill with a fixed height: its text must never wrap inside it (a narrow table column or card
+// header squeezed "Needs re-indexing" onto three lines). Several badges wrap onto new lines instead.
+const useGlobalStyles = makeStaticStyles({
+  '.fui-Badge': { whiteSpace: 'nowrap', flexShrink: 0 },
+});
 
 const useStyles = makeStyles({
   root: {
@@ -212,6 +219,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 export function Shell() {
+  useGlobalStyles();
   const styles = useStyles();
   const { dark } = useThemeMode();
   const navigate = useNavigate();

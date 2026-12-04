@@ -1,6 +1,6 @@
 // The help panel beside the content: four short blocks for the screen on show, and "Show me" for its Try this.
 import { useEffect, useRef } from 'react';
-import { Body1, Button, Caption1, makeStaticStyles, makeStyles, Subtitle1, Subtitle2, tokens } from '@fluentui/react-components';
+import { Body1, Button, makeStaticStyles, makeStyles, Subtitle1, Subtitle2, tokens } from '@fluentui/react-components';
 import { DismissRegular, LightbulbRegular } from '@fluentui/react-icons';
 import { closeHelp, useHelpState } from './store';
 import { resolveTopic } from './topics';
@@ -28,8 +28,8 @@ const useStyles = makeStyles({
     backgroundColor: tokens.colorSubtleBackgroundHover,
     ':focus-visible': { outline: `2px solid ${tokens.colorStrokeFocus2}`, outlineOffset: '-2px' },
   },
-  head: { display: 'flex', alignItems: 'flex-start', gap: '8px' },
-  title: { flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' },
+  head: { display: 'flex', alignItems: 'center', gap: '8px' },
+  title: { flex: '1 1 auto', minWidth: 0, margin: 0 },
   block: { display: 'flex', flexDirection: 'column', gap: '4px' },
   list: { margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '4px' },
   muted: { color: tokens.colorNeutralForeground3 },
@@ -101,10 +101,9 @@ export function HelpPanel() {
       }}
     >
       <div className={styles.head}>
-        <div className={styles.title}>
-          <Caption1 className={styles.muted}>Explain this screen</Caption1>
-          <Subtitle1 as="h2">{t?.title ?? 'No help yet'}</Subtitle1>
-        </div>
+        <Subtitle1 as="h2" className={styles.title}>
+          {t?.title ?? 'No help yet'}
+        </Subtitle1>
         <Button appearance="subtle" icon={<DismissRegular />} aria-label="Close help (Esc)" onClick={close} />
       </div>
       {t ? (

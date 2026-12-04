@@ -463,6 +463,47 @@ export function parseCodes(text: string): Code[] {
     .map((t) => ({ text: t }));
 }
 
+/** What an import of chat lines found: the codes, and how many lines held one. */
+export interface ChatImport {
+  codes: Code[];
+  lines: number;
+  withCodes: number;
+}
+
+// A time at the start of a chat line: [12:34], 12:34:56, (9:05 PM).
+const CHAT_TIME = /^\s*[[(]?\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AaPp][Mm])?[\])]?\s*/;
+// Bracketed tags at the start: [Whisper] [Party] [Chat Gem].
+const CHAT_TAG = /^\s*\[[^\]]{1,40}\]\s*/;
+// A speaker before a colon: "Name:", "Name#1234:", "From Name:". Only taken when the rest still has text.
+const CHAT_SPEAKER = /^\s*(?:from\s+|to\s+)?[^\s:]{1,32}(?:#\d{3,6})?\s*:\s+/i;
+
+/**
+ * Codes from pasted or saved chat lines, such as what the Chat Gem says: the time, bracketed tags and the
+ * speaker's name are dropped from the start of each line, then every piece holding a digit is a code.
+ */
+export function chatCodes(text: string): ChatImport {
+  const out: Code[] = [];
+  let lines = 0;
+  let withCodes = 0;
+  for (const raw of text.split(/\r?\n/)) {
+    if (!raw.trim()) continue;
+    lines++;
+    let line = raw;
+    for (let i = 0; i < 4; i++) {
+      const next = line.replace(CHAT_TIME, '').replace(CHAT_TAG, '');
+      if (next === line) break;
+      line = next;
+    }
+    const who = CHAT_SPEAKER.exec(line);
+    // a name, not a code followed by a colon ("12-3-4: …")
+    if (who && !/^[\s\d.,/|-]+:\s+$/.test(who[0]) && line.slice(who[0].length).trim()) line = line.slice(who[0].length);
+    const codes = parseCodes(line.replace(/[^\w\s,;.:/|-]/g, ' ')).map((c) => ({ text: c.text.replace(/^\W+|\W+$/g, '') }));
+    if (codes.length) withCodes++;
+    out.push(...codes);
+  }
+  return { codes: out, lines, withCodes };
+}
+
 /** The parts of one code under a split (same rules as the engine). */
 export function splitCode(text: string, split: Split): number[] {
   const digits = text.replace(/\D/g, '');

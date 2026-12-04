@@ -418,19 +418,22 @@ pub fn report(conn: &Connection, src: &Source, enums: &EnumTable) -> Result<Emot
 
 /// Keeps what names `text` (an emote, power or quest name; any case).
 pub fn filter(r: &mut EmotesReport, text: Option<&str>) {
-    let Some(t) = text.map(str::trim).filter(|t| !t.is_empty()) else {
+    let Some(q) = crate::util::TextQuery::new(text) else {
         return;
     };
-    let t = t.to_lowercase();
-    let has = |s: Option<&str>| s.is_some_and(|s| s.to_lowercase().contains(&t));
-    r.emotes.retain(|e| {
-        has(e.file.name.as_deref()) || has(e.power.as_ref().and_then(|p| p.name.as_deref()))
-    });
-    r.responders.retain(|x| {
-        has(Some(&x.emote)) || has(x.power.name.as_deref()) || has(x.row.quest.name.as_deref())
-    });
-    r.gated.retain(|g| {
-        has(g.row.quest.name.as_deref())
-            || has(g.row.condition.as_ref().and_then(|c| c.name.as_deref()))
-    });
+    let quest = |row: &TriggerRow| {
+        q.hit_target(&row.quest)
+            || q.hit_opt(row.phase_text.as_deref())
+            || q.hit_opt(row.objective.as_deref())
+            || row
+                .condition
+                .as_ref()
+                .is_some_and(|c| q.hit_file(c.name.as_deref(), c.display.as_deref(), c.sno))
+    };
+    r.emotes
+        .retain(|e| q.hit_target(&e.file) || e.power.as_ref().is_some_and(|p| q.hit_target(p)));
+    r.responders
+        .retain(|x| q.hit(&x.emote) || q.hit_target(&x.power) || quest(&x.row));
+    r.gated
+        .retain(|g| quest(&g.row) || q.hit(&g.condition_text));
 }

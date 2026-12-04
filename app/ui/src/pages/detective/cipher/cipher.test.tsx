@@ -6,7 +6,7 @@ import { createAppRouter } from '../../../router';
 import * as api from '../../../api';
 import * as cipher from './api';
 import { readyBuild, useFakeLayout } from '../../../test/fixtures';
-import { defaultMethod, formatDuration, newRecipe, parseCodes, sentence, singleChoices, splitCode, tryAllOnEverything, type RunOutcome } from './model';
+import { chatCodes, defaultMethod, formatDuration, newRecipe, parseCodes, sentence, singleChoices, splitCode, tryAllOnEverything, type RunOutcome } from './model';
 
 vi.mock('../../../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api')>();
@@ -50,6 +50,20 @@ describe('cipher model', () => {
     expect(splitCode('1203', { kind: 'digits' })).toEqual([1, 2, 0, 3]);
     expect(splitCode('12-03', { kind: 'whole' })).toEqual([1203]);
     expect(splitCode('12345', { kind: 'widths', widths: [2, 1] })).toEqual([12, 3, 45]);
+  });
+
+  test('takes codes out of chat lines: time, tags and speaker dropped', () => {
+    const r = chatCodes(
+      [
+        '[12:34] [Whisper] Test Gem: 12-3-4 7-1-2',
+        '(9:05 PM) Someone#1234: hello',
+        '',
+        '21:07:55 0704',
+        '3-3: 5-5',
+      ].join('\n'),
+    );
+    expect(r.codes.map((c) => c.text)).toEqual(['12-3-4', '7-1-2', '0704', '3-3', '5-5']);
+    expect(r).toMatchObject({ lines: 4, withCodes: 3 });
   });
 
   test('presets set every choice at once and the sentence follows', () => {

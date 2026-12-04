@@ -1,6 +1,6 @@
 // Detective → Dormant interactables: placed gizmos, portals and global markers that wait on a condition, each with a
 // verdict and the evidence for it.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Badge,
   Body1,
@@ -166,6 +166,20 @@ export function Dormant({
   const data = q.data;
   const info = verdictInfo(verdict);
 
+  // A new search with nothing on the open tab moves to the first tab that has matches (once per search, so
+  // picking an empty tab by hand afterwards stays put).
+  const jumpedFor = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!text || !data || q.isPlaceholderData || jumpedFor.current === text) return;
+    jumpedFor.current = text;
+    if ((data.counts[verdict] ?? 0) > 0) return;
+    const first = VERDICTS.find((v) => (data.counts[v.id] ?? 0) > 0);
+    if (first) {
+      setLimit(PAGE);
+      go({ verdict: first.id });
+    }
+  }, [text, data, q.isPlaceholderData, verdict, go]);
+
   return (
     <>
       <div className={styles.tools}>
@@ -178,7 +192,7 @@ export function Dormant({
           <Input
             className={styles.input}
             contentBefore={<SearchRegular />}
-            placeholder="Part of an actor, marker set or condition name"
+            placeholder="Any part of a name, place, condition or SNO id"
             aria-label="Filter"
             value={search.text ?? ''}
             onChange={(_, d) => {
@@ -234,7 +248,11 @@ export function Dormant({
         {data && (
           <>
             {data.rows.length === 0 ? (
-              <Caption1 className={styles.muted}>Nothing here.</Caption1>
+              <Caption1 className={styles.muted}>
+                {text && VERDICTS.some((v) => (data.counts[v.id] ?? 0) > 0)
+                  ? `Nothing on this tab matches "${text}"; the other tabs show how many do.`
+                  : 'Nothing here.'}
+              </Caption1>
             ) : (
               <table className={styles.table}>
                 <thead>
