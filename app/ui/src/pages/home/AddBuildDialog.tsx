@@ -19,7 +19,15 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { FolderOpenRegular } from '@fluentui/react-icons';
-import { inspectFolder, pickFolder, startIndex, type FolderInfo } from '../../api';
+import {
+  indexTarget,
+  inspectFolder,
+  LABEL_MAX,
+  pickFolder,
+  startIndex,
+  type FolderInfo,
+  type TargetCheck,
+} from '../../api';
 import { useBuilds } from '../../builds';
 
 const useStyles = makeStyles({
@@ -53,6 +61,8 @@ export function AddBuildDialog({
   const [floats, setFloats] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [check, setCheck] = useState<TargetCheck | null>(null);
+  const [repoint, setRepoint] = useState(false);
 
   const reset = () => {
     setFolder(null);
@@ -60,7 +70,24 @@ export function AddBuildDialog({
     setLabel('');
     setError(null);
     setBusy(false);
+    setCheck(null);
+    setRepoint(false);
   };
+
+  // What Start would do with this name: update, a new build, or refused because another build has the name.
+  useEffect(() => {
+    if (!folder || !info) return;
+    let stale = false;
+    const t = window.setTimeout(() => {
+      indexTarget(folder, label, repoint)
+        .then((c) => !stale && setCheck(c))
+        .catch((e) => !stale && setCheck({ target: null, taken: null, error: String(e) }));
+    }, 150);
+    return () => {
+      stale = true;
+      window.clearTimeout(t);
+    };
+  }, [folder, info, label, repoint]);
 
   const inspect = async (picked: string) => {
     setError(null);
@@ -99,7 +126,7 @@ export function AddBuildDialog({
     setBusy(true);
     setError(null);
     try {
-      await startIndex(folder, label, floats);
+      await startIndex(folder, label, floats, repoint);
       refresh();
       reset();
       onOpenChange(false);
@@ -158,9 +185,42 @@ export function AddBuildDialog({
 
             {info && (
               <>
-                <Field label="Name" hint="Shown in the build switcher, e.g. “3.3.0 live” or “3.3.0 PTR”." required>
-                  <Input value={label} onChange={(_, d) => setLabel(d.value)} />
+                <Field
+                  label="Name"
+                  hint="Shown in the build switcher, e.g. “3.3.0 live” or “3.3.0 PTR”."
+                  required
+                  validationState={check?.error && !check.target ? 'error' : 'none'}
+                  validationMessage={check?.target ? undefined : (check?.error ?? undefined)}
+                >
+                  <Input
+                    value={label}
+                    maxLength={LABEL_MAX}
+                    onChange={(_, d) => {
+                      setLabel(d.value);
+                      setRepoint(false);
+                    }}
+                  />
                 </Field>
+                {check?.taken && (
+                  <div className={styles.row}>
+                    <Button size="small" onClick={() => setLabel(check.taken!.suggestion)}>
+                      Use “{check.taken.suggestion}”
+                    </Button>
+                  </div>
+                )}
+                {(check?.taken?.folderMissing || check?.target?.kind === 'repoint') && (
+                  <Checkbox
+                    checked={repoint}
+                    onChange={(_, d) => setRepoint(Boolean(d.checked))}
+                    label={`“${check?.taken?.label ?? label}” has no folder any more (moved or deleted). Point it at this folder instead; its index is rebuilt from here.`}
+                  />
+                )}
+                {check?.target?.kind === 'update' && !info.existing && (
+                  <Caption1>This folder is already indexed as “{check.target.label}”; it is updated.</Caption1>
+                )}
+                {check?.target?.kind === 'update' && check.target.label.toLowerCase() !== label.trim().toLowerCase() && (
+                  <Caption1>The build “{check.target.label}” is renamed to “{label.trim()}”.</Caption1>
+                )}
                 <Checkbox
                   checked={floats}
                   onChange={(_, d) => setFloats(Boolean(d.checked))}
@@ -179,7 +239,11 @@ export function AddBuildDialog({
             <Button appearance="secondary" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button appearance="primary" disabled={!info || !label.trim() || busy} onClick={() => void start()}>
+            <Button
+              appearance="primary"
+              disabled={!info || !label.trim() || busy || !check?.target}
+              onClick={() => void start()}
+            >
               Start indexing
             </Button>
           </DialogActions>

@@ -317,27 +317,68 @@ fn start_index(
     folder: String,
     label: String,
     floats: Option<bool>,
+    repoint: Option<bool>,
 ) -> CmdResult<String> {
-    let label = label.trim().to_owned();
-    if label.is_empty() {
-        return Err("Give the build a name.".into());
-    }
     let folder = PathBuf::from(folder);
     let dir = builds_dir()?;
-    let existing = registry::find(&dir, &label).ok();
-    if let Err(e) = layout::detect(&folder) {
-        // A build whose folder is gone can still be indexed again from its snapshot.
-        let has_snapshot = existing
-            .as_ref()
-            .is_some_and(|b| b.snapshot.as_ref().is_some_and(|s| s.state != "writing"));
-        if !has_snapshot {
-            return Err(anyhow_err(e));
-        }
-    }
-    let id = match existing {
-        Some(b) => b.id,
-        None => registry::new_id(&dir, &label),
-    };
+    let layout = layout::detect(&folder).map_err(anyhow_err)?;
+    let target = registry::resolve_target(&dir, &layout.root, &label, repoint.unwrap_or(false))
+        .map_err(|e| e.to_string())?;
+    spawn_index(
+        &app,
+        &jobs,
+        target.id().to_owned(),
+        folder,
+        label.trim().to_owned(),
+        floats,
+    )
+}
+
+/// What indexing a folder under a name would do, for the Add build dialog: update, repoint, a new build, or why not.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TargetCheck {
+    target: Option<registry::IndexTarget>,
+    taken: Option<registry::NameTaken>,
+    error: Option<String>,
+}
+
+#[tauri::command]
+fn index_target(folder: String, label: String, repoint: Option<bool>) -> CmdResult<TargetCheck> {
+    let dir = builds_dir()?;
+    let layout = layout::detect(Path::new(&folder)).map_err(anyhow_err)?;
+    Ok(
+        match registry::resolve_target(&dir, &layout.root, &label, repoint.unwrap_or(false)) {
+            Ok(target) => TargetCheck {
+                target: Some(target),
+                taken: None,
+                error: None,
+            },
+            Err(registry::TargetError::Taken(t)) => TargetCheck {
+                target: None,
+                error: Some(registry::TargetError::Taken(t.clone()).to_string()),
+                taken: Some(t),
+            },
+            Err(e) => TargetCheck {
+                target: None,
+                taken: None,
+                error: Some(e.to_string()),
+            },
+        },
+    )
+}
+
+/// Starts an index run into build `id`.
+fn spawn_index(
+    app: &AppHandle,
+    jobs: &State<Jobs>,
+    id: String,
+    folder: PathBuf,
+    label: String,
+    floats: Option<bool>,
+) -> CmdResult<String> {
+    let dir = builds_dir()?;
+    let app = app.clone();
     if app
         .state::<SnapJobs>()
         .inner
@@ -428,7 +469,20 @@ fn start_index(
 fn reindex_build(app: AppHandle, jobs: State<Jobs>, build_id: String) -> CmdResult<String> {
     let dir = builds_dir()?;
     let info = registry::info(&dir, checked_id(&build_id)?).map_err(anyhow_err)?;
-    start_index(app, jobs, info.folder, info.label, None)
+    if let Err(e) = layout::detect(Path::new(&info.folder)) {
+        // A build whose folder is gone can still be indexed again from its snapshot.
+        if !info.snapshot.as_ref().is_some_and(|s| s.state != "writing") {
+            return Err(anyhow_err(e));
+        }
+    }
+    spawn_index(
+        &app,
+        &jobs,
+        info.id,
+        PathBuf::from(info.folder),
+        info.label,
+        None,
+    )
 }
 
 #[tauri::command]
@@ -1975,6 +2029,7 @@ pub fn run() {
             list_builds,
             inspect_folder,
             start_index,
+            index_target,
             reindex_build,
             cancel_index,
             start_snapshot,

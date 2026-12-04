@@ -47,9 +47,20 @@ pub fn db_path(builds_dir: &Path, id: &str) -> PathBuf {
     builds_dir.join(id).join(DB_FILE)
 }
 
+/// Longest build name, in characters.
+pub const LABEL_MAX: usize = 80;
+/// Longest id base, so `<base>-<n>` always stays within `is_valid_id`'s 64 characters.
+const SLUG_MAX: usize = 54;
+
 /// A new, unused id derived from the label.
 pub fn new_id(builds_dir: &Path, label: &str) -> String {
-    let base = slugify(label);
+    let mut base = slugify(label);
+    if base.len() > SLUG_MAX {
+        base.truncate(SLUG_MAX);
+        while base.ends_with('-') {
+            base.pop();
+        }
+    }
     let mut id = base.clone();
     let mut n = 2;
     while builds_dir.join(&id).exists() {
@@ -143,6 +154,162 @@ pub fn find(builds_dir: &Path, key: &str) -> Result<BuildInfo> {
     }
     let known: Vec<_> = builds.iter().map(|b| b.label.as_str()).collect();
     bail!("no build called '{key}' (known: {})", known.join(", "))
+}
+
+/// Where an index run of a folder goes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum IndexTarget {
+    /// The folder is already indexed as this build: update it (renamed when the name changed).
+    #[serde(rename_all = "camelCase")]
+    Update { id: String, label: String },
+    /// A build with this name whose folder is gone, pointed at the new folder (only when asked for).
+    #[serde(rename_all = "camelCase")]
+    Repoint {
+        id: String,
+        label: String,
+        old_folder: String,
+    },
+    /// A new build.
+    #[serde(rename_all = "camelCase")]
+    New { id: String },
+}
+
+/// Another build already uses the name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NameTaken {
+    pub label: String,
+    pub folder: String,
+    /// Its folder is gone, so it could be pointed at the new one instead.
+    pub folder_missing: bool,
+    /// A free name close to the one asked for.
+    pub suggestion: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TargetError {
+    Invalid(String),
+    Taken(NameTaken),
+}
+
+impl std::fmt::Display for TargetError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TargetError::Invalid(m) => f.write_str(m),
+            TargetError::Taken(t) => write!(
+                f,
+                "A build named '{}' already exists for {}. Pick another name (e.g. '{}').",
+                t.label,
+                if t.folder.is_empty() {
+                    "another folder"
+                } else {
+                    &t.folder
+                },
+                t.suggestion
+            ),
+        }
+    }
+}
+
+impl std::error::Error for TargetError {}
+
+/// Checks a build name: not empty, at most `LABEL_MAX` characters, no control characters.
+pub fn check_label(label: &str) -> Result<(), TargetError> {
+    let label = label.trim();
+    if label.is_empty() {
+        return Err(TargetError::Invalid("Give the build a name.".into()));
+    }
+    if label.chars().count() > LABEL_MAX {
+        return Err(TargetError::Invalid(format!(
+            "Build names can be at most {LABEL_MAX} characters."
+        )));
+    }
+    if label.chars().any(char::is_control) {
+        return Err(TargetError::Invalid(
+            "Build names can't contain control characters.".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Whether `label` would be confused with build `b`: the same name (any case), its id, or the same id.
+fn clashes(label: &str, b: &BuildInfo) -> bool {
+    label.eq_ignore_ascii_case(&b.label)
+        || label.eq_ignore_ascii_case(&b.id)
+        || slugify(label) == b.id
+}
+
+/// `base (2)`, `base (3)`, … : the first name no build clashes with.
+fn free_label(builds: &[BuildInfo], base: &str) -> String {
+    let stem = match base.trim().rsplit_once(" (") {
+        Some((s, n)) if n.ends_with(')') && n[..n.len() - 1].parse::<u32>().is_ok() => s,
+        _ => base.trim(),
+    };
+    (2..)
+        .map(|n| format!("{stem} ({n})"))
+        .find(|l| !builds.iter().any(|b| clashes(l, b)))
+        .unwrap_or_else(|| format!("{stem} (new)"))
+}
+
+/// Decides where indexing the export at `root` (a detected `json` folder) as `label` goes. One rule for the app and
+/// the CLI:
+/// 1. a build already reads this folder: update it;
+/// 2. another build uses the name: refuse (or, with `repoint`, take over that build when its folder is gone);
+/// 3. otherwise a new build.
+pub fn resolve_target(
+    builds_dir: &Path,
+    root: &Path,
+    label: &str,
+    repoint: bool,
+) -> Result<IndexTarget, TargetError> {
+    check_label(label)?;
+    let label = label.trim();
+    let builds = list(builds_dir);
+    let key = crate::util::path_key(root);
+    let taken = |b: &BuildInfo| {
+        TargetError::Taken(NameTaken {
+            label: b.label.clone(),
+            folder: b.root.clone(),
+            folder_missing: b.folder_missing,
+            suggestion: free_label(&builds, label),
+        })
+    };
+    if let Some(b) = builds
+        .iter()
+        .find(|b| !b.root.is_empty() && crate::util::path_key(Path::new(&b.root)) == key)
+    {
+        if let Some(other) = builds.iter().find(|o| o.id != b.id && clashes(label, o)) {
+            return Err(taken(other));
+        }
+        return Ok(IndexTarget::Update {
+            id: b.id.clone(),
+            label: b.label.clone(),
+        });
+    }
+    if let Some(other) = builds.iter().find(|o| clashes(label, o)) {
+        if repoint && other.folder_missing {
+            return Ok(IndexTarget::Repoint {
+                id: other.id.clone(),
+                label: other.label.clone(),
+                old_folder: other.root.clone(),
+            });
+        }
+        return Err(taken(other));
+    }
+    Ok(IndexTarget::New {
+        id: new_id(builds_dir, label),
+    })
+}
+
+impl IndexTarget {
+    pub fn id(&self) -> &str {
+        match self {
+            IndexTarget::Update { id, .. }
+            | IndexTarget::Repoint { id, .. }
+            | IndexTarget::New { id } => id,
+        }
+    }
 }
 
 /// Deletes a build's index folder. Only ever touches `builds_dir/<id>`.

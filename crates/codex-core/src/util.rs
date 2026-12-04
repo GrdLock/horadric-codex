@@ -12,6 +12,27 @@ pub fn inside(root: &Path, relpath: &str) -> Result<PathBuf> {
     Ok(root.join(rel))
 }
 
+/// A path as a comparable key: components joined with `\`, lower-cased (Windows paths ignore case), no trailing
+/// separator. Two spellings of one folder give the same key.
+pub fn path_key(path: &Path) -> String {
+    const SEP: char = '\\';
+    let mut out = String::new();
+    for c in path.components() {
+        match c {
+            Component::Prefix(p) => out.push_str(&p.as_os_str().to_string_lossy()),
+            Component::RootDir => out.push(SEP),
+            Component::CurDir => {}
+            other => {
+                if !out.is_empty() && !out.ends_with(SEP) {
+                    out.push(SEP);
+                }
+                out.push_str(&other.as_os_str().to_string_lossy());
+            }
+        }
+    }
+    out.to_lowercase()
+}
+
 pub fn now_unix() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

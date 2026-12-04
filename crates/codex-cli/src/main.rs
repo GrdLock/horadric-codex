@@ -63,6 +63,9 @@ enum Command {
         /// Don't index float values.
         #[arg(long)]
         no_floats: bool,
+        /// Point the build with this name at the folder when its own folder is gone (moved).
+        #[arg(long)]
+        repoint: bool,
     },
     /// Search names, display names, string text, SNO ids, GBIDs and row names, server messages, missing SNOs,
     /// hashes and numbers.
@@ -767,7 +770,10 @@ fn run(cli: Cli) -> Result<String> {
             label,
             threads,
             no_floats,
-        } => serde_json::to_string_pretty(&run_index(&folder, &label, threads, !no_floats)?)?,
+            repoint,
+        } => serde_json::to_string_pretty(&run_index(
+            &folder, &label, threads, !no_floats, repoint,
+        )?)?,
         Command::Search {
             query,
             build,
@@ -1762,13 +1768,14 @@ fn run_index(
     label: &str,
     threads: Option<usize>,
     floats: bool,
+    repoint: bool,
 ) -> Result<index::Summary> {
     let dir = builds_dir()?;
-    layout::detect(folder)?;
-    let id = match registry::find(&dir, label) {
-        Ok(b) => b.id,
-        Err(_) => registry::new_id(&dir, label),
-    };
+    let root = layout::detect(folder)?.root;
+    let id = registry::resolve_target(&dir, &root, label, repoint)?
+        .id()
+        .to_owned();
+    let label = label.trim();
     let db = registry::db_path(&dir, &id);
     eprintln!(
         "hcodex: indexing {} as '{label}' into {}",

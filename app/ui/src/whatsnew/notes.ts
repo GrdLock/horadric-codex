@@ -17,6 +17,9 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       "This What's new list. It opens once after each update; Settings → About opens it again.",
     ],
     improved: ['Compares redo their field diffs on their own after the noise rules change.'],
+    fixed: [
+      'Adding a build under a name another build already uses no longer replaces that build; the dialog asks for another name.',
+    ],
   },
   {
     version: '0.1.0-beta.1',

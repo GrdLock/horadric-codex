@@ -189,9 +189,36 @@ export async function inspectFolder(path: string): Promise<FolderInfo> {
   return invoke<FolderInfo>('inspect_folder', { path });
 }
 
-export async function startIndex(folder: string, label: string, floats: boolean): Promise<string> {
+export async function startIndex(folder: string, label: string, floats: boolean, repoint = false): Promise<string> {
   requireTauri();
-  return invoke<string>('start_index', { folder, label, floats });
+  return invoke<string>('start_index', { folder, label, floats, repoint });
+}
+
+/** Longest build name (registry::LABEL_MAX). */
+export const LABEL_MAX = 80;
+
+export type IndexTarget =
+  | { kind: 'update'; id: string; label: string }
+  | { kind: 'repoint'; id: string; label: string; oldFolder: string }
+  | { kind: 'new'; id: string };
+
+export interface NameTaken {
+  label: string;
+  folder: string;
+  folderMissing: boolean;
+  suggestion: string;
+}
+
+/** What indexing `folder` as `label` would do: update a build, a new build, or why it can't. */
+export interface TargetCheck {
+  target: IndexTarget | null;
+  taken: NameTaken | null;
+  error: string | null;
+}
+
+export async function indexTarget(folder: string, label: string, repoint: boolean): Promise<TargetCheck> {
+  requireTauri();
+  return invoke<TargetCheck>('index_target', { folder, label, repoint });
 }
 
 export async function reindexBuild(buildId: string): Promise<string> {
