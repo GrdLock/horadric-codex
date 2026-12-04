@@ -97,7 +97,7 @@ fn raw_values_with_their_fields() {
 #[test]
 fn dangling_references() {
     let (_tmp, conn) = indexed();
-    let d = detective::dangling(&conn, None, None, 0, 100).unwrap();
+    let d = detective::dangling(&conn, None, None, None, 0, 100).unwrap();
     let mut rows: Vec<(i64, &str)> = d.rows.iter().map(|r| (r.sno, r.status)).collect();
     rows.sort();
     assert_eq!(
@@ -112,10 +112,14 @@ fn dangling_references() {
     assert!(d.rows.iter().all(|r| r.sources == 1 && r.sample.len() == 1));
     let enc = d.rows.iter().find(|r| r.sno == 9100).unwrap();
     assert!(enc.key_id.is_some());
-    let only = detective::dangling(&conn, Some("missing"), None, 0, 100).unwrap();
+    let only = detective::dangling(&conn, Some("missing"), None, None, 0, 100).unwrap();
     assert_eq!(only.total, 1);
     assert_eq!(only.statuses.len(), 4, "the status counts cover everything");
-    assert!(detective::dangling(&conn, Some("gone"), None, 0, 100).is_err());
+    assert!(detective::dangling(&conn, Some("gone"), None, None, 0, 100).is_err());
+    // a text filter matches the SNO id (or part of a name or group)
+    let by_id = detective::dangling(&conn, None, None, Some("9300"), 0, 100).unwrap();
+    assert_eq!(by_id.rows.iter().map(|r| r.sno).collect::<Vec<_>>(), [9300]);
+    assert_eq!(by_id.groups.iter().map(|g| g.files).sum::<usize>(), 1);
 }
 
 #[test]

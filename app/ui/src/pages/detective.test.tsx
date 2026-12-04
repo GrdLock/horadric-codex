@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { App } from '../App';
 import { createAppRouter } from '../router';
@@ -123,6 +123,17 @@ describe('detective page', () => {
     expect(screen.getByText('referenced by 1 file')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Missing: 1 targets, 3 references/ }));
     expect(router.state.location.search).toMatchObject({ status: 'missing' });
+
+    // a filter box (SNO id, name or group) goes to the backend
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter dangling references' }), { target: { value: '9100' } });
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ text: '9100' }));
+    await waitFor(() =>
+      expect(api.detectiveDangling).toHaveBeenLastCalledWith('test-build', 'missing', undefined, '9100', 0, expect.any(Number)),
+    );
+
+    // each target opens its own page
+    fireEvent.click(await screen.findByRole('button', { name: 'Power #9100' }));
+    expect(router.state.location.pathname).toBe('/entity/test-build/9100');
   });
 
   test('unreferenced files hide groups loaded by type unless asked', async () => {

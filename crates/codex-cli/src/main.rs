@@ -140,6 +140,9 @@ enum Command {
         /// Only targets of this group.
         #[arg(long)]
         group: Option<String>,
+        /// Only targets whose SNO id, name or group contains this text.
+        #[arg(long)]
+        text: Option<String>,
         #[arg(long, default_value_t = 100)]
         limit: usize,
         #[arg(long, default_value_t = 0)]
@@ -1011,6 +1014,7 @@ fn run(cli: Cli) -> Result<String> {
             build,
             status,
             group,
+            text,
             limit,
             offset,
         } => {
@@ -1019,6 +1023,7 @@ fn run(cli: Cli) -> Result<String> {
                 &conn,
                 status.as_deref(),
                 group.as_deref(),
+                text.as_deref(),
                 offset,
                 limit,
             )?)?

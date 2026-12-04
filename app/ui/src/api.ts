@@ -1588,11 +1588,19 @@ export async function detectiveDangling(
   buildId: string,
   status: string | undefined,
   group: string | undefined,
+  text: string | undefined,
   offset: number,
   limit: number,
 ): Promise<DanglingReport> {
   requireTauri();
-  return invoke<DanglingReport>('detective_dangling', { buildId, status: status ?? null, group: group ?? null, offset, limit });
+  return invoke<DanglingReport>('detective_dangling', {
+    buildId,
+    status: status ?? null,
+    group: group ?? null,
+    text: text ?? null,
+    offset,
+    limit,
+  });
 }
 
 export async function detectiveOrphans(

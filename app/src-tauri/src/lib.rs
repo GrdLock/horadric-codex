@@ -1301,6 +1301,7 @@ async fn detective_dangling(
     build_id: String,
     status: Option<String>,
     group: Option<String>,
+    text: Option<String>,
     offset: Option<usize>,
     limit: Option<usize>,
 ) -> CmdResult<detective::DanglingReport> {
@@ -1310,6 +1311,7 @@ async fn detective_dangling(
             &conn,
             status.as_deref(),
             group.as_deref(),
+            text.as_deref(),
             offset.unwrap_or(0),
             limit.unwrap_or(100),
         )

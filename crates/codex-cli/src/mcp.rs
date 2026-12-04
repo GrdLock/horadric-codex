@@ -346,6 +346,12 @@ const TOOLS: &[Tool] = &[
                 "missing, notExported, encrypted or replaced.",
             ),
             opt("group", Kind::Str, "--group", "Only targets of this group."),
+            opt(
+                "text",
+                Kind::Str,
+                "--text",
+                "Only targets whose SNO id, name or group contains this text.",
+            ),
             LIMIT_50,
             OFFSET,
         ],

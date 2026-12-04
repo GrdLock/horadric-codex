@@ -391,9 +391,14 @@ pub fn dangling(
     conn: &Connection,
     status: Option<&str>,
     group: Option<&str>,
+    text: Option<&str>,
     offset: usize,
     limit: usize,
 ) -> Result<DanglingReport> {
+    // an SNO id, or part of a name or group (case-insensitive)
+    let text = text.map(str::trim).filter(|t| !t.is_empty());
+    let text_sno = text.and_then(|t| t.parse::<i64>().ok());
+    let text_lower = text.map(str::to_lowercase);
     if let Some(w) = status
         && !["missing", "notExported", "encrypted", "replaced"].contains(&w)
     {
@@ -450,6 +455,17 @@ pub fn dangling(
             None => ref_grp.query_row([dst], |r| r.get(0)).optional()?,
         };
         let gname = g.clone().unwrap_or_else(|| "?".to_owned());
+        if let Some(t) = &text_lower {
+            let hit = text_sno == Some(dst)
+                || name
+                    .as_deref()
+                    .is_some_and(|n| n.to_lowercase().contains(t.as_str()))
+                || gname.to_lowercase().contains(t.as_str())
+                || dst.to_string().contains(t.as_str());
+            if !hit {
+                continue;
+            }
+        }
         *by_group.entry(gname.clone()).or_default() += 1;
         if group.is_some_and(|w| !gname.eq_ignore_ascii_case(w)) {
             continue;

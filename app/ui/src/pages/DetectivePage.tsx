@@ -59,6 +59,8 @@ export interface DetectiveSearch {
   group?: string;
   /** Dangling: one status. */
   status?: string;
+  /** Dangling: an SNO id or part of a name or group. */
+  text?: string;
   /** Orphans: include the groups the game loads by type. */
   all?: boolean;
 }
@@ -66,7 +68,7 @@ export interface DetectiveSearch {
 export function validateDetectiveSearch(search: Record<string, unknown>): DetectiveSearch {
   const out: DetectiveSearch = {};
   if (DETECTIVE_TOOLS.includes(search.tool as DetectiveTool)) out.tool = search.tool as DetectiveTool;
-  for (const k of ['build', 'key', 'vs', 'value', 'group', 'status'] as const) {
+  for (const k of ['build', 'key', 'vs', 'value', 'group', 'status', 'text'] as const) {
     const v = search[k];
     if (typeof v === 'string' && v) out[k] = v;
     else if (typeof v === 'number') out[k] = String(v);
@@ -134,6 +136,17 @@ const useStyles = makeStyles({
   },
   cardHead: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 },
   name: { fontWeight: tokens.fontWeightSemibold },
+  nameLink: {
+    border: 'none',
+    background: 'none',
+    padding: 0,
+    font: 'inherit',
+    fontWeight: tokens.fontWeightSemibold,
+    color: tokens.colorBrandForegroundLink,
+    textAlign: 'left',
+    cursor: 'pointer',
+    ':hover': { textDecorationLine: 'underline' },
+  },
   paths: { display: 'flex', flexDirection: 'column', paddingLeft: '14px' },
   file: {
     display: 'flex',
@@ -470,9 +483,18 @@ function Dangling({
   onOpen: Open;
 }) {
   const styles = useStyles();
+  const [text, setText] = useState(search.text ?? '');
+  useEffect(() => setText(search.text ?? ''), [search.text]);
+  // typing filters after a short pause
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if ((search.text ?? '') !== text.trim()) go({ text: text.trim() || undefined });
+    }, 300);
+    return () => clearTimeout(t);
+  }, [text, search.text, go]);
   const q = useInfiniteQuery({
-    queryKey: ['detectiveDangling', build, search.status, search.group],
-    queryFn: ({ pageParam }) => detectiveDangling(build, search.status, search.group, pageParam, PAGE),
+    queryKey: ['detectiveDangling', build, search.status, search.group, search.text],
+    queryFn: ({ pageParam }) => detectiveDangling(build, search.status, search.group, search.text, pageParam, PAGE),
     initialPageParam: 0,
     getNextPageParam: (last) => (last.offset + last.rows.length < last.total ? last.offset + last.rows.length : undefined),
   });
@@ -502,7 +524,32 @@ function Dangling({
                 </Button>
               ))}
             </div>
-            <GroupChips groups={first.groups} selected={search.group} onSelect={(group) => go({ group })} label="Target groups" />
+            <div className={styles.form}>
+              <Input
+                className={styles.input}
+                contentBefore={<SearchRegular />}
+                placeholder="Filter by SNO id, name or group"
+                aria-label="Filter dangling references"
+                value={text}
+                onChange={(_, d) => setText(d.value)}
+              />
+              <Dropdown
+                className={styles.picker}
+                aria-label="Target group"
+                value={search.group ? `${search.group}` : `All groups (${formatCount(first.groups.length)})`}
+                selectedOptions={[search.group ?? '']}
+                onOptionSelect={(_, d) => go({ group: d.optionValue || undefined })}
+              >
+                <Option value="" text="All groups">
+                  All groups
+                </Option>
+                {first.groups.map((g) => (
+                  <Option key={g.group} value={g.group} text={g.group}>
+                    {g.group} · {formatCount(g.files)}
+                  </Option>
+                ))}
+              </Dropdown>
+            </div>
           </>
         )}
       </div>
@@ -514,7 +561,14 @@ function Dangling({
           <div key={d.sno} className={styles.card}>
             <div className={styles.cardHead}>
               <span className={styles.dot} style={{ backgroundColor: groupColor(d.group ?? undefined) }} />
-              <span className={mergeClasses(styles.name, styles.ellipsis)}>{d.name ?? `${d.group ?? 'SNO'} #${d.sno}`}</span>
+              <button
+                type="button"
+                className={mergeClasses(styles.name, styles.ellipsis, styles.nameLink)}
+                title="Open what this build knows about the target"
+                onClick={() => onOpen(d.sno)}
+              >
+                {d.name ?? `${d.group ?? 'SNO'} #${d.sno}`}
+              </button>
               <Caption1 className={styles.muted}>
                 {d.group ?? 'unknown group'} · {d.sno}
                 {d.keyId ? ` · key ${d.keyId}` : ''}
