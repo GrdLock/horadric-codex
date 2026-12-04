@@ -357,18 +357,15 @@ pub fn noise_patterns(conn: &Connection, f: &PatternFilter) -> Result<NoiseRepor
                 });
                 accs.len() - 1
             });
-        if !names.contains_key(&id) {
+        if let std::collections::hash_map::Entry::Vacant(e) = names.entry(id) {
             let verdict: Option<i64> = r.get(7)?;
             let truncated: Option<i64> = r.get(8)?;
-            names.insert(
-                id,
-                (
-                    r.get(5)?,
-                    r.get(6)?,
-                    verdict == Some(verdict::NOISE),
-                    truncated.unwrap_or(0) != 0,
-                ),
-            );
+            e.insert((
+                r.get(5)?,
+                r.get(6)?,
+                verdict == Some(verdict::NOISE),
+                truncated.unwrap_or(0) != 0,
+            ));
         }
         let a = &mut accs[ai];
         a.rows += 1;
