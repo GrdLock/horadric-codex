@@ -179,7 +179,7 @@ const TOOLS: &[Tool] = &[
                 "path",
                 Kind::Str,
                 "--path",
-                "A JSON path such as ptData.0.tEntries.3: return that sub-tree.",
+                "A JSON path such as ptData.0.tEntries.3 or ptData[0].tEntries[name=S15_Example] (an array element by field value; a bare name matches name, tHeader.szName, szName or a reference's name): return that sub-tree.",
             ),
         ],
     },

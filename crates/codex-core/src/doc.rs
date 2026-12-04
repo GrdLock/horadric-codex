@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use anyhow::{Context, bail};
 use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use serde_json::value::RawValue;
 
 use crate::entity::RefKind;
@@ -81,6 +82,72 @@ impl<'de> Deserialize<'de> for Level<'de> {
         }
         d.deserialize_any(V)
     }
+}
+
+/// Splits a path such as `ptData[0].tEntries[name=S15_Example]`, `ptData.0.tEntries.3` or
+/// `.arPhases[2]/arCallbackSets` into segments; text inside brackets stays whole (it may hold dots or slashes).
+pub fn parse_path(path: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut chars = path.chars();
+    let flush = |cur: &mut String, out: &mut Vec<String>| {
+        let t = cur.trim();
+        if !t.is_empty() {
+            out.push(t.to_string());
+        }
+        cur.clear();
+    };
+    while let Some(c) = chars.next() {
+        match c {
+            '.' | '/' => flush(&mut cur, &mut out),
+            '[' => {
+                flush(&mut cur, &mut out);
+                for d in chars.by_ref() {
+                    if d == ']' {
+                        break;
+                    }
+                    cur.push(d);
+                }
+                flush(&mut cur, &mut out);
+            }
+            _ => cur.push(c),
+        }
+    }
+    flush(&mut cur, &mut out);
+    out
+}
+
+fn dotted<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
+    key.split('.')
+        .filter(|k| !k.is_empty())
+        .try_fold(v, |v, k| match v {
+            Value::Object(m) => m.get(k),
+            Value::Array(a) => k.parse::<usize>().ok().and_then(|i| a.get(i)),
+            _ => None,
+        })
+}
+
+fn element_matches(v: &Value, key: &str, want: &str, exact: bool) -> bool {
+    let same = |s: &str| {
+        if exact {
+            s == want
+        } else {
+            s.eq_ignore_ascii_case(want)
+        }
+    };
+    let hit = |c: &Value| match c {
+        Value::String(s) => same(s),
+        Value::Number(n) => n.to_string() == want,
+        Value::Bool(b) => b.to_string() == want,
+        Value::Object(o) => o.get("name").and_then(Value::as_str).is_some_and(same),
+        _ => false,
+    };
+    let candidates: Vec<&str> = if key == "name" {
+        vec!["name", "tHeader.szName", "szName", "szLabel", "snoname"]
+    } else {
+        vec![key]
+    };
+    candidates.into_iter().filter_map(|k| dotted(v, k)).any(hit)
 }
 
 fn level(raw: &str) -> anyhow::Result<Level<'_>> {
@@ -294,6 +361,50 @@ impl Doc {
             ranges.extend(found);
         }
         Ok(range)
+    }
+
+    /// Turns a parsed path ([`parse_path`]) into a pointer: on an array, a segment `key=value` picks the first
+    /// element whose `key` (a dotted path inside the element) is `value`, and a bare name that isn't a number
+    /// picks the element named so (its `name`, `tHeader.szName`, `szName` or reference `name`). Exact matches
+    /// win over ones ignoring case.
+    pub fn resolve_path(&self, segs: &[String]) -> anyhow::Result<Vec<String>> {
+        let mut pointer: Vec<String> = Vec::new();
+        for seg in segs {
+            let (start, end) = self.locate(&pointer)?;
+            let raw = &self.text[start..end];
+            let picked = match level(raw)? {
+                Level::Array(items) if seg.parse::<usize>().is_err() => {
+                    let (key, want) = match seg.split_once('=') {
+                        Some((k, v)) => (k.trim(), v.trim()),
+                        None => ("name", seg.as_str()),
+                    };
+                    let values: Vec<Value> = items
+                        .iter()
+                        .map(|v| serde_json::from_str(v.get()).unwrap_or(Value::Null))
+                        .collect();
+                    let find = |exact: bool| {
+                        values
+                            .iter()
+                            .position(|v| element_matches(v, key, want, exact))
+                    };
+                    let Some(i) = find(true).or_else(|| find(false)) else {
+                        bail!(
+                            "no element of {} has {key} = {want}",
+                            if pointer.is_empty() {
+                                "the root".to_string()
+                            } else {
+                                pointer.join(".")
+                            }
+                        );
+                    };
+                    i.to_string()
+                }
+                _ => seg.clone(),
+            };
+            pointer.push(picked);
+        }
+        self.locate(&pointer)?;
+        Ok(pointer)
     }
 
     /// The children of the node at `pointer`, a page at a time.
@@ -938,6 +1049,46 @@ mod tests {
             (link.kind, link.sno, link.value),
             (RefKind::Marker, Some(50), Some(3))
         );
+    }
+
+    #[test]
+    fn paths_pick_elements_by_value() {
+        assert_eq!(
+            parse_path("ptData[0].tEntries[name=Test_A.b/c]"),
+            ["ptData", "0", "tEntries", "name=Test_A.b/c"]
+        );
+        assert_eq!(
+            parse_path(".arPhases[2]/arCallbackSets"),
+            ["arPhases", "2", "arCallbackSets"]
+        );
+        let d = Doc::from_bytes(
+            br#"{"__synthetic__": true, "ptData": [{"tEntries": [
+                {"tHeader": {"szName": "Test_First"}, "nValue": 1},
+                {"tHeader": {"szName": "Test_Second"}, "nValue": 2,
+                 "snoWorld": {"__raw__": 5, "__type__": "DT_SNO", "name": "Test_World"}}
+            ]}]}"#
+                .to_vec(),
+        )
+        .unwrap();
+        let at = |p: &str| d.resolve_path(&parse_path(p)).map(|v| v.join("."));
+        assert_eq!(
+            at("ptData[0].tEntries[name=Test_Second]").unwrap(),
+            "ptData.0.tEntries.1"
+        );
+        assert_eq!(
+            at("ptData.0.tEntries.test_first").unwrap(),
+            "ptData.0.tEntries.0"
+        );
+        assert_eq!(
+            at("ptData[0].tEntries[nValue=2]").unwrap(),
+            "ptData.0.tEntries.1"
+        );
+        assert_eq!(
+            at("ptData[0].tEntries[snoWorld=Test_World].nValue").unwrap(),
+            "ptData.0.tEntries.1.nValue"
+        );
+        assert!(at("ptData[0].tEntries[name=Missing]").is_err());
+        assert!(at("ptData[0].nothing").is_err());
     }
 
     #[test]

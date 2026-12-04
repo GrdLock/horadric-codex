@@ -211,7 +211,9 @@ enum Command {
         /// Show only this MarkerSet marker (by nID).
         #[arg(long)]
         marker: Option<i64>,
-        /// Show only the sub-tree at this path, e.g. `ptData.0.tEntries.3` or `.arPhases[2].arCallbackSets`.
+        /// Show only the sub-tree at this path, e.g. `ptData.0.tEntries.3`, `.arPhases[2].arCallbackSets` or
+        /// `ptData[0].tEntries[name=S15_Example]` (an element by field value; a bare name matches `name`,
+        /// `tHeader.szName`, `szName` or a reference's name).
         #[arg(long)]
         path: Option<String>,
     },
@@ -623,14 +625,6 @@ struct GetResult {
 }
 
 /// `ptData.0.tEntries.3`, `.ptData[0].tEntries[3]` or `ptData/0/tEntries/3` as pointer segments.
-fn path_segments(path: &str) -> Vec<String> {
-    path.split(['.', '/', '[', ']'])
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(String::from)
-        .collect()
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct IncomingResult {
@@ -850,7 +844,7 @@ fn run(cli: Cli) -> Result<String> {
                                 doc.find_marker(nid)?
                                     .with_context(|| format!("no marker #{nid} in this file"))?
                             } else if let Some(p) = &path {
-                                path_segments(p)
+                                doc.resolve_path(&codex_core::doc::parse_path(p))?
                             } else {
                                 Vec::new()
                             };
