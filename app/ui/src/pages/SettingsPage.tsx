@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Body1, Caption1, Field, Link, makeStyles, Radio, RadioGroup, Subtitle2, tokens } from '@fluentui/react-components';
+import { Body1, Button, Caption1, Field, Link, makeStyles, Radio, RadioGroup, Subtitle2, tokens } from '@fluentui/react-components';
+import { SparkleRegular } from '@fluentui/react-icons';
 import { PageHeader } from './PageHeader';
 import { EnumEditor } from './settings/EnumEditor';
 import { MapSettings } from './settings/MapSettings';
@@ -7,6 +8,8 @@ import { NoiseRulesEditor } from './settings/NoiseRulesEditor';
 import { UpdateSettings } from './settings/UpdateSettings';
 import { useThemeMode, type ThemeMode } from '../theme';
 import { getAppInfo, inTauri, openCommunity, type AppInfo } from '../tauri';
+import { WhatsNewDialog } from '../whatsnew/WhatsNew';
+import { notesUpTo } from '../whatsnew/notes';
 import logoUrl from '../../../../assets/logo/logo.webp';
 
 const useStyles = makeStyles({
@@ -51,6 +54,7 @@ export function SettingsPage() {
   const styles = useStyles();
   const { mode, setMode } = useThemeMode();
   const [info, setInfo] = useState<AppInfo | null>(null);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -120,6 +124,17 @@ export function SettingsPage() {
             </tbody>
           </table>
         </div>
+        <div>
+          <Button icon={<SparkleRegular />} onClick={() => setWhatsNewOpen(true)}>
+            What's new
+          </Button>
+        </div>
+        <WhatsNewDialog
+          open={whatsNewOpen}
+          notes={notesUpTo(info?.appVersion)}
+          current={info?.appVersion}
+          onClose={() => setWhatsNewOpen(false)}
+        />
         <Body1 className={styles.muted}>
           Horadric Codex only reads your JSON folders and game install; everything it writes goes to the app data
           folder. Its only network requests are the daily update check (Updates, above) and Get or Update d4data.

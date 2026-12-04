@@ -97,3 +97,12 @@ function dismiss() {
     status = null;
   }, FADE_MS);
 }
+
+/** Resolves once the splash has left the screen (at once when it isn't showing). */
+export function splashGone(): Promise<void> {
+  if (!root) return Promise.resolve();
+  return new Promise((resolve) => {
+    const check = () => (root ? setTimeout(check, 100) : resolve());
+    check();
+  });
+}

@@ -1,0 +1,78 @@
+// The in-app release notes ("What's new"): a short list per version, newest first. Kept brief on purpose; the
+// GitHub release page has the full text. Add an entry with every version bump (the version must match
+// package.json exactly, or the list won't open on its own after the update).
+
+export interface ReleaseNote {
+  version: string;
+  new?: string[];
+  improved?: string[];
+  fixed?: string[];
+}
+
+export const RELEASE_NOTES: ReleaseNote[] = [
+  {
+    version: '0.1.0-beta.3',
+    new: [
+      'Compare noise rules can be edited in Settings: turn built-in rules off, or add keys and field path rules of your own.',
+      "This What's new list. It opens once after each update; Settings → About opens it again.",
+    ],
+    improved: ['Compares redo their field diffs on their own after the noise rules change.'],
+  },
+  {
+    version: '0.1.0-beta.1',
+    new: [
+      'First public beta: index d4data JSON exports, search, references and graphs, readable logic, build compare, detective tools, map, textures, notebooks and the hcodex MCP server.',
+      'Update check: Update available, above Settings, opens the newer release (daily; can be turned off in Settings).',
+    ],
+  },
+];
+
+/** Compares two versions like `0.1.0-beta.3` (semver order: a pre-release sorts before its release). */
+export function compareVersions(a: string, b: string): number {
+  const split = (v: string) => {
+    const [main, pre] = v.trim().replace(/^v/i, '').split('-', 2) as [string, string | undefined];
+    return { main: main.split('.').map((n) => Number(n) || 0), pre: pre ? pre.split('.') : [] };
+  };
+  const x = split(a);
+  const y = split(b);
+  for (let i = 0; i < Math.max(x.main.length, y.main.length); i++) {
+    const d = (x.main[i] ?? 0) - (y.main[i] ?? 0);
+    if (d !== 0) return Math.sign(d);
+  }
+  if (x.pre.length === 0 && y.pre.length === 0) return 0;
+  if (x.pre.length === 0) return 1;
+  if (y.pre.length === 0) return -1;
+  for (let i = 0; i < Math.max(x.pre.length, y.pre.length); i++) {
+    const p = x.pre[i];
+    const q = y.pre[i];
+    if (p === undefined) return -1;
+    if (q === undefined) return 1;
+    const pn = /^\d+$/.test(p);
+    const qn = /^\d+$/.test(q);
+    if (pn && qn) {
+      const d = Number(p) - Number(q);
+      if (d !== 0) return Math.sign(d);
+    } else if (pn !== qn) {
+      return pn ? -1 : 1;
+    } else if (p !== q) {
+      return p < q ? -1 : 1;
+    }
+  }
+  return 0;
+}
+
+/** Every entry up to the running version (all of them when it isn't known, e.g. in the browser preview). */
+export function notesUpTo(current: string | null | undefined): ReleaseNote[] {
+  if (!current) return RELEASE_NOTES;
+  return RELEASE_NOTES.filter((n) => compareVersions(n.version, current) <= 0);
+}
+
+/**
+ * What to show on start after an update: the entries newer than the last version seen, up to the running one.
+ * With nothing seen yet (a new install, or an update from a version before this list existed) only the running
+ * version's entry is shown.
+ */
+export function notesSince(seen: string | null, current: string): ReleaseNote[] {
+  if (seen === null) return RELEASE_NOTES.filter((n) => compareVersions(n.version, current) === 0);
+  return notesUpTo(current).filter((n) => compareVersions(n.version, seen) > 0);
+}
