@@ -401,6 +401,31 @@ describe('compare page', () => {
     expect(api.compareRefReport).toHaveBeenLastCalledWith('older-build', 'test-build', 'newDangling', false);
   });
 
+  test('the Unlocked report names the key each file was encrypted with', async () => {
+    vi.mocked(api.compareRefReport).mockResolvedValue({
+      kind: 'unlocked',
+      total: 1,
+      groups: [{ group: 'Item', files: 1 }],
+      files: [
+        {
+          file: { group: 'Item', name: 'Test_Store_Item', sno: 1101, change: 9 },
+          referrers: 0,
+          added: [],
+          removed: [],
+          addedTotal: 0,
+          removedTotal: 0,
+          owner: null,
+          key: 'ABCDEF0123456789',
+        },
+      ],
+      dangling: [],
+    });
+    renderAt('/compare?a=older-build&b=test-build&view=reports&report=unlocked');
+    expect(await screen.findByText('was encrypted with key ABCDEF0123456789')).toBeInTheDocument();
+    expect(screen.getByText(/that the newer build exports/)).toBeInTheDocument();
+    expect(api.compareRefReport).toHaveBeenLastCalledWith('older-build', 'test-build', 'unlocked', false);
+  });
+
   test('a group of a capped reference report is fetched on its own', async () => {
     const file = (group: string, name: string, sno: number): api.RefFile => ({
       file: { group, name, sno, change: sno },

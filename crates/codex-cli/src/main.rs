@@ -354,8 +354,8 @@ enum Command {
         /// Takes --art.
         #[arg(long)]
         watch: Option<String>,
-        /// A reference report: unreferenced (new files nothing references), newly-referenced, refs-changed or
-        /// new-dangling. Takes --group and --art.
+        /// A reference report: unreferenced (new files nothing references), newly-referenced, refs-changed,
+        /// new-dangling, unlocked (encrypted before, readable now) or newly-encrypted. Takes --group and --art.
         #[arg(long)]
         report: Option<String>,
         #[arg(long, default_value_t = 200)]
@@ -1205,7 +1205,7 @@ fn run(cli: Cli) -> Result<String> {
                 }
                 let r = report.unwrap_or_default();
                 let kind = reports::RefReportKind::parse(&r).with_context(|| {
-                    format!("--report must be unreferenced, newly-referenced, refs-changed or new-dangling (got '{r}')")
+                    format!("--report must be unreferenced, newly-referenced, refs-changed, new-dangling, unlocked or newly-encrypted (got '{r}')")
                 })?;
                 return Ok(serde_json::to_string_pretty(&reports::ref_report(
                     &cmp,

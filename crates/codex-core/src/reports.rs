@@ -282,6 +282,10 @@ pub enum RefReportKind {
     RefsChanged,
     /// References that newly point at nothing (missing, not exported, encrypted or replaced).
     NewDangling,
+    /// Files encrypted in the older build and exported (readable) in the newer one.
+    Unlocked,
+    /// Files exported in the older build and encrypted in the newer one (listed from the older build).
+    NewlyEncrypted,
 }
 
 impl RefReportKind {
@@ -291,6 +295,8 @@ impl RefReportKind {
             "newly-referenced" | "newlyReferenced" => RefReportKind::NewlyReferenced,
             "refs-changed" | "refsChanged" => RefReportKind::RefsChanged,
             "new-dangling" | "newDangling" => RefReportKind::NewDangling,
+            "unlocked" => RefReportKind::Unlocked,
+            "newly-encrypted" | "newlyEncrypted" => RefReportKind::NewlyEncrypted,
             _ => return None,
         })
     }
@@ -317,6 +323,9 @@ pub struct RefFile {
     pub removed_total: usize,
     /// For a StringList: the file it names (its entity), so lists can be folded under their owner.
     pub owner: Option<Target>,
+    /// Unlocked / newly encrypted: the encryption key's name, where the TOC knows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -434,6 +443,7 @@ pub fn ref_report(
         added_total: 0,
         removed_total: 0,
         owner: None,
+        key: None,
     };
     let mut files: Vec<RefFile> = Vec::new();
     let mut dangling: Vec<DanglingTarget> = Vec::new();
@@ -496,6 +506,7 @@ pub fn ref_report(
                     added_total: added.len(),
                     removed_total: removed.len(),
                     owner: None,
+                    key: None,
                     added: added.iter().take(TARGET_CAP).map(|s| unnamed(*s)).collect(),
                     removed: removed
                         .iter()
@@ -503,6 +514,36 @@ pub fn ref_report(
                         .map(|s| unnamed(*s))
                         .collect(),
                 });
+            }
+        }
+        RefReportKind::Unlocked | RefReportKind::NewlyEncrypted => {
+            // encrypted SNOs (with their key) of the build that couldn't read them
+            let encrypted_in = |conn: &Connection| -> Result<HashMap<i64, Option<String>>> {
+                Ok(conn
+                    .prepare("SELECT sno, key_id FROM toc WHERE encrypted <> 0")?
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<rusqlite::Result<_>>()?)
+            };
+            let fa = file_by_sno(conn_a)?;
+            let (readable, other, locked) = if kind == RefReportKind::Unlocked {
+                (&fb, &fa, encrypted_in(conn_a)?)
+            } else {
+                (&fa, &fb, encrypted_in(conn_b)?)
+            };
+            let changes_a = changes_by(cmp, "a")?;
+            for (sno, (_, g, n, _)) in readable {
+                let Some(key) = locked.get(sno) else {
+                    continue;
+                };
+                if other.contains_key(sno) || !keep(g) {
+                    continue;
+                }
+                let mut f = plain(file_ref(*sno, g, n), 0);
+                if kind == RefReportKind::NewlyEncrypted {
+                    f.file.change = changes_a.get(sno).map(|c| c.id);
+                }
+                f.key = key.clone();
+                files.push(f);
             }
         }
         RefReportKind::NewDangling => {

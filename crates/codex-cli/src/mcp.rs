@@ -492,7 +492,7 @@ const TOOLS: &[Tool] = &[
                 "report",
                 Kind::Str,
                 "--report",
-                "unreferenced, newly-referenced, refs-changed or new-dangling.",
+                "unreferenced, newly-referenced, refs-changed, new-dangling, unlocked or newly-encrypted.",
             ),
             opt_or("limit", Kind::Int, "--limit", "100", "Rows to return."),
             OFFSET,

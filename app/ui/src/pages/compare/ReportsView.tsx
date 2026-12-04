@@ -60,6 +60,16 @@ const REF_KINDS: { kind: RefReportKind; label: string; about: string }[] = [
     label: 'New dangling references',
     about: 'References that newly point at no exported file: missing, not exported, encrypted or replaced targets.',
   },
+  {
+    kind: 'unlocked',
+    label: 'Unlocked',
+    about: 'Files encrypted in the older build that the newer build exports: content that became readable.',
+  },
+  {
+    kind: 'newlyEncrypted',
+    label: 'Newly encrypted',
+    about: 'Files the older build exports that are encrypted in the newer one (listed from the older build).',
+  },
 ];
 
 const WATCH_PREFIX = 'watch:';
@@ -480,6 +490,12 @@ function RefResults({
                 </Caption1>
               )}
               {kind === 'refsChanged' && <TargetLines file={f} />}
+              {(kind === 'unlocked' || kind === 'newlyEncrypted') && (
+                <Caption1 className={styles.muted}>
+                  {kind === 'unlocked' ? 'was encrypted' : 'now encrypted'}
+                  {f.key ? ` with key ${f.key}` : ' (key not named)'}
+                </Caption1>
+              )}
               {folded.get(f.file.sno)?.map((l) => (
                 <Caption1 key={l.file.sno} className={styles.muted}>
                   + its string list <span className={styles.mono}>{l.file.name}</span>

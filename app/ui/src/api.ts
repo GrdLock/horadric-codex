@@ -1366,7 +1366,7 @@ export interface WatchReport {
   removed: ReportFile[];
 }
 
-export type RefReportKind = 'unreferenced' | 'newlyReferenced' | 'refsChanged' | 'newDangling';
+export type RefReportKind = 'unreferenced' | 'newlyReferenced' | 'refsChanged' | 'newDangling' | 'unlocked' | 'newlyEncrypted';
 
 export interface ReportTarget {
   sno: number;
@@ -1383,6 +1383,8 @@ export interface RefFile {
   removedTotal: number;
   /** For a StringList: the file it names. */
   owner: ReportTarget | null;
+  /** Unlocked / newly encrypted: the encryption key's name, where known. */
+  key?: string;
 }
 
 export interface DanglingTarget {
