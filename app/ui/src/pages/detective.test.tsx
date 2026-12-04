@@ -5,7 +5,7 @@ import { App } from '../App';
 import { createAppRouter } from '../router';
 import * as api from '../api';
 import { readyBuild, useFakeLayout } from '../test/fixtures';
-import { idGap } from './DetectivePage';
+import { idGap, parseEvents } from './DetectivePage';
 
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
@@ -16,6 +16,7 @@ vi.mock('../api', async (importOriginal) => {
     detectiveNeighbours: vi.fn(),
     detectiveValues: vi.fn(),
     detectiveDangling: vi.fn(),
+    detectiveTriggers: vi.fn(),
     detectiveOrphans: vi.fn(),
   };
 });
@@ -134,6 +135,76 @@ describe('detective page', () => {
     // each target opens its own page
     fireEvent.click(await screen.findByRole('button', { name: 'Power #9100' }));
     expect(router.state.location.pathname).toBe('/entity/test-build/9100');
+  });
+
+  test('the trigger census lists callbacks by event with their parameter and filters', async () => {
+    const event = (value: number, name: string): api.LogicPart => ({
+      t: 'enum',
+      field: 'eEventType',
+      key: 'ScriptMessageMap.eEventType',
+      value,
+      name,
+      uncertain: false,
+      confidence: 'high',
+      note: null,
+      source: 'seed',
+    });
+    vi.mocked(api.detectiveTriggers).mockResolvedValue({
+      quests: 2,
+      callbacks: 5,
+      events: [
+        { value: 36, name: 'Server message', count: 2 },
+        { value: 32, name: 'Interact', count: 1 },
+      ],
+      total: 1,
+      rows: [
+        {
+          quest: { sno: 9200, group: 'Quest', name: 'Test_Secret_Quest', display: null, status: 'ok' },
+          phase: 34,
+          phaseText: null,
+          set: 3,
+          callback: 4,
+          event: event(36, 'Server message'),
+          eventValue: 36,
+          needed: 1,
+          param: 'TEST_SECRET_KILL',
+          filters: [[{ t: 'text', text: 'message ' }, { t: 'message', text: 'TEST_SECRET_KILL' }]],
+          condition: null,
+          world: null,
+          objective: null,
+          change: 'new',
+        },
+      ],
+      removed: 0,
+      unknownTypes: [],
+    });
+    const router = renderAt('/detective?tool=triggers');
+    expect(await screen.findByRole('button', { name: 'Test_Secret_Quest' })).toBeInTheDocument();
+    expect(screen.getByText('phase 34 · callback 4')).toBeInTheDocument();
+    expect(screen.getByText('new')).toBeInTheDocument();
+
+    // event chips toggle into the URL and the query
+    fireEvent.click(screen.getByRole('button', { name: /Server message \(36\)/ }));
+    expect(router.state.location.search).toMatchObject({ events: '36' });
+    await waitFor(() =>
+      expect(api.detectiveTriggers).toHaveBeenLastCalledWith('test-build', [36], undefined, undefined, undefined, 0, expect.any(Number)),
+    );
+
+    // parameter filter and "new or changed since"
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter by parameter' }), { target: { value: 'SECRET' } });
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ param: 'SECRET' }));
+    await waitFor(() =>
+      expect(api.detectiveTriggers).toHaveBeenLastCalledWith('test-build', [36], 'SECRET', undefined, undefined, 0, expect.any(Number)),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Test_Secret_Quest' }));
+    expect(router.state.location.pathname).toBe('/entity/test-build/9200');
+  });
+
+  test('event lists parse from the URL', () => {
+    expect(parseEvents('36,32, 74')).toEqual([36, 32, 74]);
+    expect(parseEvents('')).toEqual([]);
+    expect(parseEvents('x,5')).toEqual([5]);
   });
 
   test('unreferenced files hide groups loaded by type unless asked', async () => {

@@ -1586,6 +1586,63 @@ export async function detectiveValues(
   return invoke<ValueHits>('detective_values', { buildId, value, group: group ?? null, offset, limit });
 }
 
+export interface EventCount {
+  value: number;
+  name: string | null;
+  count: number;
+}
+
+export interface TriggerRow {
+  quest: RefTarget;
+  phase: number;
+  phaseText: string | null;
+  set: number;
+  callback: number;
+  event: LogicPart;
+  eventValue: number;
+  needed: number;
+  /** The filters that name something, as plain text. */
+  param: string;
+  filters: LogicPart[][];
+  condition: JsonLink | null;
+  world: JsonLink | null;
+  objective: string | null;
+  /** Against the `vs` build. */
+  change?: 'new' | 'changed';
+}
+
+export interface TriggerCensus {
+  quests: number;
+  callbacks: number;
+  events: EventCount[];
+  total: number;
+  rows: TriggerRow[];
+  removed?: number;
+  unknownTypes: string[];
+}
+
+/** Quest callbacks by event type (Detective → Triggers); `vs` lists only those new or changed since that build. */
+export async function detectiveTriggers(
+  buildId: string,
+  events: number[],
+  param: string | undefined,
+  quest: string | undefined,
+  vs: string | undefined,
+  offset: number,
+  limit: number,
+): Promise<TriggerCensus> {
+  requireTauri();
+  return invoke<TriggerCensus>('detective_triggers', {
+    buildId,
+    events,
+    param: param ?? null,
+    quest: quest ?? null,
+    vs: vs ?? null,
+    offset,
+    limit,
+  });
+}
+
 export async function detectiveDangling(
   buildId: string,
   status: string | undefined,

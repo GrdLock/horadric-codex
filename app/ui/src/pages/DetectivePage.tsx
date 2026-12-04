@@ -26,6 +26,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import {
   detectiveDangling,
   detectiveNeighbours,
+  detectiveTriggers,
   detectiveOrphans,
   detectiveValues,
   groupCounts,
@@ -42,8 +43,11 @@ import { PageHeader } from './PageHeader';
 import { readCompareBase } from './ComparePage';
 import { hasRealName, nameOf } from '../names';
 import { COVERAGE_STATUS, CoverageReport, type CoverageStatus } from '../map/CoverageReport';
+import { LogicContext, Sentence } from './entity/logic/Sentence';
+import { ConditionChip } from './entity/logic/ConditionTree';
+import { Markup } from '../markup';
 
-export const DETECTIVE_TOOLS = ['near', 'values', 'dangling', 'orphans', 'coverage'] as const;
+export const DETECTIVE_TOOLS = ['near', 'values', 'triggers', 'dangling', 'orphans', 'coverage'] as const;
 export type DetectiveTool = (typeof DETECTIVE_TOOLS)[number];
 
 export interface DetectiveSearch {
@@ -63,12 +67,20 @@ export interface DetectiveSearch {
   text?: string;
   /** Orphans: include the groups the game loads by type. */
   all?: boolean;
+  /** Triggers: event type numbers, comma-separated. */
+  events?: string;
+  /** Triggers: part of the parameter or the condition's name. */
+  param?: string;
+  /** Triggers: part of the quest name or its SNO. */
+  quest?: string;
+  /** Triggers: only callbacks new or changed since this build. */
+  since?: string;
 }
 
 export function validateDetectiveSearch(search: Record<string, unknown>): DetectiveSearch {
   const out: DetectiveSearch = {};
   if (DETECTIVE_TOOLS.includes(search.tool as DetectiveTool)) out.tool = search.tool as DetectiveTool;
-  for (const k of ['build', 'key', 'vs', 'value', 'group', 'status', 'text'] as const) {
+  for (const k of ['build', 'key', 'vs', 'value', 'group', 'status', 'text', 'events', 'param', 'quest', 'since'] as const) {
     const v = search[k];
     if (typeof v === 'string' && v) out[k] = v;
     else if (typeof v === 'number') out[k] = String(v);
@@ -80,6 +92,7 @@ export function validateDetectiveSearch(search: Record<string, unknown>): Detect
 const TOOL_LABEL: Record<DetectiveTool, string> = {
   near: 'Nearby IDs',
   values: 'Values',
+  triggers: 'Triggers',
   dangling: 'Dangling references',
   orphans: 'Unreferenced files',
   coverage: 'Map coverage',
@@ -469,6 +482,220 @@ function Values({
   );
 }
 
+// ---- Trigger census ----
+
+/** The event types asked about most: server message, power/emote, interact, equip, pickup, phase started. */
+const COMMON_EVENTS = [36, 57, 32, 22, 18, 74];
+
+export function parseEvents(v: string | undefined): number[] {
+  return (v ?? '')
+    .split(',')
+    .filter((s) => s.trim() !== '')
+    .map((s) => Number(s.trim()))
+    .filter((n) => Number.isInteger(n) && n >= 0);
+}
+
+/** A text box that updates the URL after a short pause. */
+function useDebounced(value: string | undefined, apply: (v: string | undefined) => void) {
+  const [text, setText] = useState(value ?? '');
+  useEffect(() => setText(value ?? ''), [value]);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if ((value ?? '') !== text.trim()) apply(text.trim() || undefined);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [text, value, apply]);
+  return [text, setText] as const;
+}
+
+function Triggers({
+  build,
+  builds,
+  search,
+  go,
+  onOpen,
+}: {
+  build: string;
+  builds: BuildRow[];
+  search: DetectiveSearch;
+  go: (patch: Partial<DetectiveSearch>) => void;
+  onOpen: Open;
+}) {
+  const styles = useStyles();
+  const events = parseEvents(search.events);
+  const [param, setParam] = useDebounced(search.param, (v) => go({ param: v }));
+  const [quest, setQuest] = useDebounced(search.quest, (v) => go({ quest: v }));
+  const others = builds.filter((b) => b.id !== build);
+  const since = others.some((b) => b.id === search.since) ? search.since : undefined;
+  const q = useInfiniteQuery({
+    queryKey: ['detectiveTriggers', build, search.events, search.param, search.quest, since],
+    queryFn: ({ pageParam }) => detectiveTriggers(build, events, search.param, search.quest, since, pageParam, PAGE),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => {
+      const n = pages.reduce((a, p) => a + p.rows.length, 0);
+      return n < last.total ? n : undefined;
+    },
+  });
+  const first = q.data?.pages[0];
+  const rows = q.data?.pages.flatMap((p) => p.rows) ?? [];
+  const counts = new Map((first?.events ?? []).map((e) => [e.value, e]));
+  const toggle = (v: number) => {
+    const next = events.includes(v) ? events.filter((e) => e !== v) : [...events, v];
+    go({ events: next.length ? next.join(',') : undefined });
+  };
+  const chips = [...new Set([...COMMON_EVENTS, ...events])];
+  const eventLabel = (v: number) => {
+    const e = counts.get(v);
+    return `${e?.name ?? `Event ${v}`} (${v})${e ? ` · ${formatCount(e.count)}` : ''}`;
+  };
+  const sinceLabel = since ? (others.find((b) => b.id === since)?.label ?? since) : undefined;
+  return (
+    <>
+      <div className={styles.tools}>
+        <Caption1 className={mergeClasses(styles.muted, styles.about)}>
+          Every quest callback by the event it waits for, with its parameter (the message, actor, item or marker it
+          filters on), its quest, phase and condition. Event names are inferred, so check the number when it matters.
+        </Caption1>
+        <div className={styles.form}>
+          <Input
+            className={styles.input}
+            contentBefore={<SearchRegular />}
+            placeholder="Parameter or condition, e.g. EVENT_WORLD_SECRET_KILL"
+            aria-label="Filter by parameter"
+            value={param}
+            onChange={(_, d) => setParam(d.value)}
+          />
+          <Input
+            className={styles.picker}
+            placeholder="Quest name or SNO"
+            aria-label="Filter by quest"
+            value={quest}
+            onChange={(_, d) => setQuest(d.value)}
+          />
+          {others.length > 0 && (
+            <Dropdown
+              className={styles.picker}
+              aria-label="New or changed since"
+              value={sinceLabel ? `New or changed since ${sinceLabel}` : 'All callbacks'}
+              selectedOptions={[since ?? '']}
+              onOptionSelect={(_, d) => go({ since: d.optionValue || undefined })}
+            >
+              <Option value="" text="All callbacks">
+                All callbacks
+              </Option>
+              {others.map((b) => (
+                <Option key={b.id} value={b.id} text={`New or changed since ${b.label}`}>
+                  New or changed since {b.label}
+                </Option>
+              ))}
+            </Dropdown>
+          )}
+          {first && first.events.length > 0 && (
+            <Dropdown
+              className={styles.picker}
+              aria-label="Event types"
+              multiselect
+              placeholder="More event types"
+              value={events.length ? `${events.length} event type${events.length === 1 ? '' : 's'}` : ''}
+              selectedOptions={events.map(String)}
+              onOptionSelect={(_, d) => go({ events: d.selectedOptions.length ? d.selectedOptions.join(',') : undefined })}
+            >
+              {first.events.map((e) => (
+                <Option key={e.value} value={String(e.value)} text={eventLabel(e.value)}>
+                  {eventLabel(e.value)}
+                </Option>
+              ))}
+            </Dropdown>
+          )}
+        </div>
+        <div className={styles.form} role="group" aria-label="Common event types">
+          {chips.map((v) => (
+            <Button
+              key={v}
+              size="small"
+              appearance={events.includes(v) ? 'primary' : 'secondary'}
+              aria-pressed={events.includes(v)}
+              onClick={() => toggle(v)}
+            >
+              {eventLabel(v)}
+            </Button>
+          ))}
+        </div>
+        {first && (
+          <Caption1 className={styles.muted}>
+            {formatCount(first.total)} {first.total === 1 ? 'callback' : 'callbacks'}
+            {since ? ` new or changed since ${sinceLabel}` : ''} (of {formatCount(first.callbacks)} in{' '}
+            {formatCount(first.quests)} quests)
+            {first.removed !== undefined && first.removed > 0
+              ? ` · ${formatCount(first.removed)} gone since ${sinceLabel}`
+              : ''}
+          </Caption1>
+        )}
+      </div>
+      <div className={styles.scroll}>
+        {q.error && <ErrorBar error={q.error} />}
+        {q.isLoading && <Spinner size="tiny" label="Reading every quest's callbacks…" />}
+        {first && first.total === 0 && <Body1 className={styles.muted}>No callback matches.</Body1>}
+        <LogicContext.Provider value={{ buildId: build, onOpen, showFields: false }}>
+          {rows.map((r) => (
+            <section
+              key={`${r.quest.sno}-${r.phase}-${r.set}-${r.callback}`}
+              className={styles.card}
+              aria-label={`${r.quest.name ?? r.quest.sno} phase ${r.phase} callback ${r.callback}`}
+            >
+              <div className={styles.cardHead}>
+                <button
+                  type="button"
+                  className={styles.nameLink}
+                  onClick={() => r.quest.sno !== null && onOpen(r.quest.sno)}
+                >
+                  {nameOf(r.quest.display, r.quest.name, r.quest.sno ?? undefined)}
+                </button>
+                <Caption1 className={styles.muted}>
+                  phase {r.phase} · callback {r.callback}
+                </Caption1>
+                {r.change && (
+                  <Badge size="small" appearance="tint" color={r.change === 'new' ? 'success' : 'warning'}>
+                    {r.change}
+                  </Badge>
+                )}
+              </div>
+              <span>
+                <Sentence parts={[r.event]} />
+                {r.needed > 1 && ` ×${r.needed}`}
+                {r.filters.map((f, i) => (
+                  <Fragment key={i}>
+                    <span className={styles.muted}> · </span>
+                    <Sentence parts={f} />
+                  </Fragment>
+                ))}
+                {r.condition && (
+                  <>
+                    <span className={styles.muted}> · if </span>
+                    <ConditionChip link={r.condition} />
+                  </>
+                )}
+              </span>
+              {(r.phaseText || r.objective) && (
+                <Caption1 className={styles.muted}>
+                  {r.phaseText && <Markup text={r.phaseText} />}
+                  {r.phaseText && r.objective && ' — '}
+                  {r.objective && <Markup text={r.objective} />}
+                </Caption1>
+              )}
+            </section>
+          ))}
+        </LogicContext.Provider>
+        {q.hasNextPage && (
+          <Button className={styles.more} size="small" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
+            {q.isFetchingNextPage ? 'Loading…' : `Show more (${formatCount((first?.total ?? 0) - rows.length)} left)`}
+          </Button>
+        )}
+      </div>
+    </>
+  );
+}
+
 // ---- Dangling references ----
 
 function Dangling({
@@ -691,6 +918,7 @@ export function DetectivePage() {
       <div className={styles.panel}>
         {tool === 'near' && <NearbyIds {...props} builds={ready} />}
         {tool === 'values' && <Values {...props} />}
+        {tool === 'triggers' && <Triggers {...props} builds={ready} />}
         {tool === 'dangling' && <Dangling {...props} />}
         {tool === 'orphans' && <Orphans {...props} />}
         {tool === 'coverage' && (
@@ -711,11 +939,21 @@ export function DetectivePage() {
     <div className={styles.page}>
       <PageHeader
         title="Detective"
-        description="Clues across the whole build: ids made around the same time, where a number is used, references that lead nowhere, files nothing uses and worlds the map can't draw."
+        description="Clues across the whole build: ids made around the same time, where a number is used, what quests listen for, references that lead nowhere, files nothing uses and worlds the map can't draw."
       />
       <TabList
         selectedValue={tool}
-        onTabSelect={(_, d) => go({ tool: d.value as DetectiveTool, group: undefined, status: undefined })}
+        onTabSelect={(_, d) =>
+          go({
+            tool: d.value as DetectiveTool,
+            group: undefined,
+            status: undefined,
+            events: undefined,
+            param: undefined,
+            quest: undefined,
+            since: undefined,
+          })
+        }
         aria-label="Tool"
       >
         {DETECTIVE_TOOLS.map((t) => (

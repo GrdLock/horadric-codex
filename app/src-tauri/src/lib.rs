@@ -1320,6 +1320,39 @@ async fn detective_dangling(
     .await
 }
 
+/// Quest callbacks by event type with their parameter, quest, phase and condition (Detective → Triggers).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn detective_triggers(
+    build_id: String,
+    events: Option<Vec<i64>>,
+    param: Option<String>,
+    quest: Option<String>,
+    vs: Option<String>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+) -> CmdResult<codex_core::triggers::Census> {
+    blocking(move || {
+        let (conn, src) = open_build(&build_id)?;
+        let older = match vs.as_deref() {
+            Some(v) if v != build_id => Some(open_build(v)?),
+            _ => None,
+        };
+        let home = paths::app_data_dir();
+        let enums = EnumTable::load(home.as_deref(), Some(&src));
+        let q = codex_core::triggers::TriggerQuery {
+            events: events.unwrap_or_default(),
+            param,
+            quest,
+            offset: offset.unwrap_or(0),
+            limit: limit.unwrap_or(100),
+        };
+        codex_core::triggers::census(&conn, &src, &enums, &q, older.as_ref().map(|(c, s)| (c, s)))
+            .map_err(anyhow_err)
+    })
+    .await
+}
+
 /// Files nothing references, per group, and a page of them.
 #[tauri::command]
 async fn detective_orphans(
@@ -1931,6 +1964,7 @@ pub fn run() {
             detective_neighbours,
             detective_values,
             detective_dangling,
+            detective_triggers,
             detective_orphans,
             watch_lists,
             set_watch_list,

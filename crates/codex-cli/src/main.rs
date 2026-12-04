@@ -130,6 +130,27 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         offset: usize,
     },
+    /// Quest callbacks by the event they wait for, with their parameter, quest, phase and condition.
+    Triggers {
+        #[arg(long)]
+        build: Option<String>,
+        /// Event type numbers, comma-separated (36 server message, 32 interact, 74 phase started…).
+        #[arg(long, value_delimiter = ',')]
+        event: Vec<i64>,
+        /// Part of the parameter (message, actor, item, marker…) or the condition's name.
+        #[arg(long)]
+        param: Option<String>,
+        /// Part of the quest name, or its SNO.
+        #[arg(long)]
+        quest: Option<String>,
+        /// Only callbacks new or changed since this build.
+        #[arg(long)]
+        vs: Option<String>,
+        #[arg(long, default_value_t = 100)]
+        limit: usize,
+        #[arg(long, default_value_t = 0)]
+        offset: usize,
+    },
     /// References that point at no exported file (missing, notExported, encrypted, replaced), most used first.
     Dangling {
         #[arg(long)]
@@ -1008,6 +1029,41 @@ fn run(cli: Cli) -> Result<String> {
                 group.as_deref(),
                 offset,
                 limit,
+            )?)?
+        }
+        Command::Triggers {
+            build,
+            event,
+            param,
+            quest,
+            vs,
+            limit,
+            offset,
+        } => {
+            let (b, conn) = open_build(build.as_deref())?;
+            let root = src(&b)?;
+            let older = match vs.as_deref() {
+                Some(v) => {
+                    let (ob, oc) = open_build(Some(v))?;
+                    Some((oc, src(&ob)?))
+                }
+                None => None,
+            };
+            let home = paths::app_data_dir();
+            let enums = EnumTable::load(home.as_deref(), Some(&root));
+            let q = codex_core::triggers::TriggerQuery {
+                events: event,
+                param,
+                quest,
+                offset,
+                limit,
+            };
+            serde_json::to_string_pretty(&codex_core::triggers::census(
+                &conn,
+                &root,
+                &enums,
+                &q,
+                older.as_ref().map(|(c, s)| (c, s)),
             )?)?
         }
         Command::Dangling {

@@ -441,7 +441,7 @@ fn sno_of(v: &Value) -> Option<i64> {
 }
 
 /// A reference written in the JSON, before the index fills it in (mirrors what the Fields view shows).
-fn link_of_value(v: &Value) -> Option<Link> {
+pub(crate) fn link_of_value(v: &Value) -> Option<Link> {
     let blank = |kind| Link {
         kind,
         sno: None,
@@ -752,7 +752,7 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    fn resolve(&mut self, mut link: Link) -> Link {
+    pub(crate) fn resolve(&mut self, mut link: Link) -> Link {
         if let Err(e) = entity::resolve_link_cached(self.conn, &mut link, &mut self.links) {
             log::warn!("can't resolve a reference: {e:#}");
         }
@@ -770,7 +770,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// A string label of a quest (`Phase8Description`, `Callback5Header`) from its string lists.
-    fn quest_label(&mut self, quest: i64, label: &str) -> Option<String> {
+    pub(crate) fn quest_label(&mut self, quest: i64, label: &str) -> Option<String> {
         if !self.labels.contains_key(&quest) {
             let map = self.load_labels(quest).unwrap_or_default();
             self.labels.insert(quest, map);
@@ -789,7 +789,7 @@ impl<'a> Ctx<'a> {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    fn enum_part(&self, field: &str, keys: &[&str], value: i64) -> Part {
+    pub(crate) fn enum_part(&self, field: &str, keys: &[&str], value: i64) -> Part {
         match self.enums.find(keys, value) {
             Some((key, Some(name))) => Part::Enum {
                 field: field.to_string(),
@@ -1189,12 +1189,12 @@ impl<'a> Ctx<'a> {
         out
     }
 
-    fn take_unknown(&mut self) -> Vec<String> {
+    pub(crate) fn take_unknown(&mut self) -> Vec<String> {
         std::mem::take(&mut self.unknown).into_iter().collect()
     }
 
     /// One callback filter (a ScriptEventParam*) as a sentence fragment; None for filters that add nothing.
-    fn filter(&mut self, p: &Value) -> Option<Vec<Part>> {
+    pub(crate) fn filter(&mut self, p: &Value) -> Option<Vec<Part>> {
         let ty = type_of(p)?;
         match event_rules().get(ty) {
             Some(rule) if rule.skip => None,
