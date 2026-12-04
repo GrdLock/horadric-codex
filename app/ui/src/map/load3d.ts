@@ -3,10 +3,10 @@
 // the binary map commands; a few batches run at once.
 import { mapAreaInstances, mapHeightfields, mapModels, mapTextures, type Area, type LoadedModel } from './api';
 import type { AreaScene } from './scene3d';
+import { textureBatch } from './texmem';
 
 const MODEL_BATCH = 48;
 const MODEL_WORKERS = 4;
-const TEXTURE_BATCH = 24;
 const TEXTURE_WORKERS = 4;
 
 export interface LoadProgress {
@@ -103,7 +103,7 @@ export async function loadArea3D(
   const running = new Set<Promise<void>>();
   const textureWorker = async () => {
     while (queue.length > 0 && alive()) {
-      const part = queue.splice(0, TEXTURE_BATCH);
+      const part = queue.splice(0, textureBatch(quality));
       try {
         for (const t of await mapTextures(buildId, part, quality)) {
           if (!alive()) return;

@@ -22,10 +22,11 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     improved: [
       'Compares redo their field diffs on their own after the noise rules change.',
       'Removing a build also removes its compares, map cache and install choice; its saved graph layouts only if you ask.',
+      'The 3D map uses less memory, most of all with 1024 textures, and the app itself is smaller.',
     ],
     fixed: [
       'Adding a build under a name another build already uses no longer replaces that build; the dialog asks for another name.',
-      'Fixes for notebooks, refreshing pages after a re-index, and stopping d4data downloads.',
+      'Fixes for notebooks, refreshing pages after a re-index, stopping d4data downloads and field searches, graphs after a theme change, and how the app checks folders and saves its settings.',
     ],
   },
   {

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { PivotControls } from './camera3d';
 import type { Area, Instances, LoadedModel, ModelPart } from './api';
 import { cameraViews, medianZ, nearDistance, sectionColour, splitLod, type CameraView, type V3 } from './lod';
+import { dropPixelsAfterUpload } from './texmem';
 import { labelSearchText, tagColour } from './view2d';
 
 const OUTDOOR_SKY = 0xcdb995;
@@ -265,6 +266,7 @@ export class AreaScene {
     t.generateMipmaps = true;
     t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     t.needsUpdate = true;
+    dropPixelsAfterUpload(t);
     this.textures.set(sno, t);
     for (const m of this.waiting.get(sno) ?? []) {
       m.map = t;
