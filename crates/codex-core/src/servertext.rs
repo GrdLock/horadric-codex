@@ -122,6 +122,9 @@ struct Raw {
     text: String,
 }
 
+/// A label kept by the query: its row, its users (how, file) and the first build that has it.
+type Kept<'a> = (&'a Raw, Vec<(u8, i64)>, Option<String>);
+
 /// The report over `conn`. `earlier` holds the builds indexed before it (label, index), oldest first.
 pub fn report(
     conn: &Connection,
@@ -212,7 +215,7 @@ pub fn report(
         .map(|t| t.to_lowercase())
         .filter(|t| !t.is_empty());
     let mut lists: Vec<ListSummary> = Vec::new();
-    let mut kept: Vec<(&Raw, Vec<(u8, i64)>, Option<String>)> = Vec::new();
+    let mut kept: Vec<Kept> = Vec::new();
     for r in &raw {
         let u = users.get(&r.id).cloned().unwrap_or_default();
         if lists.last().is_none_or(|l| l.list.id != r.list.id) {

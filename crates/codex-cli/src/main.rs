@@ -208,6 +208,14 @@ enum Command {
         #[arg(long)]
         text: Option<String>,
     },
+    /// Emote responders: quest steps that wait for an emote, where to stand and what happens next.
+    Emotes {
+        #[arg(long)]
+        build: Option<String>,
+        /// Part of an emote, power or quest name.
+        #[arg(long)]
+        text: Option<String>,
+    },
     /// References that point at no exported file (missing, notExported, encrypted, replaced), most used first.
     Dangling {
         #[arg(long)]
@@ -1331,6 +1339,15 @@ fn run(cli: Cli) -> Result<String> {
             let enums = EnumTable::load(home.as_deref(), Some(&root));
             let mut r = codex_core::calendar::report(&conn, &root, &enums)?;
             codex_core::calendar::filter(&mut r, kind.as_deref(), rare, text.as_deref());
+            serde_json::to_string_pretty(&r)?
+        }
+        Command::Emotes { build, text } => {
+            let (b, conn) = open_build(build.as_deref())?;
+            let root = src(&b)?;
+            let home = paths::app_data_dir();
+            let enums = EnumTable::load(home.as_deref(), Some(&root));
+            let mut r = codex_core::emotes::report(&conn, &root, &enums)?;
+            codex_core::emotes::filter(&mut r, text.as_deref());
             serde_json::to_string_pretty(&r)?
         }
         Command::Dangling {

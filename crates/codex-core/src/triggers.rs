@@ -384,11 +384,30 @@ pub fn census(
         .take(q.limit.max(1))
         .collect();
 
-    // render the page, reading each of its quests once
+    let (out, unknown_types) = render(conn, src, enums, &page)?;
+    Ok(Census {
+        quests,
+        callbacks: rows.len(),
+        events,
+        total,
+        rows: out,
+        removed,
+        unknown_types,
+    })
+}
+
+/// Renders callbacks, reading each of their quests once.
+fn render(
+    conn: &Connection,
+    src: &Source,
+    enums: &EnumTable,
+    page: &[&(&Raw, Option<&'static str>)],
+) -> Result<(Vec<TriggerRow>, Vec<String>)> {
     let mut ctx = Ctx::new(conn, enums, logic::attributes(src), Some(src));
     let mut docs: HashMap<i64, Option<Value>> = HashMap::new();
     let mut out = Vec::with_capacity(page.len());
     for (r, change) in page {
+        let (r, change) = (*r, *change);
         let doc = docs.entry(r.quest).or_insert_with(|| {
             src.read(&r.relpath)
                 .ok()
@@ -434,18 +453,47 @@ pub fn census(
             condition,
             world,
             objective: ctx.quest_label(r.quest, &format!("Callback{}Header", r.callback)),
-            change: *change,
+            change,
         });
     }
-    Ok(Census {
-        quests,
-        callbacks: rows.len(),
-        events,
-        total,
-        rows: out,
-        removed,
-        unknown_types: ctx.take_unknown(),
-    })
+    Ok((out, ctx.take_unknown()))
+}
+
+/// What a callback is, before it is rendered: enough to pick callbacks without reading their quests.
+#[derive(Debug, Clone, Copy)]
+pub struct CallbackInfo<'a> {
+    pub quest: i64,
+    pub phase: i64,
+    pub event: i64,
+    /// The filters that name something, as plain text.
+    pub param: &'a str,
+    /// The callback's condition's name.
+    pub condition: Option<&'a str>,
+}
+
+/// Every callback of a build that `pick` keeps, rendered like the census rows (in quest order).
+pub fn callbacks_where(
+    conn: &Connection,
+    src: &Source,
+    enums: &EnumTable,
+    pick: impl Fn(&CallbackInfo) -> bool,
+) -> Result<Vec<TriggerRow>> {
+    let (_, rows) = all_rows(conn, src)?;
+    let picked: Vec<(&Raw, Option<&'static str>)> = rows
+        .iter()
+        .filter(|r| {
+            pick(&CallbackInfo {
+                quest: r.quest,
+                phase: r.phase,
+                event: r.event,
+                param: &r.param,
+                condition: r.condition.as_deref(),
+            })
+        })
+        .map(|r| (r, None))
+        .collect();
+    let page: Vec<&(&Raw, Option<&'static str>)> = picked.iter().collect();
+    Ok(render(conn, src, enums, &page)?.0)
 }
 
 #[cfg(test)]

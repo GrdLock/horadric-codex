@@ -72,6 +72,26 @@ build that has the line, and **New since** keeps only the lines an older build d
 
 Each row shows where it lives and what uses it (the files that reference it, or read the row). Click a row to open it.
 
+## Emotes
+
+**Emotes** lists the quest steps that wait for a player to use an emote. Each emote plays a power, and a quest step
+can wait for that power to be used. For each step you see:
+
+- the emote and the quest step (with the condition that has to hold, if any);
+- **where to stand**: the marker of the "marker reached" step in the same quest phase, the zone it is in, and a map
+  button that opens the map at that spot;
+- **what happens next**: the journal text and objectives of the phase the step leads to.
+
+Click an emote button to see only its steps, or switch on **Show every emote** to list emotes no step waits for.
+Hover over an emote for the other files that name its power (usually animation sets).
+
+Below, **Steps unlocked by an emote condition** lists steps gated by a condition whose name mentions emotes, with
+the condition spelled out. Some rituals count emotes in variables instead of waiting for them, and the server sets
+those variables.
+
+When no quest step waits for an emote and no file holds its name's hash, the page says so: reactions to it from
+animals or townspeople, if any, aren't in the game files.
+
 ## Dangling references
 
 **Dangling references** lists the files this build references but doesn't export, most referenced first, by status

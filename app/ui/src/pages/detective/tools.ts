@@ -1,7 +1,7 @@
 // The Detective tools, grouped for the picker. A new tool adds its id to DETECTIVE_TOOLS, a row in TOOL_INFO and its
 // id in one section; DetectivePage renders it.
 
-export const DETECTIVE_TOOLS = ['near', 'values', 'triggers', 'variables', 'servertext', 'calendar', 'dangling', 'orphans', 'coverage'] as const;
+export const DETECTIVE_TOOLS = ['near', 'values', 'triggers', 'variables', 'servertext', 'calendar', 'emotes', 'dangling', 'orphans', 'coverage'] as const;
 export type DetectiveTool = (typeof DETECTIVE_TOOLS)[number];
 
 export interface ToolInfo {
@@ -17,6 +17,7 @@ export const TOOL_INFO: Record<DetectiveTool, ToolInfo> = {
   variables: { label: 'Variables', hint: 'The notes the game keeps on a character' },
   servertext: { label: 'Server text', hint: 'Lines nothing in the game files sends' },
   calendar: { label: 'Calendar', hint: 'What depends on the date, season or a timer' },
+  emotes: { label: 'Emotes', hint: 'Quest steps that wait for an emote' },
   dangling: { label: 'Dangling references', hint: 'Links that point at no file' },
   orphans: { label: 'Unreferenced files', hint: 'Files nothing else uses' },
   coverage: { label: 'Map coverage', hint: "Worlds the map can't draw" },
@@ -30,7 +31,7 @@ export interface ToolSection {
 
 export const TOOL_SECTIONS: readonly ToolSection[] = [
   { id: 'watch', label: 'Keep watch', tools: [] },
-  { id: 'find', label: 'Find', tools: ['near', 'values', 'triggers', 'variables', 'servertext', 'calendar'] },
+  { id: 'find', label: 'Find', tools: ['near', 'values', 'triggers', 'variables', 'servertext', 'calendar', 'emotes'] },
   { id: 'check', label: 'Check', tools: ['dangling', 'orphans', 'coverage'] },
   { id: 'workbench', label: 'Workbench', tools: [] },
 ];

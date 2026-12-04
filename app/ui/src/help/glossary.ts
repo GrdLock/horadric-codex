@@ -31,6 +31,7 @@ export const GLOSSARY = {
   globalmarker: { term: 'global marker', short: 'A world-wide placed object (portal, waypoint, cache) listed in one big table, with its conditions.' },
   actor: { term: 'actor', short: 'Anything that can be placed in the world: a monster, a chest, a sign, a portal.' },
   gizmo: { term: 'gizmo', short: 'An actor you can click: doors, chests, books, portals, levers.' },
+  emote: { term: 'emote', short: 'A gesture a player can make (wave, cheer, bow). Each one plays a power that quests can listen for.' },
   power: { term: 'power', short: 'A skill or action, including emotes. Quests can wait for one to be used.' },
   snapshot: { term: 'snapshot', short: "A compressed copy of a build's files the app keeps, so the build stays readable after its folder changes." },
   compare: { term: 'compare', short: 'Two builds side by side: what was added, removed, renamed or changed.' },

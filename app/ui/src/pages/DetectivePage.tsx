@@ -49,6 +49,7 @@ import { ToolPicker } from './detective/ToolPicker';
 import { Variables } from './detective/Variables';
 import { ServerText } from './detective/ServerText';
 import { Calendar } from './detective/Calendar';
+import { Emotes } from './detective/Emotes';
 
 export { DETECTIVE_TOOLS, type DetectiveTool };
 
@@ -919,6 +920,7 @@ export function DetectivePage() {
         {tool === 'variables' && <Variables {...props} builds={ready} />}
         {tool === 'servertext' && <ServerText {...props} builds={ready} />}
         {tool === 'calendar' && <Calendar {...props} />}
+        {tool === 'emotes' && <Emotes {...props} />}
         {tool === 'dangling' && <Dangling {...props} />}
         {tool === 'orphans' && <Orphans {...props} />}
         {tool === 'coverage' && (

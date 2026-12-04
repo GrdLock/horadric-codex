@@ -2017,6 +2017,44 @@ export interface CalendarReport {
   elapsedMs: number;
 }
 
+export interface EmoteInfo {
+  file: RefTarget;
+  power: RefTarget | null;
+  /** Quest callbacks that wait for the power. */
+  responders: number;
+  /** Other files naming the power (animation sets, effects), by group. */
+  otherFiles: { group: string; count: number }[];
+  /** Hash fields holding the ×33 hash of the emote's or the power's name. */
+  hashRefs: number;
+}
+
+export interface EmoteStand {
+  marker: JsonLink;
+  place: RefTarget | null;
+  world: number | null;
+  pos: [number, number, number] | null;
+}
+
+export interface EmoteResponder {
+  emote: string;
+  power: RefTarget;
+  row: TriggerRow;
+  stand: EmoteStand[];
+  next: { phase: number; text: string | null; objectives: string[] }[];
+}
+
+export interface EmotesReport {
+  emotes: EmoteInfo[];
+  responders: EmoteResponder[];
+  gated: { row: TriggerRow; conditionText: string }[];
+  elapsedMs: number;
+}
+
+export async function detectiveEmotes(buildId: string): Promise<EmotesReport> {
+  requireTauri();
+  return invoke<EmotesReport>('detective_emotes', { buildId });
+}
+
 export async function detectiveCalendar(buildId: string): Promise<CalendarReport> {
   requireTauri();
   return invoke<CalendarReport>('detective_calendar', { buildId });

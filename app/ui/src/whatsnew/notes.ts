@@ -21,6 +21,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       'Detective → Variables: every designer variable with its reset timers and the files that read it, flagging the unread, the rare and the changed.',
       'Detective → Server text: lines in free-standing string lists with how many files use each one, the first build that has it, and filters for no sender, blank templates and new lines.',
       'Detective → Calendar: season tests, files and rows named after days, dates and events, and variables with unusual reset timers, with what each one switches on.',
+      'Detective → Emotes: quest steps that wait for an emote, where to stand (with a map button) and what happens next, plus steps unlocked by emote conditions.',
     ],
     improved: [
       'Compares redo their field diffs on their own after the noise rules change.',

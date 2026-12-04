@@ -53,4 +53,21 @@ export const FEATURE_TOPICS: Record<string, HelpTopic> = {
     ],
     tryThis: { text: 'Click the Timers tab to see variables with an unusual reset time.', target: 'calendar-kinds' },
   },
+  'detective.emotes': {
+    title: 'Emotes',
+    looking: [
+      'Quest [[callback|steps]] that wait for a player to use an [[emote]], with where to stand and what happens next.',
+      'Steps unlocked by a [[condition]] about emotes, spelled out.',
+    ],
+    can: [
+      'Click an emote to see only its steps, or switch on "Show every emote".',
+      'Open the map at the spot where the player has to stand.',
+      'Click a quest or condition to open it.',
+    ],
+    tells: [
+      'An invented "TestWave" step: stand at a marker, wave, and the next phase starts.',
+      'Emotes with no listener at all: if anything reacts to them in the game, the server decides it.',
+    ],
+    tryThis: { text: 'Click one of the emote buttons to see only its steps.', target: 'emotes-list' },
+  },
 };

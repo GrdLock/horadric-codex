@@ -2,7 +2,7 @@
 // numbers and the panel layout.
 import type { ReactNode } from 'react';
 import { Caption1, Dropdown, makeStyles, MessageBar, MessageBarBody, Option, tokens, Tooltip } from '@fluentui/react-components';
-import type { BuildRow, FileBrief } from '../../api';
+import type { BuildRow, FileBrief, RefTarget } from '../../api';
 import { compareBuilds } from '../ComparePage';
 import { groupColor } from '../../groups';
 import { plainText } from '../../markup';
@@ -124,6 +124,13 @@ export function FileLink({ file, onOpen, showGroup }: { file: FileBrief; onOpen:
       </button>
     </Tooltip>
   );
+}
+
+/** A reference target as a file link (plain text when it has no SNO). */
+export function RefLink({ target, onOpen, showGroup }: { target: Pick<RefTarget, 'sno' | 'group' | 'name' | 'display'>; onOpen: (sno: number) => void; showGroup?: boolean }) {
+  if (target.sno === null) return <>{target.name ?? '?'}</>;
+  const file: FileBrief = { id: target.sno, sno: target.sno, group: target.group ?? '?', name: target.name ?? String(target.sno), display: target.display };
+  return <FileLink file={file} onOpen={onOpen} showGroup={showGroup} />;
 }
 
 /** A raw enum number with its name when the app has one; a "?" when the meaning is a guess or unknown. */

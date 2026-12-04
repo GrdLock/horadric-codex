@@ -683,6 +683,20 @@ const TOOLS: &[Tool] = &[
         ],
     },
     Tool {
+        name: "emotes",
+        description: "Emote responders: every Emote with its power and how many quest callbacks wait for it; each responder (a callback waiting for the emote's power) with its quest, where to stand (the marker of the 'marker reached' step in the same phase, its zone and world position) and the phases it leads to; plus callbacks gated by a condition whose name mentions emotes (spelled out). hashRefs counts hash fields holding the emote's name hash.",
+        command: &["emotes"],
+        args: &[
+            BUILD,
+            opt(
+                "text",
+                Kind::Str,
+                "--text",
+                "Part of an emote, power or quest name.",
+            ),
+        ],
+    },
+    Tool {
         name: "history",
         description: "One file across every indexed build, oldest first: whether each build has it (file, encrypted, not exported, absent) and what changed between neighbouring builds (added, changed with field rows and string changes, renamed, removed, same). Noise rows are left out unless noise.",
         command: &["history"],

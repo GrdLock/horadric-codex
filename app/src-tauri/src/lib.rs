@@ -1559,6 +1559,18 @@ async fn detective_calendar(build_id: String) -> CmdResult<codex_core::calendar:
     .await
 }
 
+/// Quest steps that wait for an emote (Detective → Emotes).
+#[tauri::command]
+async fn detective_emotes(build_id: String) -> CmdResult<codex_core::emotes::EmotesReport> {
+    blocking(move || {
+        let (conn, src) = open_build(&build_id)?;
+        let home = paths::app_data_dir();
+        let enums = EnumTable::load(home.as_deref(), Some(&src));
+        codex_core::emotes::report(&conn, &src, &enums).map_err(anyhow_err)
+    })
+    .await
+}
+
 /// Text with no sender in the client (Detective → Server text).
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -2357,6 +2369,7 @@ pub fn run() {
             detective_variables,
             detective_server_text,
             detective_calendar,
+            detective_emotes,
             detective_dangling,
             detective_triggers,
             detective_orphans,

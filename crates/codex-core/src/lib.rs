@@ -11,6 +11,7 @@ pub mod detective;
 pub mod doc;
 pub mod dungeon;
 pub mod dungeontype;
+pub mod emotes;
 pub mod entity;
 pub mod enums;
 pub mod extract;
