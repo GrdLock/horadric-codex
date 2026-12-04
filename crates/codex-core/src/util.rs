@@ -15,6 +15,57 @@ pub fn inside(root: &Path, relpath: &str) -> Result<PathBuf> {
     Ok(root.join(rel))
 }
 
+/// `path` with its longest existing part resolved by the file system (junctions and links followed, short names and
+/// letter case as stored) and the rest appended. The `\\?\` prefix Windows adds is taken off again, so the result
+/// compares with ordinary paths.
+pub fn resolve_existing(path: &Path) -> PathBuf {
+    let mut existing = path;
+    let mut rest = Vec::new();
+    loop {
+        if let Ok(real) = std::fs::canonicalize(existing) {
+            let mut out = strip_verbatim(real);
+            out.extend(rest.iter().rev());
+            return out;
+        }
+        match (existing.parent(), existing.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name.to_os_string());
+                existing = parent;
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
+}
+
+fn strip_verbatim(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        path
+    }
+}
+
+/// `path` is `root` or inside it, compared by whole components (ignoring case) after both are resolved, so
+/// `C:\Exports-2` isn't inside `C:\Exports` and a junction into `root` is.
+pub fn path_inside(path: &Path, root: &Path) -> bool {
+    let (p, r) = (
+        path_key(&resolve_existing(path)),
+        path_key(&resolve_existing(root)),
+    );
+    if r.is_empty() {
+        return false;
+    }
+    let prefix = if r.ends_with('\\') {
+        r.clone()
+    } else {
+        format!("{r}\\")
+    };
+    p == r || p.starts_with(&prefix)
+}
+
 /// A path as a comparable key: components joined with `\`, lower-cased (Windows paths ignore case), no trailing
 /// separator. Two spellings of one folder give the same key.
 pub fn path_key(path: &Path) -> String {
@@ -212,6 +263,27 @@ mod tests {
             .filter(|n| n.ends_with(".tmp"))
             .collect();
         assert!(left.is_empty(), "{left:?}");
+    }
+
+    #[test]
+    fn paths_compare_by_component_after_resolving() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Exports");
+        std::fs::create_dir_all(&root).unwrap();
+        assert!(path_inside(&root.join("new/deeper"), &root));
+        assert!(path_inside(&tmp.path().join("exports").join("x"), &root));
+        assert!(!path_inside(&tmp.path().join("Exports-2"), &root));
+        let shown = resolve_existing(&root.join("not-yet/made"));
+        assert!(
+            !shown.to_string_lossy().starts_with(r"\\?\"),
+            "{}",
+            shown.display()
+        );
+        assert!(shown.ends_with("not-yet/made"));
+        assert_eq!(
+            strip_verbatim(PathBuf::from(r"\\?\UNC\server\share\x")),
+            PathBuf::from(r"\\server\share\x")
+        );
     }
 
     #[test]

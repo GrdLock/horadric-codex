@@ -454,11 +454,6 @@ fn is_empty_dir(path: &Path) -> bool {
     std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_none())
 }
 
-fn inside(path: &Path, root: &Path) -> bool {
-    let (p, r) = (key(path), key(root));
-    !r.is_empty() && (p == r || p.starts_with(&format!("{r}\\")) || p.starts_with(&format!("{r}/")))
-}
-
 /// What a folder is when it must never get a clone written into it, even one the app doesn't know about: an existing
 /// git working tree (another d4data clone, say), a JSON export, or a game install.
 fn data_folder_kind(dir: &Path) -> Option<&'static str> {
@@ -491,6 +486,12 @@ pub fn output_target(
     if !picked.is_absolute() {
         bail!("pick a full folder path");
     }
+    if picked
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        bail!("pick a folder without \"..\" in its path");
+    }
     let target = if !picked.exists() || is_empty_dir(picked) {
         picked.to_path_buf()
     } else if picked.is_dir() {
@@ -505,15 +506,21 @@ pub fn output_target(
     } else {
         bail!("{} is a file, not a folder", picked.display());
     };
-    if let Some(p) = protected.iter().find(|p| inside(&target, p)) {
+    if let Some(p) = protected
+        .iter()
+        .find(|p| crate::util::path_inside(&target, p))
+    {
         bail!(
             "{} is inside {}, which the app only reads (a build's export folder or a game install). Pick a folder elsewhere.",
             target.display(),
             p.display()
         );
     }
+    // through any junction or link: where the files would really go
+    let real = crate::util::resolve_existing(&target);
     if let Some((dir, kind)) = target
         .ancestors()
+        .chain(real.ancestors())
         .find_map(|a| data_folder_kind(a).map(|k| (a, k)))
     {
         bail!(
@@ -856,6 +863,49 @@ mod tests {
         std::fs::write(root.join("install/.build.info"), "x").unwrap();
         let err = clone_target(&root.join("install"), &[]).unwrap_err();
         assert!(err.to_string().contains("a game install"), "{err}");
+
+        // ".." is refused outright, and other spellings of a protected folder are caught
+        std::fs::create_dir_all(root.join("exports")).unwrap();
+        assert!(clone_target(&root.join("other/../exports/new"), &[]).is_err());
+        let spelled = PathBuf::from(format!("{}\\EXPORTS\\.\\new", root.display()));
+        assert!(clone_target(&spelled, &[root.join("exports")]).is_err());
+    }
+
+    /// A junction pointing into a protected folder is followed: the clone would really land inside it.
+    #[cfg(windows)]
+    #[test]
+    fn junctions_into_protected_folders_are_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir_all(root.join("export")).unwrap();
+        let made = Command::new("cmd")
+            .arg("/c")
+            .arg("mklink")
+            .arg("/J")
+            .arg(root.join("link"))
+            .arg(root.join("export"))
+            .output()
+            .unwrap();
+        assert!(
+            made.status.success(),
+            "{}",
+            String::from_utf8_lossy(&made.stderr)
+        );
+        let err = clone_target(&root.join("link").join("new"), &[root.join("export")]).unwrap_err();
+        assert!(err.to_string().contains("only reads"), "{err}");
+        // and one into a git repository the app doesn't know about
+        std::fs::create_dir_all(root.join("repo/.git")).unwrap();
+        let made = Command::new("cmd")
+            .arg("/c")
+            .arg("mklink")
+            .arg("/J")
+            .arg(root.join("repo-link"))
+            .arg(root.join("repo"))
+            .output()
+            .unwrap();
+        assert!(made.status.success());
+        let err = clone_target(&root.join("repo-link").join("new"), &[]).unwrap_err();
+        assert!(err.to_string().contains("a git repository"), "{err}");
     }
 
     #[test]
