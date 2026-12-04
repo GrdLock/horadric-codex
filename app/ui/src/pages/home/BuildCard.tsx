@@ -55,7 +55,8 @@ const useStyles = makeStyles({
   card: { padding: '20px', gap: '12px' },
   removeBody: { display: 'flex', flexDirection: 'column', gap: '8px' },
   icon: { fontSize: '28px', color: tokens.colorBrandForeground1 },
-  badges: { display: 'flex', gap: '6px', flexWrap: 'wrap' },
+  // A badge never wraps its own text (the pill has a fixed height); several badges wrap onto new lines instead.
+  badges: { display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end', '& > *': { whiteSpace: 'nowrap', flexShrink: 0 } },
   facts: {
     display: 'grid',
     gridTemplateColumns: 'max-content 1fr',
