@@ -73,6 +73,8 @@ export interface CompareSearch {
   change?: number;
   /** Patterns grouped by the changed fields only, without the values. */
   fields?: boolean;
+  /** Patterns: also list what the noise rules folded away. */
+  noiseRules?: boolean;
   /** Markers view: every marker change, not only gameplay ones. */
   allMarkers?: boolean;
   /** Reports view: a reference report kind, or `watch:<list name>`. */
@@ -90,6 +92,7 @@ export function validateCompareSearch(search: Record<string, unknown>): CompareS
   if (typeof search.q === 'string' && search.q) out.q = search.q;
   if (search.art === true || search.art === 'true') out.art = true;
   if (search.fields === true || search.fields === 'true') out.fields = true;
+  if (search.noiseRules === true || search.noiseRules === 'true') out.noiseRules = true;
   if (search.allMarkers === true || search.allMarkers === 'true') out.allMarkers = true;
   if (typeof search.report === 'string' && search.report) out.report = search.report;
   if (typeof search.cols === 'string' && search.cols) out.cols = search.cols;
@@ -752,6 +755,13 @@ export function ComparePage() {
                   label="Group by changed fields only (ignore values)"
                 />
               )}
+              {view === 'patterns' && (
+                <Switch
+                  checked={search.noiseRules ?? false}
+                  onChange={(_, d) => go({ noiseRules: d.checked || undefined })}
+                  label="Show noise rules"
+                />
+              )}
             </div>
             {view === 'builds' ? (
               <AcrossBuilds
@@ -792,6 +802,7 @@ export function ComparePage() {
             ) : view === 'patterns' ? (
               <PatternList
                 key={`${search.group ?? ''}|${search.q ?? ''}|${art}|${search.fields ?? false}`}
+                noiseRules={search.noiseRules ?? false}
                 a={a!}
                 b={b!}
                 query={{ group: search.group, text: search.q, art, fieldsOnly: search.fields }}

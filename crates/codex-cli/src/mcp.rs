@@ -465,6 +465,12 @@ const TOOLS: &[Tool] = &[
                 "With patterns: leave the values out.",
             ),
             opt(
+                "noise_rules",
+                Kind::Bool,
+                "--noise-rules",
+                "With patterns: what the noise rules folded away, by rule and field, with counts and sample files.",
+            ),
+            opt(
                 "markers",
                 Kind::Bool,
                 "--markers",

@@ -361,6 +361,9 @@ enum Command {
         /// With --patterns: group by the changed fields only, leaving the values out.
         #[arg(long)]
         fields_only: bool,
+        /// With --patterns: the rows the noise rules folded away, grouped by rule and field (any verdict).
+        #[arg(long)]
+        noise_rules: bool,
         /// Marker sets whose markers changed (needs --fields first): gameplay changes only, unless --all.
         /// Takes --text.
         #[arg(long)]
@@ -1226,6 +1229,7 @@ fn run(cli: Cli) -> Result<String> {
             art,
             patterns,
             fields_only,
+            noise_rules,
             markers,
             all,
             global_markers,
@@ -1292,6 +1296,11 @@ fn run(cli: Cli) -> Result<String> {
                     art,
                     fields_only,
                 };
+                if noise_rules {
+                    return Ok(serde_json::to_string_pretty(
+                        &codex_core::patterns::noise_patterns(&conn, &filter)?,
+                    )?);
+                }
                 return Ok(serde_json::to_string_pretty(
                     &codex_core::patterns::patterns(&conn, &filter)?,
                 )?);

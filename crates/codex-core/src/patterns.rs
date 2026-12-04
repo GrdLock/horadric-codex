@@ -13,7 +13,7 @@ use rusqlite::{Connection, params_from_iter};
 use serde::Serialize;
 
 use crate::compare::verdict;
-use crate::fielddiff::Kind;
+use crate::fielddiff::{self, Kind};
 
 /// Rows that make up a signature.
 pub const SIGNATURE_ROWS: usize = 5;
@@ -223,6 +223,221 @@ pub fn patterns(conn: &Connection, f: &PatternFilter) -> Result<PatternReport> {
         files: groups.iter().map(|g| g.files).sum(),
         patterns: groups.iter().map(|g| g.patterns.len()).sum(),
         groups,
+    })
+}
+
+// ---- Noise patterns ------------------------------------------------------------------------------------
+
+/// A file that one noise rule matched in.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoiseFile {
+    pub id: i64,
+    pub name: String,
+    pub group: String,
+}
+
+/// One value change a noise rule matched, and in how many rows.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoiseValue {
+    pub old: String,
+    pub new: String,
+    pub rows: usize,
+}
+
+/// One noise rule on one field, across every compared file: what a classifier folded away, laid out so a
+/// game-wide change can be confirmed by eye.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoisePattern {
+    pub rule: String,
+    /// What the rule checks.
+    pub why: String,
+    /// The last two segments of the field path.
+    pub field: String,
+    /// The most common full path, and how many distinct ones the field covers.
+    pub path: String,
+    pub paths: usize,
+    pub files: usize,
+    /// Files whose only changes are noise (shown as format-only).
+    pub noise_only: usize,
+    pub rows: usize,
+    /// The most common value changes (at most 3) and how many distinct ones there are.
+    pub values: Vec<NoiseValue>,
+    pub distinct_values: usize,
+    /// Files per group, most first.
+    pub groups: Vec<(String, usize)>,
+    /// Up to 12 files.
+    pub samples: Vec<NoiseFile>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoiseReport {
+    /// Files with at least one noise row.
+    pub files: usize,
+    pub rows: usize,
+    /// Most files first.
+    pub patterns: Vec<NoisePattern>,
+    /// Field diffs keep 1,000 rows per file, so counts are lower bounds for files cut there.
+    pub truncated_files: usize,
+}
+
+fn rule_why(rule: &str, path: &str) -> String {
+    if let Some((_, why)) = fielddiff::VALUE_RULES.iter().find(|(n, _)| *n == rule) {
+        return why.to_string();
+    }
+    match fielddiff::NOISE_PATHS
+        .iter()
+        .find(|r| r.name == rule && fielddiff::path_matches(r.pattern, path))
+    {
+        Some(r) => format!("the field path matches {}", r.pattern),
+        None => String::new(),
+    }
+}
+
+/// Noise rows grouped by rule and field, over the same files as [`patterns`] (any verdict).
+pub fn noise_patterns(conn: &Connection, f: &PatternFilter) -> Result<NoiseReport> {
+    let mut wh = vec!["d.noise IS NOT NULL".to_string()];
+    let mut args: Vec<String> = Vec::new();
+    if let Some(g) = &f.group {
+        args.push(g.clone());
+        wh.push(format!("g.name = ?{} COLLATE NOCASE", args.len()));
+    } else if !f.art {
+        wh.push("g.art = 0".into());
+    }
+    if let Some(t) = f.text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        let escaped = t
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        args.push(format!("%{escaped}%"));
+        wh.push(format!("c.name LIKE ?{} ESCAPE '\\'", args.len()));
+    }
+    struct Acc {
+        rule: String,
+        field: String,
+        paths: HashMap<String, usize>,
+        files: Vec<i64>,
+        noise_only: usize,
+        rows: usize,
+        values: HashMap<(String, String), usize>,
+        groups: HashMap<String, usize>,
+    }
+    let mut accs: Vec<Acc> = Vec::new();
+    let mut index: HashMap<(String, String), usize> = HashMap::new();
+    // change id → (name, group, noise only, rows cut)
+    let mut names: HashMap<i64, (String, String, bool, bool)> = HashMap::new();
+    let mut stmt = conn.prepare(&format!(
+        "SELECT d.noise, p.path, d.old, d.new, d.change, c.name, g.name, c.verdict, c.truncated
+         FROM fdiff d JOIN fpath p ON p.id = d.path JOIN change c ON c.id = d.change JOIN grp g ON g.id = c.grp
+         WHERE {} ORDER BY d.change, d.ord",
+        wh.join(" AND ")
+    ))?;
+    let mut q = stmt.query(params_from_iter(args.iter()))?;
+    let mut rows = 0usize;
+    while let Some(r) = q.next()? {
+        let rule: String = r.get(0)?;
+        let path: String = r.get(1)?;
+        let id: i64 = r.get(4)?;
+        let field = path_tail(&path);
+        let ai = *index
+            .entry((rule.clone(), field.clone()))
+            .or_insert_with(|| {
+                accs.push(Acc {
+                    rule: rule.clone(),
+                    field: field.clone(),
+                    paths: HashMap::new(),
+                    files: Vec::new(),
+                    noise_only: 0,
+                    rows: 0,
+                    values: HashMap::new(),
+                    groups: HashMap::new(),
+                });
+                accs.len() - 1
+            });
+        if !names.contains_key(&id) {
+            let verdict: Option<i64> = r.get(7)?;
+            let truncated: Option<i64> = r.get(8)?;
+            names.insert(
+                id,
+                (
+                    r.get(5)?,
+                    r.get(6)?,
+                    verdict == Some(verdict::NOISE),
+                    truncated.unwrap_or(0) != 0,
+                ),
+            );
+        }
+        let a = &mut accs[ai];
+        a.rows += 1;
+        rows += 1;
+        *a.paths.entry(path).or_default() += 1;
+        *a.values
+            .entry((
+                cut(&r.get::<_, String>(2)?, OLD_CHARS),
+                cut(&r.get::<_, String>(3)?, NEW_CHARS),
+            ))
+            .or_default() += 1;
+        if a.files.last() != Some(&id) {
+            a.files.push(id);
+            let (_, group, noise_only, _) = &names[&id];
+            *a.groups.entry(group.clone()).or_default() += 1;
+            if *noise_only {
+                a.noise_only += 1;
+            }
+        }
+    }
+    let truncated_files = names.values().filter(|n| n.3).count();
+    let mut patterns: Vec<NoisePattern> = accs
+        .into_iter()
+        .map(|a| {
+            let mut paths: Vec<(String, usize)> = a.paths.into_iter().collect();
+            paths.sort_by(|x, y| y.1.cmp(&x.1).then_with(|| x.0.cmp(&y.0)));
+            let mut values: Vec<((String, String), usize)> = a.values.into_iter().collect();
+            values.sort_by(|x, y| y.1.cmp(&x.1).then_with(|| x.0.cmp(&y.0)));
+            let mut groups: Vec<(String, usize)> = a.groups.into_iter().collect();
+            groups.sort_by(|x, y| y.1.cmp(&x.1).then_with(|| x.0.cmp(&y.0)));
+            let path = paths.first().map(|p| p.0.clone()).unwrap_or_default();
+            NoisePattern {
+                why: rule_why(&a.rule, &path),
+                rule: a.rule,
+                field: a.field,
+                paths: paths.len(),
+                path,
+                files: a.files.len(),
+                noise_only: a.noise_only,
+                rows: a.rows,
+                distinct_values: values.len(),
+                values: values
+                    .into_iter()
+                    .take(3)
+                    .map(|((old, new), rows)| NoiseValue { old, new, rows })
+                    .collect(),
+                groups,
+                samples: a
+                    .files
+                    .iter()
+                    .take(12)
+                    .map(|id| {
+                        let (name, group, _, _) = &names[id];
+                        NoiseFile {
+                            id: *id,
+                            name: name.clone(),
+                            group: group.clone(),
+                        }
+                    })
+                    .collect(),
+            }
+        })
+        .collect();
+    patterns.sort_by(|x, y| y.files.cmp(&x.files).then_with(|| x.rule.cmp(&y.rule)));
+    Ok(NoiseReport {
+        files: names.len(),
+        rows,
+        patterns,
+        truncated_files,
     })
 }
 

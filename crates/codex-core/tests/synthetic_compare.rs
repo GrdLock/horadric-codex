@@ -290,6 +290,26 @@ fn compares_two_builds() {
             .all(|p| p.old.is_empty())
     );
 
+    // Noise rules as their own entries: the renumbered marker ID, in a file that changed only in noise.
+    let noise = patterns::noise_patterns(
+        &conn,
+        &PatternFilter {
+            art: true,
+            ..PatternFilter::default()
+        },
+    )
+    .unwrap();
+    assert_eq!((noise.files, noise.rows), (1, 1));
+    let n = &noise.patterns[0];
+    assert_eq!(
+        (n.rule.as_str(), n.field.as_str()),
+        ("marker ID", "tMarkerSet[].nID")
+    );
+    assert_eq!((n.files, n.noise_only), (1, 1));
+    assert_eq!(n.samples[0].group, "MarkerSet");
+    assert!(n.why.contains(".tMarkerSet[].nID$"));
+    assert_eq!(n.values[0].new, "7");
+
     let dir = builds.clone();
     let conn_a = schema::open_read(&registry::db_path(&dir, "syn-a")).unwrap();
     let conn_b = schema::open_read(&registry::db_path(&dir, "syn-b")).unwrap();

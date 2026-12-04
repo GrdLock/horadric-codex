@@ -21,6 +21,7 @@ vi.mock('../api', async (importOriginal) => {
     compareFile: vi.fn(),
     compareJobs: vi.fn(),
     comparePatterns: vi.fn(),
+    compareNoisePatterns: vi.fn(),
     compareMarkers: vi.fn(),
     compareMarkerFile: vi.fn(),
     compareGlobalMarkers: vi.fn(),
@@ -201,6 +202,42 @@ describe('compare page', () => {
     await vi.waitFor(() =>
       expect(api.comparePatterns).toHaveBeenLastCalledWith('older-build', 'test-build', expect.objectContaining({ fieldsOnly: true })),
     );
+  });
+
+  test('noise rules show as their own entries behind a switch', async () => {
+    vi.mocked(api.comparePatterns).mockResolvedValue({ files: 0, patterns: 0, groups: [] });
+    vi.mocked(api.compareNoisePatterns).mockResolvedValue({
+      files: 2,
+      rows: 2,
+      truncatedFiles: 0,
+      patterns: [
+        {
+          rule: 'default cleared',
+          why: 'snoStaggerPower pointing at a Generic_ default became null',
+          field: 'ptMonsterData[].snoStaggerPower',
+          path: '.ptMonsterData[].snoStaggerPower',
+          paths: 1,
+          files: 2,
+          noiseOnly: 2,
+          rows: 2,
+          values: [{ old: 'Power/Generic_Test', new: 'null', rows: 2 }],
+          distinctValues: 1,
+          groups: [['Actor', 2]],
+          samples: [
+            { id: 21, name: 'Test_Farmer', group: 'Actor' },
+            { id: 22, name: 'Test_Miller', group: 'Actor' },
+          ],
+        },
+      ],
+    });
+    const router = renderAt('/compare?a=older-build&b=test-build&view=patterns');
+    fireEvent.click(await screen.findByLabelText('Show noise rules'));
+    expect(router.state.location.search).toMatchObject({ noiseRules: true });
+    const card = await screen.findByLabelText('Noise rule default cleared on ptMonsterData[].snoStaggerPower');
+    expect(within(card).getByText('2 files')).toBeInTheDocument();
+    expect(within(card).getByText('Power/Generic_Test → null')).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: 'Actor/Test_Miller' }));
+    expect(router.state.location.search).toMatchObject({ change: 22 });
   });
 
   test('lists marker changes and global markers', async () => {

@@ -1232,6 +1232,45 @@ export async function comparePatterns(a: string, b: string, query: PatternQuery)
   return invoke<PatternReport>('compare_patterns', { a, b, query });
 }
 
+export interface NoiseFile {
+  id: number;
+  name: string;
+  group: string;
+}
+
+export interface NoisePattern {
+  rule: string;
+  /** What the rule checks. */
+  why: string;
+  /** The last two segments of the field path. */
+  field: string;
+  /** The most common full path, and how many distinct ones the field covers. */
+  path: string;
+  paths: number;
+  files: number;
+  /** Files whose only changes are noise (shown as format-only). */
+  noiseOnly: number;
+  rows: number;
+  values: { old: string; new: string; rows: number }[];
+  distinctValues: number;
+  groups: [string, number][];
+  samples: NoiseFile[];
+}
+
+export interface NoiseReport {
+  files: number;
+  rows: number;
+  patterns: NoisePattern[];
+  /** Files whose field diff was cut at 1,000 rows (counts are lower bounds there). */
+  truncatedFiles: number;
+}
+
+/** What the noise rules folded away, grouped by rule and field, with counts and sample files. */
+export async function compareNoisePatterns(a: string, b: string, query: PatternQuery): Promise<NoiseReport> {
+  requireTauri();
+  return invoke<NoiseReport>('compare_noise_patterns', { a, b, query });
+}
+
 export interface FieldChange {
   path: string;
   /** Empty when the field is new. */

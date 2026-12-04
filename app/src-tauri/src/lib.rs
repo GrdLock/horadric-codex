@@ -1654,6 +1654,27 @@ async fn compare_patterns(
     .await
 }
 
+/// What the noise rules folded away, grouped by rule and field (Patterns → Show noise rules).
+#[tauri::command]
+async fn compare_noise_patterns(
+    a: String,
+    b: String,
+    query: PatternQuery,
+) -> CmdResult<patterns::NoiseReport> {
+    blocking(move || {
+        let db = compare_db(&a, &b)?;
+        let filter = patterns::PatternFilter {
+            group: query.group,
+            text: query.text,
+            art: query.art.unwrap_or(false),
+            fields_only: false,
+        };
+        patterns::noise_patterns(&compare::open_read(&db).map_err(anyhow_err)?, &filter)
+            .map_err(anyhow_err)
+    })
+    .await
+}
+
 /// One change with its field diff (computed now if the background pass hasn't reached it yet).
 #[tauri::command]
 async fn compare_file(a: String, b: String, id: i64) -> CmdResult<Option<FileCompare>> {
@@ -1958,6 +1979,7 @@ pub fn run() {
             compare_changes,
             compare_file,
             compare_patterns,
+            compare_noise_patterns,
             compare_markers,
             compare_marker_file,
             compare_global_markers,

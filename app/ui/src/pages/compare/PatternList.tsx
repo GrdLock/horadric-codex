@@ -3,7 +3,14 @@
 import { useState } from 'react';
 import { Badge, Body1, Button, Caption1, makeStyles, mergeClasses, Spinner, tokens } from '@fluentui/react-components';
 import { useQuery } from '@tanstack/react-query';
-import { comparePatterns, type DiffKind, type Pattern, type PatternQuery } from '../../api';
+import {
+  compareNoisePatterns,
+  comparePatterns,
+  type DiffKind,
+  type NoisePattern,
+  type Pattern,
+  type PatternQuery,
+} from '../../api';
 import { formatCount } from '../../format';
 import { groupColor } from '../../groups';
 
@@ -46,6 +53,7 @@ const useStyles = makeStyles({
     ':hover': { backgroundColor: tokens.colorSubtleBackgroundPressed, textDecorationLine: 'underline' },
   },
   fileSelected: { backgroundColor: tokens.colorSubtleBackgroundSelected, color: tokens.colorNeutralForeground1 },
+  noiseHead: { display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 2px 4px' },
 });
 
 const KIND_LABEL: Record<DiffKind, string> = { add: 'added', del: 'removed', chg: 'changed', type: 'type' };
@@ -117,7 +125,66 @@ function PatternCard({
   );
 }
 
-export function PatternList({
+function NoiseCard({
+  pattern,
+  selected,
+  onSelect,
+}: {
+  pattern: NoisePattern;
+  selected: number | undefined;
+  onSelect: (id: number) => void;
+}) {
+  const styles = useStyles();
+  return (
+    <div className={styles.card} title={pattern.why} aria-label={`Noise rule ${pattern.rule} on ${pattern.field}`}>
+      <div className={styles.cardHead}>
+        <Badge appearance="tint" color="warning" size="small">
+          {formatCount(pattern.files)} {pattern.files === 1 ? 'file' : 'files'}
+        </Badge>
+        <Body1>{pattern.rule}</Body1>
+        <Caption1 className={styles.muted}>
+          {formatCount(pattern.noiseOnly)} only noise · {formatCount(pattern.rows)} rows
+          {pattern.paths > 1 ? ` · ${formatCount(pattern.paths)} paths` : ''}
+        </Caption1>
+      </div>
+      <div className={styles.part}>
+        <span className={mergeClasses(styles.mono, styles.path)} title={pattern.path}>
+          {pattern.field}
+        </span>
+        <span className={mergeClasses(styles.mono, styles.values, styles.muted)}>
+          {pattern.values.map((v) => `${v.old || '∅'} → ${v.new || '∅'}${pattern.values.length > 1 ? ` (${formatCount(v.rows)})` : ''}`).join(' · ')}
+          {pattern.distinctValues > pattern.values.length
+            ? ` · ${formatCount(pattern.distinctValues - pattern.values.length)} other values`
+            : ''}
+        </span>
+      </div>
+      {pattern.why && <Caption1 className={styles.muted}>{pattern.why}</Caption1>}
+      <Caption1 className={styles.muted}>
+        {pattern.groups
+          .slice(0, 6)
+          .map(([g, n]) => `${g} ${formatCount(n)}`)
+          .join(' · ')}
+        {pattern.groups.length > 6 ? ` · ${pattern.groups.length - 6} more groups` : ''}
+      </Caption1>
+      <div className={styles.files}>
+        {pattern.samples.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            className={mergeClasses(styles.file, f.id === selected && styles.fileSelected)}
+            aria-pressed={f.id === selected}
+            onClick={() => onSelect(f.id)}
+          >
+            {f.group}/{f.name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** What the noise rules folded away, by rule and field: a game-wide change hidden as format-only noise shows here. */
+function NoiseRules({
   a,
   b,
   query,
@@ -131,18 +198,67 @@ export function PatternList({
   onSelect: (id: number) => void;
 }) {
   const styles = useStyles();
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['compareNoisePatterns', a, b, query.group, query.text, query.art],
+    queryFn: () => compareNoisePatterns(a, b, { group: query.group, text: query.text, art: query.art }),
+  });
+  if (isLoading) return <Spinner size="tiny" label="Grouping noise rows…" />;
+  if (error) return <Body1>{String(error)}</Body1>;
+  if (!data) return null;
+  return (
+    <section aria-label="Noise rules">
+      <div className={styles.noiseHead}>
+        <Body1>Noise rules</Body1>
+        <Caption1 className={styles.muted}>
+          {formatCount(data.rows)} rows the classifier folded away, in {formatCount(data.files)} files
+          {data.truncatedFiles > 0 ? ` (${formatCount(data.truncatedFiles)} files cut at 1,000 rows count low)` : ''}
+        </Caption1>
+      </div>
+      {data.patterns.length === 0 && <Caption1 className={styles.muted}>No noise rows.</Caption1>}
+      {data.patterns.map((p) => (
+        <NoiseCard key={`${p.rule}|${p.field}`} pattern={p} selected={selected} onSelect={onSelect} />
+      ))}
+    </section>
+  );
+}
+
+export function PatternList({
+  a,
+  b,
+  query,
+  noiseRules = false,
+  selected,
+  onSelect,
+}: {
+  a: string;
+  b: string;
+  query: PatternQuery;
+  /** Also list what the noise rules folded away. */
+  noiseRules?: boolean;
+  selected: number | undefined;
+  onSelect: (id: number) => void;
+}) {
+  const styles = useStyles();
   const [shown, setShown] = useState(PATTERNS_PAGE);
   const { data, isLoading, error } = useQuery({
     queryKey: ['comparePatterns', a, b, query],
     queryFn: () => comparePatterns(a, b, query),
   });
+  const noise = noiseRules && (
+    <div className={styles.scroll} style={{ flex: '0 1 auto', maxHeight: '45%' }}>
+      <NoiseRules a={a} b={b} query={query} selected={selected} onSelect={onSelect} />
+    </div>
+  );
   if (isLoading) return <Spinner size="small" label="Grouping changes…" />;
   if (error) return <Body1>{String(error)}</Body1>;
   if (!data || data.files === 0) {
     return (
-      <Body1 className={styles.muted} style={{ padding: '0 10px' }}>
-        No real changes to group{query.group ? ` in ${query.group}` : ''}. Patterns need the field diff.
-      </Body1>
+      <>
+        {noise}
+        <Body1 className={styles.muted} style={{ padding: '0 10px' }}>
+          No real changes to group{query.group ? ` in ${query.group}` : ''}. Patterns need the field diff.
+        </Body1>
+      </>
     );
   }
   // patterns are shown in group order, cut after `shown` of them
@@ -154,6 +270,7 @@ export function PatternList({
   });
   return (
     <>
+      {noise}
       <Caption1 className={styles.muted} style={{ padding: '0 10px 4px' }}>
         {formatCount(data.files)} files in {formatCount(data.patterns)}{' '}
         {data.patterns === 1 ? 'pattern' : 'patterns'}
