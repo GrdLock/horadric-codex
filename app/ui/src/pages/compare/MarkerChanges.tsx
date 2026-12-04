@@ -256,7 +256,7 @@ const GM_KIND: Record<GmKind, { label: string; color: 'success' | 'danger' | 'in
   other: { label: 'other fields', color: 'subtle' },
 };
 
-const GM_FIELD: Record<string, string> = {
+export const GM_FIELD: Record<string, string> = {
   actor: 'actor',
   world: 'world',
   enable: 'enabled by',

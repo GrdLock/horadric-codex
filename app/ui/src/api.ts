@@ -1375,6 +1375,55 @@ export async function compareGlobalMarkers(a: string, b: string): Promise<GmRepo
   return invoke<GmReport>('compare_global_markers', { a, b });
 }
 
+export interface GmBrief {
+  index: number;
+  actor: string | null;
+  markerSet: string | null;
+  world: string | null;
+  worldSno: number | null;
+  dest: string | null;
+  pos: V3 | null;
+}
+
+export interface GmField {
+  field: string;
+  old: string | null;
+  new: string | null;
+}
+
+/** Global markers whose compared fields changed the same way (differing values shown as `prefix*` or a count). */
+export interface GmPattern {
+  signature: string;
+  fields: GmField[];
+  entries: GmBrief[];
+}
+
+/** A marker that didn't change a field most of its siblings changed. */
+export interface OddOne {
+  entry: GmBrief;
+  field: string;
+  old: string;
+  new: string;
+  siblingKey: 'actor' | 'markerSetFamily' | 'dungeonType' | 'sameChange';
+  siblingValue: string;
+  changed: number;
+  siblings: number;
+  others: GmBrief[];
+  own: GmField[];
+}
+
+export interface GmPatterns {
+  changed: number;
+  patterns: GmPattern[];
+  odd: OddOne[];
+}
+
+/** Global marker changes grouped by field, with the odd ones out among siblings. */
+export async function compareGmPatterns(a: string, b: string, text?: string): Promise<GmPatterns> {
+  requireTauri();
+  return invoke<GmPatterns>('compare_gm_patterns', { a, b, text: text ?? null });
+}
+
 // ---- Watch lists and reference reports (M5) ----
 
 /** A named regular expression over file names (case-insensitive), kept in the app data folder. */

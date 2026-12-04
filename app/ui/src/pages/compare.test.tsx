@@ -22,6 +22,7 @@ vi.mock('../api', async (importOriginal) => {
     compareJobs: vi.fn(),
     comparePatterns: vi.fn(),
     compareNoisePatterns: vi.fn(),
+    compareGmPatterns: vi.fn(),
     compareMarkers: vi.fn(),
     compareMarkerFile: vi.fn(),
     compareGlobalMarkers: vi.fn(),
@@ -103,6 +104,7 @@ beforeEach(() => {
   vi.mocked(api.groupCounts).mockResolvedValue([]);
   vi.mocked(api.compareSummary).mockResolvedValue(summary);
   vi.mocked(api.compareJobs).mockResolvedValue([]);
+  vi.mocked(api.compareGmPatterns).mockResolvedValue({ changed: 0, patterns: [], odd: [] });
   vi.mocked(api.compareMarkerFile).mockResolvedValue(null);
   vi.mocked(api.watchLists).mockResolvedValue([]);
   vi.mocked(api.compareChanges).mockImplementation(async (_a, _b, query) => ({
@@ -202,6 +204,58 @@ describe('compare page', () => {
     await vi.waitFor(() =>
       expect(api.comparePatterns).toHaveBeenLastCalledWith('older-build', 'test-build', expect.objectContaining({ fieldsOnly: true })),
     );
+  });
+
+  test('global marker patterns flag the odd one out among siblings', async () => {
+    vi.mocked(api.comparePatterns).mockResolvedValue({ files: 0, patterns: 0, groups: [] });
+    const gm = (index: number, set: string, dest: string): api.GmBrief => ({
+      index,
+      actor: 'Test_Portal',
+      markerSet: set,
+      world: 'Test_World',
+      worldSno: 9500,
+      dest,
+      pos: [1, 2, 3],
+    });
+    vi.mocked(api.compareGmPatterns).mockResolvedValue({
+      changed: 3,
+      patterns: [
+        {
+          signature: 'enable: Test_Old > Test_New ; visibility: ∅ > Test_Key_*',
+          fields: [
+            { field: 'enable', old: 'Test_Old', new: 'Test_New' },
+            { field: 'visibility', old: null, new: 'Test_Key_*' },
+          ],
+          entries: [gm(10, 'Test_A (Test_Family)', 'Test_Dest_A'), gm(11, 'Test_B (Test_Family)', 'Test_Dest_B')],
+        },
+      ],
+      odd: [
+        {
+          entry: gm(12, 'Test_C (Test_Family)', 'Test_Dest_C'),
+          field: 'visibility',
+          old: '',
+          new: 'Test_Key_*',
+          siblingKey: 'actor',
+          siblingValue: 'Test_Portal',
+          changed: 2,
+          siblings: 3,
+          others: [gm(10, 'Test_A (Test_Family)', 'Test_Dest_A'), gm(11, 'Test_B (Test_Family)', 'Test_Dest_B')],
+          own: [{ field: 'enable', old: 'Test_Old', new: 'Test_New' }],
+        },
+      ],
+    });
+    const router = renderAt('/compare?a=older-build&b=test-build&view=patterns');
+    const odd = await screen.findByLabelText('Odd one out: #12 visibility');
+    expect(within(odd).getByText('#12 Test_C (Test_Family) → Test_Dest_C')).toBeInTheDocument();
+    expect(
+      within(odd).getByText(
+        "2 of 3 siblings (same actor Test_Portal) changed visible when: ∅ → Test_Key_*; this one didn't (it changed enabled by).",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('2 markers')).toBeInTheDocument();
+    expect(api.compareGmPatterns).toHaveBeenCalledWith('older-build', 'test-build', undefined);
+    fireEvent.click(within(odd).getByRole('button', { name: 'Show #12 on map' }));
+    expect(router.state.location.pathname).toBe('/map');
   });
 
   test('noise rules show as their own entries behind a switch', async () => {

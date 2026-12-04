@@ -6,7 +6,7 @@
 //! result is kept per file; the gameplay view hides lights, decals, effects and fog, plain spawn locations, prefab
 //! fade and look overrides, baked mesh data and scale tweaks, which reproduces `markerset_gameplay_changes.txt`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -1020,6 +1020,357 @@ pub fn global_marker_changes(a_root: &Source, b_root: &Source) -> Result<GmRepor
     Ok(diff_global_markers(&a, &b))
 }
 
+// ---- global marker patterns and odd ones out ----
+
+/// A global marker, briefly.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GmBrief {
+    pub index: usize,
+    pub actor: Option<String>,
+    pub marker_set: Option<String>,
+    pub world: Option<String>,
+    pub world_sno: Option<i64>,
+    pub dest: Option<String>,
+    pub pos: Option<[f64; 3]>,
+}
+
+impl GmBrief {
+    fn of(e: &GmEntry) -> GmBrief {
+        GmBrief {
+            index: e.index,
+            actor: e.actor.clone(),
+            marker_set: e.marker_set.clone(),
+            world: e.world.clone(),
+            world_sno: e.world_sno,
+            dest: e.dest.clone(),
+            pos: e.pos,
+        }
+    }
+}
+
+/// Global markers whose compared fields changed the same way (values that differ are shown as a shared prefix
+/// plus `*`, or as a count).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GmPattern {
+    pub signature: String,
+    pub fields: Vec<GmField>,
+    pub entries: Vec<GmBrief>,
+}
+
+/// A marker that didn't change a field most of its siblings changed.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OddOne {
+    pub entry: GmBrief,
+    /// The field the siblings changed.
+    pub field: &'static str,
+    /// What they changed it to (generalised as in patterns).
+    pub old: String,
+    pub new: String,
+    /// actor / markerSetFamily / dungeonType / sameChange
+    pub sibling_key: &'static str,
+    /// The shared actor, family, archetype or change.
+    pub sibling_value: String,
+    pub changed: usize,
+    pub siblings: usize,
+    /// The siblings that changed it (at most 12).
+    pub others: Vec<GmBrief>,
+    /// The odd one's own changes, if any.
+    pub own: Vec<GmField>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GmPatterns {
+    /// Changed global markers (added and removed ones aren't grouped).
+    pub changed: usize,
+    pub patterns: Vec<GmPattern>,
+    pub odd: Vec<OddOne>,
+}
+
+/// Siblings need at least this many members, and this share of them (in tenths) changing a field.
+const SIBLINGS_MIN: usize = 3;
+const SIBLINGS_SHARE: usize = 6;
+
+/// Several values as one: the value when all agree, else a shared prefix plus `*`, else "N values".
+fn general(values: &[Option<String>]) -> String {
+    let set: BTreeSet<&str> = values.iter().map(|v| v.as_deref().unwrap_or("")).collect();
+    if set.len() == 1 {
+        return set.into_iter().next().unwrap_or_default().to_string();
+    }
+    let first = *set.iter().next().expect("two or more");
+    let mut prefix = first.len();
+    for v in &set {
+        prefix = prefix.min(
+            first
+                .char_indices()
+                .zip(v.chars())
+                .take_while(|((_, a), b)| a == b)
+                .count(),
+        );
+    }
+    let prefix: String = first.chars().take(prefix).collect();
+    if prefix.chars().count() >= 4 && !set.contains("") {
+        format!("{prefix}*")
+    } else {
+        format!("{} values", set.len())
+    }
+}
+
+/// The text inside a marker set name's last parentheses: "Scos_Moors (S15_NightmareRifts)" → "S15_NightmareRifts".
+fn family(set: &str) -> Option<&str> {
+    let open = set.rfind('(')?;
+    set[open + 1..].strip_suffix(')').filter(|f| !f.is_empty())
+}
+
+/// A field's old and new value.
+type OldNew = (Option<String>, Option<String>);
+
+/// Splits changes that share a set of fields by the values of a field whenever some of those values repeat
+/// (1 < distinct < members): "enable A > B" and "enable C > D" become two patterns, while eight different
+/// visibility conditions added alongside one shared change stay together.
+fn split_by_values<'a>(list: Vec<&'a GmChange>, fields: &[&'static str]) -> Vec<Vec<&'a GmChange>> {
+    let value = |c: &GmChange, field: &str| {
+        c.fields
+            .iter()
+            .find(|f| f.field == field)
+            .map(|f| (f.old.clone(), f.new.clone()))
+    };
+    for (k, &field) in fields.iter().enumerate() {
+        let mut parts: BTreeMap<Option<OldNew>, Vec<&GmChange>> = BTreeMap::new();
+        for &c in &list {
+            parts.entry(value(c, field)).or_default().push(c);
+        }
+        if parts.len() > 1 && parts.len() < list.len() {
+            return parts
+                .into_values()
+                .flat_map(|p| split_by_values(p, &fields[k + 1..]))
+                .collect();
+        }
+    }
+    vec![list]
+}
+
+/// Global marker changes grouped into patterns, plus the odd ones out among siblings.
+pub fn global_marker_patterns(a: &Value, b: &Value, text: Option<&str>) -> GmPatterns {
+    let report = diff_global_markers(a, b);
+    let entries_b = gm_entries(b);
+    let needle = text
+        .map(|t| t.trim().to_lowercase())
+        .filter(|t| !t.is_empty());
+    let shown = |e: &GmEntry| match &needle {
+        None => true,
+        Some(n) => [&e.actor, &e.marker_set, &e.world, &e.dest]
+            .iter()
+            .any(|v| v.as_deref().is_some_and(|v| v.to_lowercase().contains(n))),
+    };
+    // index in B → its field changes (changed entries only)
+    let changes: HashMap<usize, &Vec<GmField>> = report
+        .changes
+        .iter()
+        .filter(|c| c.kind == GmKind::Changed)
+        .map(|c| (c.entry.index, &c.fields))
+        .collect();
+    let added: HashSet<usize> = report
+        .changes
+        .iter()
+        .filter(|c| c.kind == GmKind::Added)
+        .map(|c| c.entry.index)
+        .collect();
+
+    // patterns: by the set of changed fields
+    let mut by_fields: BTreeMap<Vec<&'static str>, Vec<&GmChange>> = BTreeMap::new();
+    for c in report.changes.iter().filter(|c| c.kind == GmKind::Changed) {
+        if shown(&c.entry) {
+            by_fields
+                .entry(c.fields.iter().map(|f| f.field).collect())
+                .or_default()
+                .push(c);
+        }
+    }
+    let groups: Vec<(Vec<&'static str>, Vec<&GmChange>)> = by_fields
+        .into_iter()
+        .flat_map(|(names, list)| {
+            split_by_values(list, &names)
+                .into_iter()
+                .map(move |l| (names.clone(), l))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let mut patterns: Vec<GmPattern> = groups
+        .into_iter()
+        .map(|(names, list)| {
+            let fields: Vec<GmField> = names
+                .iter()
+                .map(|&field| {
+                    let pick = |old: bool| -> Vec<Option<String>> {
+                        list.iter()
+                            .map(|c| {
+                                c.fields
+                                    .iter()
+                                    .find(|f| f.field == field)
+                                    .and_then(|f| if old { f.old.clone() } else { f.new.clone() })
+                            })
+                            .collect()
+                    };
+                    let (old, new) = (general(&pick(true)), general(&pick(false)));
+                    GmField {
+                        field,
+                        old: (!old.is_empty()).then_some(old),
+                        new: (!new.is_empty()).then_some(new),
+                    }
+                })
+                .collect();
+            let signature = fields
+                .iter()
+                .map(|f| {
+                    format!(
+                        "{}: {} > {}",
+                        f.field,
+                        f.old.as_deref().unwrap_or("∅"),
+                        f.new.as_deref().unwrap_or("∅")
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" ; ");
+            GmPattern {
+                signature,
+                fields,
+                entries: list.iter().map(|c| GmBrief::of(&c.entry)).collect(),
+            }
+        })
+        .collect();
+    patterns.sort_by(|x, y| {
+        y.entries
+            .len()
+            .cmp(&x.entries.len())
+            .then_with(|| x.signature.cmp(&y.signature))
+    });
+
+    // sibling groups among the newer build's entries (new entries left out: everything about them is new)
+    let mut siblings: BTreeMap<(&'static str, String), Vec<usize>> = BTreeMap::new();
+    for e in entries_b.iter().filter(|e| !added.contains(&e.index)) {
+        if let Some(a) = &e.actor {
+            siblings
+                .entry(("actor", a.clone()))
+                .or_default()
+                .push(e.index);
+        }
+        if let Some(f) = e.marker_set.as_deref().and_then(family) {
+            siblings
+                .entry(("markerSetFamily", f.to_string()))
+                .or_default()
+                .push(e.index);
+        }
+        if let Some(t) = &e.archetype {
+            siblings
+                .entry(("dungeonType", t.clone()))
+                .or_default()
+                .push(e.index);
+        }
+        for f in changes.get(&e.index).into_iter().copied().flatten() {
+            let what = format!(
+                "{}: {} > {}",
+                f.field,
+                f.old.as_deref().unwrap_or("∅"),
+                f.new.as_deref().unwrap_or("∅")
+            );
+            siblings
+                .entry(("sameChange", what))
+                .or_default()
+                .push(e.index);
+        }
+    }
+    // (entry, field) → the strongest reason
+    let mut odd: BTreeMap<(usize, &'static str), OddOne> = BTreeMap::new();
+    for ((key, value), members) in &siblings {
+        let n = members.len();
+        if n < SIBLINGS_MIN {
+            continue;
+        }
+        let mut by_field: BTreeMap<&'static str, Vec<usize>> = BTreeMap::new();
+        for &i in members {
+            for f in changes.get(&i).into_iter().copied().flatten() {
+                by_field.entry(f.field).or_default().push(i);
+            }
+        }
+        for (field, changed) in by_field {
+            if *key == "sameChange" && value.starts_with(&format!("{field}: ")) {
+                continue; // the group is defined by this field
+            }
+            let c = changed.len();
+            if c < 2 || c >= n || c * 10 < n * SIBLINGS_SHARE {
+                continue;
+            }
+            let vals = |old: bool| -> Vec<Option<String>> {
+                changed
+                    .iter()
+                    .filter_map(|i| changes.get(i))
+                    .filter_map(|fs| fs.iter().find(|f| f.field == field))
+                    .map(|f| if old { f.old.clone() } else { f.new.clone() })
+                    .collect()
+            };
+            let (old, new) = (general(&vals(true)), general(&vals(false)));
+            for &i in members.iter().filter(|i| !changed.contains(i)) {
+                let e = &entries_b[i];
+                if !shown(e) {
+                    continue;
+                }
+                let better = odd.get(&(i, field)).is_none_or(|o| {
+                    c * o.siblings > o.changed * n
+                        || (c * o.siblings == o.changed * n && n > o.siblings)
+                });
+                if better {
+                    odd.insert(
+                        (i, field),
+                        OddOne {
+                            entry: GmBrief::of(e),
+                            field,
+                            old: old.clone(),
+                            new: new.clone(),
+                            sibling_key: key,
+                            sibling_value: value.clone(),
+                            changed: c,
+                            siblings: n,
+                            others: changed
+                                .iter()
+                                .take(12)
+                                .map(|&j| GmBrief::of(&entries_b[j]))
+                                .collect(),
+                            own: changes.get(&i).map(|f| (*f).clone()).unwrap_or_default(),
+                        },
+                    );
+                }
+            }
+        }
+    }
+    let mut odd: Vec<OddOne> = odd.into_values().collect();
+    odd.sort_by(|x, y| {
+        (y.changed * x.siblings)
+            .cmp(&(x.changed * y.siblings))
+            .then_with(|| y.siblings.cmp(&x.siblings))
+            .then_with(|| x.entry.index.cmp(&y.entry.index))
+    });
+    GmPatterns {
+        changed: changes.len(),
+        patterns,
+        odd,
+    }
+}
+
+/// Reads `global_markers` from both build folders and groups the changes ([`global_marker_patterns`]).
+pub fn global_marker_pattern_report(
+    a_root: &Source,
+    b_root: &Source,
+    text: Option<&str>,
+) -> Result<GmPatterns> {
+    let a = read_json(a_root, GLOBAL_MARKERS)?;
+    let b = read_json(b_root, GLOBAL_MARKERS)?;
+    Ok(global_marker_patterns(&a, &b, text))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1222,5 +1573,83 @@ mod tests {
             }]
         );
         assert_eq!(r.changes[0].entry.world_sno, Some(9001));
+    }
+
+    #[test]
+    fn flags_the_odd_one_out_among_siblings() {
+        // four portals of one actor: all change enable, three also gain a visibility condition, one doesn't
+        let entry = |set: &str, path: i64, actor: &str, cond: &str, vis: Option<&str>| {
+            json!({
+                "snoMarkerSet": {"__raw__": 1, "name": set},
+                "dwMarkerPathID": path,
+                "snoActor": {"__raw__": 2, "name": actor},
+                "snoWorld": {"__raw__": 9001, "name": "Test_World"},
+                "snoCampaignEnableCondition": {"__raw__": 3, "name": cond},
+                "ptData": [{
+                    "snoSpecifiedWorld": {"__raw__": 4, "name": format!("Dest_{set}")},
+                    "snoPhasingVisibilityCondition": vis.map(|v| json!({"__raw__": 5, "name": v})),
+                }]
+            })
+        };
+        let doc = |entries: Vec<Value>| json!({"ptContent": [{"arGlobalMarkerActors": entries}]});
+        let sets = [
+            "A (Test_Family)",
+            "B (Test_Family)",
+            "C (Test_Family)",
+            "D (Test_Family)",
+        ];
+        let a = doc(sets
+            .iter()
+            .enumerate()
+            .map(|(i, s)| entry(s, i as i64, "Test_Portal", "Old_Cond", None))
+            .chain([entry("Other", 9, "Test_Other", "Old_Cond", None)])
+            .collect());
+        let b = doc(sets
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let vis = format!("Test_IsKeyActive_{i}");
+                entry(
+                    s,
+                    i as i64,
+                    "Test_Portal",
+                    "New_Cond",
+                    (i != 3).then_some(vis.as_str()),
+                )
+            })
+            .chain([entry("Other", 9, "Test_Other", "Old_Cond", None)])
+            .collect());
+        let r = global_marker_patterns(&a, &b, None);
+        assert_eq!(r.changed, 4);
+        let sigs: Vec<(&str, usize)> = r
+            .patterns
+            .iter()
+            .map(|p| (p.signature.as_str(), p.entries.len()))
+            .collect();
+        assert_eq!(
+            sigs,
+            [
+                (
+                    "enable: Old_Cond > New_Cond ; visibility: ∅ > Test_IsKeyActive_*",
+                    3
+                ),
+                ("enable: Old_Cond > New_Cond", 1),
+            ]
+        );
+        assert_eq!(r.odd.len(), 1);
+        let o = &r.odd[0];
+        assert_eq!(o.entry.marker_set.as_deref(), Some("D (Test_Family)"));
+        assert_eq!((o.field, o.changed, o.siblings), ("visibility", 3, 4));
+        assert_eq!(o.new, "Test_IsKeyActive_*");
+        assert_eq!(o.own.len(), 1);
+        // the text filter narrows both lists
+        let none = global_marker_patterns(&a, &b, Some("Other"));
+        assert!(none.patterns.is_empty() && none.odd.is_empty());
+        assert_eq!(
+            general(&[Some("Abcdef_1".into()), Some("Abcdef_2".into())]),
+            "Abcdef_*"
+        );
+        assert_eq!(general(&[Some("X1".into()), Some("Y2".into())]), "2 values");
+        assert_eq!(family("Scos_Moors (S15_Test)"), Some("S15_Test"));
     }
 }

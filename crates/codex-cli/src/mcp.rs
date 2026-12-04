@@ -486,7 +486,7 @@ const TOOLS: &[Tool] = &[
                 "global_markers",
                 Kind::Bool,
                 "--global-markers",
-                "Global markers added, removed or changed.",
+                "Global markers added, removed or changed. With patterns: grouped by field, plus odd ones out (a marker that didn't get a change most of its siblings got).",
             ),
             opt(
                 "watch",

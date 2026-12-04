@@ -371,7 +371,9 @@ enum Command {
         /// With --markers: every marker change, lights, decals and baked data included.
         #[arg(long)]
         all: bool,
-        /// Every global marker (entrance, waypoint, cache) added, removed or changed.
+        /// Every global marker (entrance, waypoint, cache) added, removed or changed. With --patterns: the
+        /// changes grouped by field, plus the odd ones out (a marker that didn't change a field most of its
+        /// siblings did: same actor, marker-set family, dungeon type or change). Takes --text.
         #[arg(long)]
         global_markers: bool,
         /// Files of both builds matching a watch list (its name) or a pattern, sorted by what happened to them.
@@ -1275,6 +1277,15 @@ fn run(cli: Cli) -> Result<String> {
                     group.as_deref(),
                     art,
                 )?)?);
+            }
+            if global_markers && patterns {
+                return Ok(serde_json::to_string_pretty(
+                    &markerdiff::global_marker_pattern_report(
+                        &src(&ba)?,
+                        &src(&bb)?,
+                        text.as_deref(),
+                    )?,
+                )?);
             }
             if global_markers {
                 return Ok(serde_json::to_string_pretty(

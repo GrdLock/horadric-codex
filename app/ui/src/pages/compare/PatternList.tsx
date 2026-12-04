@@ -3,14 +3,22 @@
 import { useState } from 'react';
 import { Badge, Body1, Button, Caption1, makeStyles, mergeClasses, Spinner, tokens } from '@fluentui/react-components';
 import { useQuery } from '@tanstack/react-query';
+import { MapRegular } from '@fluentui/react-icons';
+import { useNavigate } from '@tanstack/react-router';
 import {
+  compareGmPatterns,
   compareNoisePatterns,
   comparePatterns,
   type DiffKind,
+  type GmBrief,
   type NoisePattern,
+  type OddOne,
   type Pattern,
   type PatternQuery,
 } from '../../api';
+import { zoneKeyOf } from '../../map/globals';
+import { placeOnMap } from '../../map/links';
+import { GM_FIELD } from './MarkerChanges';
 import { formatCount } from '../../format';
 import { groupColor } from '../../groups';
 
@@ -54,7 +62,130 @@ const useStyles = makeStyles({
   },
   fileSelected: { backgroundColor: tokens.colorSubtleBackgroundSelected, color: tokens.colorNeutralForeground1 },
   noiseHead: { display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 2px 4px' },
+  odd: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '4px',
+    padding: '8px 10px',
+    marginBottom: '6px',
+    borderRadius: tokens.borderRadiusMedium,
+    backgroundColor: tokens.colorSubtleBackgroundHover,
+    borderLeft: `3px solid ${tokens.colorPaletteMarigoldBorderActive}`,
+  },
+  entries: { display: 'flex', flexWrap: 'wrap', gap: '2px 10px' },
 });
+
+const SIBLING_LABEL: Record<OddOne['siblingKey'], string> = {
+  actor: 'same actor',
+  markerSetFamily: 'same marker-set family',
+  dungeonType: 'same dungeon type',
+  sameChange: 'same change',
+};
+
+function gmName(e: GmBrief): string {
+  return `#${e.index} ${e.markerSet ?? 'no marker set'}${e.dest ? ` → ${e.dest}` : ''}`;
+}
+
+function fieldChange(field: string, old: string | null, next: string | null): string {
+  return `${GM_FIELD[field] ?? field}: ${old || '∅'} → ${next || '∅'}`;
+}
+
+function MapButton({ build, entry }: { build: string; entry: GmBrief }) {
+  const navigate = useNavigate();
+  if (!entry.pos || entry.worldSno === null) return null;
+  const [x, y, z] = entry.pos;
+  return (
+    <Button
+      size="small"
+      appearance="transparent"
+      icon={<MapRegular />}
+      aria-label={`Show #${entry.index} on map`}
+      onClick={() =>
+        void navigate({ to: '/map', search: placeOnMap(build, entry.worldSno!, { x, y, z }, zoneKeyOf(entry.markerSet)) })
+      }
+    />
+  );
+}
+
+/** Global marker changes grouped by field, with the odd ones out first: a marker that didn't get a change most
+ * of its siblings (same actor, marker-set family, dungeon type or change) got. */
+function GlobalMarkerPatterns({ a, b, text }: { a: string; b: string; text: string | undefined }) {
+  const styles = useStyles();
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['compareGmPatterns', a, b, text ?? ''],
+    queryFn: () => compareGmPatterns(a, b, text),
+  });
+  if (isLoading) return <Spinner size="tiny" label="Reading global_markers in both builds…" />;
+  if (error) return <Caption1>{String(error)}</Caption1>;
+  if (!data || (data.patterns.length === 0 && data.odd.length === 0)) return null;
+  return (
+    <section aria-label="Global marker patterns">
+      <div className={styles.groupHead}>
+        <span className={styles.dot} style={{ backgroundColor: groupColor('Global') }} />
+        <Body1>Global markers</Body1>
+        <Caption1 className={styles.muted}>
+          {formatCount(data.changed)} changed · {formatCount(data.patterns.length)} patterns
+          {data.odd.length > 0 ? ` · ${formatCount(data.odd.length)} odd ones out` : ''}
+        </Caption1>
+      </div>
+      {data.odd.map((o) => (
+        <div
+          key={`${o.entry.index}-${o.field}`}
+          className={styles.odd}
+          aria-label={`Odd one out: #${o.entry.index} ${o.field}`}
+        >
+          <div className={styles.cardHead}>
+            <Badge appearance="tint" color="warning" size="small">
+              Odd one out
+            </Badge>
+            <Body1>{gmName(o.entry)}</Body1>
+            <MapButton build={b} entry={o.entry} />
+          </div>
+          <Caption1>
+            {formatCount(o.changed)} of {formatCount(o.siblings)} siblings ({SIBLING_LABEL[o.siblingKey]}{' '}
+            {o.siblingValue}) changed {fieldChange(o.field, o.old, o.new)}; this one didn't
+            {o.own.length > 0 ? ` (it changed ${o.own.map((f) => GM_FIELD[f.field] ?? f.field).join(', ')})` : ''}.
+          </Caption1>
+          <div className={styles.entries}>
+            {o.others.map((e) => (
+              <Caption1 key={e.index} className={styles.muted}>
+                {gmName(e)}
+              </Caption1>
+            ))}
+            {o.changed > o.others.length && (
+              <Caption1 className={styles.muted}>and {formatCount(o.changed - o.others.length)} more</Caption1>
+            )}
+          </div>
+        </div>
+      ))}
+      {data.patterns.map((p) => (
+        <div key={p.signature} className={styles.card} title={p.signature}>
+          <div className={styles.cardHead}>
+            <Badge appearance="tint" color="brand" size="small">
+              {formatCount(p.entries.length)} {p.entries.length === 1 ? 'marker' : 'markers'}
+            </Badge>
+          </div>
+          {p.fields.map((f) => (
+            <div key={f.field} className={styles.part}>
+              <Badge appearance="outline" size="small" color="informative">
+                changed
+              </Badge>
+              <span className={mergeClasses(styles.mono, styles.values)}>{fieldChange(f.field, f.old, f.new)}</span>
+            </div>
+          ))}
+          <div className={styles.entries}>
+            {p.entries.map((e) => (
+              <span key={e.index} className={styles.part}>
+                <Caption1 className={styles.muted}>{gmName(e)}</Caption1>
+                <MapButton build={b} entry={e} />
+              </span>
+            ))}
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
 
 const KIND_LABEL: Record<DiffKind, string> = { add: 'added', del: 'removed', chg: 'changed', type: 'type' };
 const KIND_COLOR: Record<DiffKind, 'success' | 'danger' | 'warning' | 'informative'> = {
@@ -244,6 +375,9 @@ export function PatternList({
     queryKey: ['comparePatterns', a, b, query],
     queryFn: () => comparePatterns(a, b, query),
   });
+  const markers = (!query.group || query.group.toLowerCase() === 'global') && (
+    <GlobalMarkerPatterns a={a} b={b} text={query.text} />
+  );
   const noise = noiseRules && (
     <div className={styles.scroll} style={{ flex: '0 1 auto', maxHeight: '45%' }}>
       <NoiseRules a={a} b={b} query={query} selected={selected} onSelect={onSelect} />
@@ -255,6 +389,9 @@ export function PatternList({
     return (
       <>
         {noise}
+        <div className={styles.scroll} style={{ flex: '0 1 auto' }}>
+          {markers}
+        </div>
         <Body1 className={styles.muted} style={{ padding: '0 10px' }}>
           No real changes to group{query.group ? ` in ${query.group}` : ''}. Patterns need the field diff.
         </Body1>
@@ -276,6 +413,7 @@ export function PatternList({
         {data.patterns === 1 ? 'pattern' : 'patterns'}
       </Caption1>
       <div className={styles.scroll} aria-label="Change patterns">
+        {markers}
         {groups
           .filter((g) => g.visible.length > 0)
           .map((g) => (

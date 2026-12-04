@@ -1547,6 +1547,21 @@ async fn compare_global_markers(a: String, b: String) -> CmdResult<markerdiff::G
     .await
 }
 
+/// Global marker changes grouped by field, with the odd ones out among siblings (Patterns view).
+#[tauri::command]
+async fn compare_gm_patterns(
+    a: String,
+    b: String,
+    text: Option<String>,
+) -> CmdResult<markerdiff::GmPatterns> {
+    blocking(move || {
+        let (root_a, root_b) = (build_root(&a)?, build_root(&b)?);
+        markerdiff::global_marker_pattern_report(&root_a, &root_b, text.as_deref())
+            .map_err(anyhow_err)
+    })
+    .await
+}
+
 /// The saved watch lists (named patterns over file names).
 #[tauri::command]
 async fn watch_lists() -> CmdResult<Vec<reports::WatchList>> {
@@ -1980,6 +1995,7 @@ pub fn run() {
             compare_file,
             compare_patterns,
             compare_noise_patterns,
+            compare_gm_patterns,
             compare_markers,
             compare_marker_file,
             compare_global_markers,
