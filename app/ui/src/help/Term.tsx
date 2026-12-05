@@ -4,6 +4,14 @@ import { makeStyles, tokens, Tooltip } from '@fluentui/react-components';
 import { GLOSSARY, isTermId, type TermId } from './glossary';
 
 const useStyles = makeStyles({
+  code: {
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: '0.92em',
+    padding: '0 3px',
+    borderRadius: tokens.borderRadiusSmall,
+    backgroundColor: tokens.colorSubtleBackgroundPressed,
+    overflowWrap: 'anywhere',
+  },
   term: {
     textDecorationLine: 'underline',
     textDecorationStyle: 'dotted',
@@ -39,4 +47,23 @@ export function TermText({ text }: { text: string }) {
   }
   if (last < text.length) out.push(text.slice(last));
   return <>{out}</>;
+}
+
+/** Technical text: `backticks` become code, the rest renders like topic text (glossary marks included). */
+export function TechText({ text }: { text: string }) {
+  const styles = useStyles();
+  const parts = text.split(/`([^`]+)`/g);
+  return (
+    <>
+      {parts.map((p, i) =>
+        i % 2 ? (
+          <code key={i} className={styles.code}>
+            {p}
+          </code>
+        ) : (
+          <TermText key={i} text={p} />
+        ),
+      )}
+    </>
+  );
 }

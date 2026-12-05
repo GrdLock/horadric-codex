@@ -38,8 +38,8 @@ chooses which one opens first.
 The panel on the right turns each tile layer and zone marker set on or off.
 
 - Zone sets start on only for the gameplay layers (Game and Public); quest, event and lighting sets start off.
-- Tile layers work the same way: the base layers (Merged, Game, Props and the like) start on, and quest, theme,
-  event and variant layers start off.
+- Tile layers: in 3D the base layers (Merged, Game, Props and the like) start on, and quest, theme, event and variant
+  layers start off. In 2D only the Game layer starts on, like the in-game map.
 - A layer's scenery follows its toggle too, including props the game baked into the tile's Merged set, and clicking
   an object names the layer it belongs to.
 

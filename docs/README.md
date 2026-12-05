@@ -2,7 +2,10 @@
 
 The full guide to Horadric Codex. New here? Start with the first two pages, in order.
 In the app, the **?** button on each screen explains that screen, and words with a dotted underline explain
-themselves (all of them are in the [Glossary](glossary.md)).
+themselves (all of them are in the [Glossary](glossary.md)). On screens that show data (search, files, graph, compare,
+Detective, map and textures) the panel also has a **Technical** tab for dataminers: which files and fields the screen
+reads, how the pieces are linked, how it reaches each verdict or count, and what it can't see. The panel keeps the tab
+you picked last.
 
 | Page | What it covers |
 |---|---|

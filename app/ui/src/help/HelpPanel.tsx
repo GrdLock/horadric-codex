@@ -1,10 +1,12 @@
 // The help panel beside the content: four short blocks for the screen on show, and "Show me" for its Try this.
+// Data screens also have a Technical tab: where the data comes from, how it's linked and decided, and its limits.
 import { useEffect, useRef } from 'react';
-import { Body1, Button, makeStaticStyles, makeStyles, Subtitle1, Subtitle2, tokens } from '@fluentui/react-components';
+import { Body1, Button, makeStaticStyles, makeStyles, Subtitle1, Subtitle2, Tab, TabList, tokens } from '@fluentui/react-components';
 import { DismissRegular, LightbulbRegular } from '@fluentui/react-icons';
-import { closeHelp, useHelpState } from './store';
-import { resolveTopic } from './topics';
-import { TermText } from './Term';
+import { closeHelp, helpTab, setHelpTab, useHelpState, type HelpTab } from './store';
+import { resolveTech, resolveTopic } from './topics';
+import { TechText, TermText } from './Term';
+import type { TechTopic } from './types';
 
 const useStatic = makeStaticStyles({
   '[data-help-highlight]': {
@@ -17,7 +19,7 @@ const useStatic = makeStaticStyles({
 
 const useStyles = makeStyles({
   panel: {
-    width: '320px',
+    width: '340px',
     flexShrink: 0,
     display: 'flex',
     flexDirection: 'column',
@@ -31,6 +33,8 @@ const useStyles = makeStyles({
   head: { display: 'flex', alignItems: 'center', gap: '8px' },
   title: { flex: '1 1 auto', minWidth: 0, margin: 0 },
   block: { display: 'flex', flexDirection: 'column', gap: '4px' },
+  tabs: { marginTop: '-6px', marginLeft: '-10px' },
+  techList: { margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '6px' },
   list: { margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '4px' },
   muted: { color: tokens.colorNeutralForeground3 },
   try: {
@@ -71,12 +75,43 @@ function Block({ title, items }: { title: string; items: string[] }) {
   );
 }
 
+function TechBlock({ title, items }: { title: string; items: string[] }) {
+  const styles = useStyles();
+  return (
+    <div className={styles.block}>
+      <Subtitle2 as="h3">{title}</Subtitle2>
+      <ul className={styles.techList}>
+        {items.map((t, i) => (
+          <li key={i}>
+            <Body1>
+              <TechText text={t} />
+            </Body1>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Technical({ tech }: { tech: TechTopic }) {
+  return (
+    <>
+      <TechBlock title="Where the data comes from" items={tech.source} />
+      <TechBlock title="How it's linked" items={tech.links} />
+      <TechBlock title="How it decides" items={tech.rules} />
+      <TechBlock title="Limits" items={tech.limits} />
+    </>
+  );
+}
+
 export function HelpPanel() {
   useStatic();
   const styles = useStyles();
   const { open, topic } = useHelpState();
   const ref = useRef<HTMLElement>(null);
   const t = resolveTopic(topic);
+  const tech = resolveTech(topic);
+  const tab: HelpTab = tech ? helpTab() : 'basics';
 
   useEffect(() => {
     if (open) ref.current?.focus();
@@ -106,7 +141,21 @@ export function HelpPanel() {
         </Subtitle1>
         <Button appearance="subtle" icon={<DismissRegular />} aria-label="Close help (Esc)" onClick={close} />
       </div>
-      {t ? (
+      {tech && (
+        <TabList
+          className={styles.tabs}
+          size="small"
+          selectedValue={tab}
+          onTabSelect={(_, d) => setHelpTab(d.value as HelpTab)}
+          aria-label="Kind of help"
+        >
+          <Tab value="basics">Basics</Tab>
+          <Tab value="technical">Technical</Tab>
+        </TabList>
+      )}
+      {tech && tab === 'technical' ? (
+        <Technical tech={tech} />
+      ) : t ? (
         <>
           <Block title="What you're looking at" items={t.looking} />
           <Block title="What you can do here" items={t.can} />

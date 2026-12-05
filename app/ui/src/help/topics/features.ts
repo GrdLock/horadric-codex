@@ -74,7 +74,7 @@ export const FEATURE_TOPICS: Record<string, HelpTopic> = {
     title: 'Tripwires',
     looking: [
       'Your [[tripwire|tripwires]]: facts you asked to hear about when they stop being true.',
-      'Each is checked on the newest [[build]] and compared with the build before it.',
+      'Each is checked on the newest [[build]]; the build before it is shown beside it for comparison.',
     ],
     can: [
       'Click New tripwire and fill in the sentence, such as "Tell me when the files referencing Item/Test_Gem stop being 0".',

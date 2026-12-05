@@ -55,6 +55,27 @@ export function registerHelp(ref: HelpRef): () => void {
 }
 
 export const HELP_OPENED_KEY = 'hc.helpOpened';
+export const HELP_TAB_KEY = 'hc.helpTab';
+
+export type HelpTab = 'basics' | 'technical';
+
+/** The tab last picked in the help panel (kept, so dataminers stay on Technical). */
+export function helpTab(): HelpTab {
+  try {
+    return localStorage.getItem(HELP_TAB_KEY) === 'technical' ? 'technical' : 'basics';
+  } catch {
+    return 'basics';
+  }
+}
+
+export function setHelpTab(tab: HelpTab) {
+  try {
+    localStorage.setItem(HELP_TAB_KEY, tab);
+  } catch {
+    /* storage off */
+  }
+  set({ seq: state.seq + 1 });
+}
 
 export function openHelp(ref?: HelpRef | null) {
   const topic = ref ?? currentHelp();

@@ -1,7 +1,8 @@
 # Tips for dataminers
 
 How Horadric Codex reads the export, for people who already know d4data's JSON: keys, references, hashes,
-placements, noise rules and map coordinates.
+placements, noise rules and map coordinates. For one screen at a time, open the **?** panel and pick its **Technical**
+tab.
 
 ## Keys
 
@@ -17,8 +18,9 @@ index, and the result is in the build's log.
 
 - **encrypted** (listed in `EncryptedSNOs.dat`);
 - **replaced**;
-- **not exported** (its group isn't in the export);
-- **missing**.
+- **not exported** (the game's table of contents, `CoreTOC.dat`, names it, but the export has no file for it, for
+  example because its group wasn't exported);
+- **missing** (no file and no name in the table of contents).
 
 Encrypted content can't be read, and the app says so instead of guessing.
 

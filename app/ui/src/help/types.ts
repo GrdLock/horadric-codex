@@ -16,6 +16,21 @@ export interface HelpTopic {
   tryThis: { text: string; target?: string };
 }
 
+/**
+ * The Technical tab: how a data screen gets what it shows, for dataminers. Text may mark glossary terms like topics do,
+ * and put field, file, table and group names in `backticks` (shown as code).
+ */
+export interface TechTopic {
+  /** Where the data comes from: export files and fields, index tables, the install. */
+  source: string[];
+  /** How the pieces are joined: references, hashes, names, positions. */
+  links: string[];
+  /** How it decides: the rules behind each verdict, status, count or order. */
+  rules: string[];
+  /** What it can't see, what is inferred, known gaps. */
+  limits: string[];
+}
+
 export interface GlossaryEntry {
   /** The word as written. */
   term: string;
@@ -36,4 +51,13 @@ export function wordCount(text: string): number {
 
 export function topicWords(t: HelpTopic): number {
   return [t.title, ...t.looking, ...t.can, ...t.tells, t.tryThis.text].reduce((n, s) => n + wordCount(s), 0);
+}
+
+/** The longest a technical topic may run, in words (all four blocks). */
+export const TECH_MAX_WORDS = 420;
+/** The most bullets in one technical block. */
+export const TECH_MAX_BULLETS = 6;
+
+export function techWords(t: TechTopic): number {
+  return [...t.source, ...t.links, ...t.rules, ...t.limits].reduce((n, s) => n + wordCount(s.replace(/`/g, '')), 0);
 }

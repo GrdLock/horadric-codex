@@ -1,12 +1,12 @@
-import { describe, expect, it, beforeEach } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { FluentProvider, webLightTheme } from '@fluentui/react-components';
 import { COMPARE_VIEWS } from '../pages/ComparePage';
 import { ENTITY_TABS } from '../pages/EntityPage';
 import { DETECTIVE_TOOLS } from '../pages/detective/tools';
 import { MAIN_NAV, SETTINGS_NAV } from '../nav';
-import { HELP_TOPICS, resolveTopic } from './topics';
-import { HELP_MAX_BULLETS, HELP_MAX_WORDS, topicWords } from './types';
+import { HELP_TECH, HELP_TOPICS, resolveTech, resolveTopic } from './topics';
+import { HELP_MAX_BULLETS, HELP_MAX_WORDS, TECH_MAX_BULLETS, TECH_MAX_WORDS, techWords, topicWords } from './types';
 import glossaryPage from '../../../../docs/glossary.md?raw';
 import { GLOSSARY, isTermId } from './glossary';
 import { HelpButton } from './HelpButton';
@@ -92,11 +92,42 @@ describe('help topics', () => {
   });
 });
 
+/** Screens that show data get a Technical tab: search, graph, map, textures and every compare, Detective, file and map view. */
+export function requiredTechKeys(): string[] {
+  const data = ['page.search', 'page.graph', 'page.map', 'page.textures'];
+  return Object.keys(HELP_TOPICS).filter((k) => data.includes(k) || /^(compare|detective|entity|map|textures)\./.test(k));
+}
+
+describe('technical help', () => {
+  it('covers every data screen', () => {
+    expect(requiredTechKeys().filter((k) => !HELP_TECH[k])).toEqual([]);
+  });
+
+  it('belongs to a screen with a topic', () => {
+    expect(Object.keys(HELP_TECH).filter((k) => !HELP_TOPICS[k])).toEqual([]);
+  });
+
+  it('stays within its limits and marks only glossary terms that exist', () => {
+    const bad: string[] = [];
+    for (const [key, t] of Object.entries(HELP_TECH)) {
+      if (techWords(t) > TECH_MAX_WORDS) bad.push(`${key}: ${techWords(t)} words`);
+      for (const block of [t.source, t.links, t.rules, t.limits]) {
+        if (block.length === 0 || block.length > TECH_MAX_BULLETS) bad.push(`${key}: ${block.length} bullets`);
+      }
+      const text = [...t.source, ...t.links, ...t.rules, ...t.limits].join(' ');
+      for (const m of text.matchAll(/\[\[([^\]|]+)/g)) if (!isTermId(m[1])) bad.push(`${key}: ${m[1]}`);
+      if ((text.match(/`/g) ?? []).length % 2) bad.push(`${key}: unpaired backtick`);
+    }
+    expect(bad).toEqual([]);
+  });
+});
+
 describe('help panel', () => {
   beforeEach(() => {
     resetHelpForTests();
     localStorage.clear();
   });
+  afterEach(cleanup);
 
   const topic = {
     title: 'Invented screen',
@@ -124,6 +155,42 @@ describe('help panel', () => {
     expect(screen.queryByRole('heading', { name: 'Invented screen' })).toBeNull();
     act(() => toggleHelp());
     expect(screen.getByRole('heading', { name: 'Invented screen' })).toBeInTheDocument();
+    delete HELP_TOPICS['test.screen'];
+  });
+
+  it('shows a Technical tab when the screen has one, and keeps the tab picked', () => {
+    HELP_TOPICS['test.screen'] = topic;
+    HELP_TECH['test.screen'] = { source: ['Reads `Test_Group` files.'], links: ['By `sno_ref`.'], rules: ['Counts them.'], limits: ['None.'] };
+    render(
+      <FluentProvider theme={webLightTheme}>
+        <HelpButton topic="test.screen" />
+        <HelpPanel />
+      </FluentProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Explain this screen (F1)' }));
+    expect(screen.getByText("What you're looking at")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Technical' }));
+    expect(screen.getByRole('heading', { name: 'Where the data comes from' })).toBeInTheDocument();
+    expect(screen.getByText('Test_Group').tagName).toBe('CODE');
+    expect(screen.queryByText("What you're looking at")).toBeNull();
+    expect(localStorage.getItem('hc.helpTab')).toBe('technical');
+    expect(resolveTech({ key: 'test.screen', kind: 'quest' })?.rules).toEqual(['Counts them.']);
+    delete HELP_TOPICS['test.screen'];
+    delete HELP_TECH['test.screen'];
+  });
+
+  it('has no tabs on a screen without technical help', () => {
+    HELP_TOPICS['test.screen'] = topic;
+    localStorage.setItem('hc.helpTab', 'technical');
+    render(
+      <FluentProvider theme={webLightTheme}>
+        <HelpButton topic="test.screen" />
+        <HelpPanel />
+      </FluentProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Explain this screen (F1)' }));
+    expect(screen.queryByRole('tab', { name: 'Technical' })).toBeNull();
+    expect(screen.getByText("What you're looking at")).toBeInTheDocument();
     delete HELP_TOPICS['test.screen'];
   });
 

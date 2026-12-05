@@ -23,8 +23,9 @@ eye button on a file's header, on a GameBalance row, or on a selected value in t
 comes from the build you are looking at; you can change the number or value before saving, and add a note on why you
 set it.
 
-Tripwires are checked on the newest build after every index, against the build before it, and whenever you open the
-page or click **Check again**. Changed ones come first, with what the app found in both builds. Home shows "N
+Tripwires are checked on the newest build after every index, and whenever you open the page or click **Check
+again**. A tripwire is "changed" when the fact no longer holds in the newest build; what the build before held is shown
+beside it for comparison. Changed ones come first. Home shows "N
 tripwires changed" while any are. They are saved in `tripwires.json` in the app data folder.
 
 ## Nearby IDs
