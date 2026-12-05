@@ -13,7 +13,8 @@ import type { AppRouter } from './router';
 /** Lets the opening splash go once the builds are listed and the first page's data has arrived. */
 function SplashGate() {
   const { loading } = useBuilds();
-  const fetching = useIsFetching();
+  // background work (Home's leads) doesn't hold the splash
+  const fetching = useIsFetching({ predicate: (q) => q.meta?.background !== true });
   const lines = useActivity();
   useEffect(() => {
     if (loading || fetching > 0) return;

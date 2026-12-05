@@ -8,6 +8,7 @@ export const CORE_TOPICS: Record<string, HelpTopic> = {
     looking: [
       'Your [[build|builds]]: each card is one version of the game data that the app has indexed.',
       'Below them: what changed since another build, your pinned and recent files, and how many files each [[group]] has.',
+      'Start here (four ways in and a guided tour) and Leads to follow: counts from your index that open the Detective tool listing them.',
     ],
     can: [
       'Add a build from a JSON [[export]] folder, download the community export (Get d4data) or build one from your game [[install]].',

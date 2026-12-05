@@ -10,7 +10,7 @@ you picked last.
 | Page | What it covers |
 |---|---|
 | [Getting the data](getting-data.md) | Get an export from the d4data repository in the app or with git, build one from your install, sizes and timings |
-| [Install the app and index a build](install-and-index.md) | Install, update, index a build, keep a compressed copy |
+| [Install the app and index a build](install-and-index.md) | Install, update, index a build, keep a compressed copy, first steps on Home |
 | [Search and read files](search-and-files.md) | Search, the file tabs, logic in plain English, keyboard shortcuts |
 | [The graph](graph.md) | Reference graphs, paths between files, saving layouts |
 | [Compare two builds](compare.md) | Verdicts, Patterns, Markers, Reports, comparing several builds |

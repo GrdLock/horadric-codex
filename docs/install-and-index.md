@@ -75,4 +75,17 @@ Use it before deleting an export or updating a d4data clone in place:
 Reading the files once takes about as long as the first index. You can stop and resume it, and the copy follows the
 index when you update the build. **Remove snapshot…** deletes it.
 
+## Find your way around
+
+Once a build is ready, Home shows two things for getting started:
+
+- **Start here**: four ways in (look something up, follow the links, see what a patch changed, go digging), each
+  with a button. **Take the tour** points at the parts of the window one by one; **Esc**, **×**, **End tour** or a
+  click anywhere outside its card ends it. **×** on the card hides it; the **Start here** button above the builds
+  brings it back.
+- **Leads to follow**: a few counts worked out from your own index of the picked build: text nothing sends, links into
+  encrypted files, files nothing uses, variables nothing reads, and placed things that can't be met yet. Each
+  **Show them** opens the [Detective](detective.md) tool that lists them. They're counted one after another in the
+  background the first time Home opens in a session (the last can take several seconds on a full build).
+
 Next: [Search and read files](search-and-files.md).

@@ -19,6 +19,7 @@ import {
   FolderAddRegular,
   GamesRegular,
   ShieldCheckmarkRegular,
+  SparkleRegular,
 } from '@fluentui/react-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -33,6 +34,8 @@ import { useBuilds } from '../builds';
 import { BuildCard } from './home/BuildCard';
 import { AddBuildDialog } from './home/AddBuildDialog';
 import { ChangesSince } from './home/ChangesSince';
+import { Leads } from './home/Leads';
+import { setHomeHidden, StartHere, useHomeHidden } from './home/StartHere';
 import { d4dataClones, insideClone, progressText } from '../d4data/api';
 import { D4dataDialog, type D4dataMode } from '../d4data/D4dataDialog';
 import { useD4dataJob } from '../d4data/watch';
@@ -155,6 +158,8 @@ export function HomePage() {
   const mixed = new Set([...recent, ...pinned].map((e) => e.build)).size > 1;
   const openRef = (e: EntityRef) =>
     void navigate({ to: '/entity/$build/$sno', params: { build: e.build, sno: String(e.sno) } });
+  const startHereHidden = useHomeHidden('startHere');
+  const leadsHidden = useHomeHidden('leads');
   const [appDataDir, setAppDataDir] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [addFolder, setAddFolder] = useState<string | null>(null);
@@ -212,6 +217,18 @@ export function HomePage() {
           <AddButton appearance="secondary" onClick={() => addBuild(null)} />
           <GetD4dataButton appearance="secondary" onClick={() => setD4data({ kind: 'get' })} />
           <FromGameButton onClick={() => setFromGame(true)} />
+          {(startHereHidden || leadsHidden) && (
+            <Button
+              appearance="subtle"
+              icon={<SparkleRegular />}
+              onClick={() => {
+                setHomeHidden('startHere', false);
+                setHomeHidden('leads', false);
+              }}
+            >
+              Start here
+            </Button>
+          )}
         </div>
       )}
       {(job || extractJob || unindexed.length > 0 || tripped > 0) && (
@@ -272,6 +289,7 @@ export function HomePage() {
           ))}
         </div>
       )}
+      {builds.length > 0 && !startHereHidden && <StartHere />}
       <div className={styles.grid}>
         {builds.map((build) => (
           <BuildCard
@@ -308,6 +326,7 @@ export function HomePage() {
           Indexes and caches are stored in <span className={styles.path}>{appDataDir ?? '%LOCALAPPDATA%\\HoradricCodex'}</span>.
         </Caption1>
       </div>
+      {selected?.state === 'ready' && inTauri() && !leadsHidden && <Leads build={selected} />}
       {selected && <ChangesSince build={selected} />}
       {(pinned.some((e) => known.has(e.build)) || recent.some((e) => known.has(e.build))) && (
         <section className={styles.section}>

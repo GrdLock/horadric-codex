@@ -23,7 +23,11 @@ export function PageHeader({ title, description, help }: { title: string; descri
     <div className={styles.header}>
       <div className={styles.titleRow}>
         <Title2 as="h1">{title}</Title2>
-        {help && <HelpButton topic={help} />}
+        {help && (
+          <span data-tour="page-help" style={{ display: 'inline-flex' }}>
+            <HelpButton topic={help} />
+          </span>
+        )}
       </div>
       {description ? <Body1 className={styles.description}>{description}</Body1> : null}
     </div>

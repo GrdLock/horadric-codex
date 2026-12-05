@@ -44,6 +44,7 @@ import { STEP_TEXT } from '../pages/home/BuildCard';
 import { openRelease, openUpdateDialog, useUpdateStatus } from '../update/update';
 import { UpdateDialog } from '../update/UpdateDialog';
 import { HelpPanel } from '../help/HelpPanel';
+import { TourHost } from '../tour/TourHost';
 import { toggleHelp } from '../help/store';
 
 /** The nav value of the "Update available" entry: opens the update dialog (or the release page) instead of navigating. */
@@ -317,7 +318,7 @@ export function Shell() {
         </NavDrawerHeader>
         <NavDrawerBody>
           {MAIN_NAV.map(({ path, label, icon: Icon }) => (
-            <NavItem key={path} value={path} icon={<Icon />} className={styles.navItem}>
+            <NavItem key={path} value={path} icon={<Icon />} className={styles.navItem} data-tour={`nav-${path}`}>
               {label}
             </NavItem>
           ))}
@@ -363,6 +364,7 @@ export function Shell() {
           <Dropdown
             className={styles.builds}
             aria-label="Build"
+            data-tour="build"
             placeholder={searchable.length > 0 ? 'Choose a build' : 'No builds indexed yet'}
             disabled={searchable.length === 0}
             value={selected?.label ?? ''}
@@ -382,6 +384,7 @@ export function Shell() {
             ref={searchRef}
             className={styles.search}
             aria-label="Search"
+            data-tour="search"
             placeholder="Search names, text, IDs and numbers (Ctrl+K)"
             value={query}
             onChange={(_, data) => setQuery(data.value)}
@@ -412,6 +415,7 @@ export function Shell() {
       <QuitGuard />
       <UpdateDialog />
       <Toaster toasterId={APP_TOASTER} position="bottom-end" pauseOnHover />
+      <TourHost />
     </div>
   );
 }
