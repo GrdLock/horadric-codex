@@ -67,9 +67,8 @@ fn status(state: &UpdateState, error: Option<String>) -> UpdateStatus {
 
 /// Fetches the release list with System32's curl.exe (HTTPS only, 15 s at most, no window).
 fn fetch() -> Result<Vec<u8>, String> {
-    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-    let curl = PathBuf::from(root).join("System32").join("curl.exe");
-    let mut cmd = std::process::Command::new(curl);
+    let curl = codex_core::sys::system32("curl.exe");
+    let mut cmd = codex_core::sys::command(curl);
     cmd.args([
         "--silent",
         "--show-error",
@@ -85,12 +84,6 @@ fn fetch() -> Result<Vec<u8>, String> {
         "User-Agent: HoradricCodex",
     ])
     .arg(update::releases_api_url());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
     let out = cmd
         .output()
         .map_err(|e| format!("couldn't run curl.exe: {e}"))?;
@@ -164,15 +157,7 @@ pub fn open_community() -> CmdResult<()> {
 
 fn open_in_browser(url: &str) -> CmdResult<()> {
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        std::process::Command::new("explorer.exe")
-            .arg(url)
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .map_err(err)?;
-    }
+    codex_core::sys::open_url(url).map_err(err)?;
     #[cfg(not(windows))]
     let _ = (url, err);
     Ok(())
@@ -245,14 +230,13 @@ fn curl_download(
     cancel: &AtomicBool,
     on_size: &mut dyn FnMut(u64),
 ) -> Result<(), String> {
-    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-    let curl = PathBuf::from(root).join("System32").join("curl.exe");
+    let curl = codex_core::sys::system32("curl.exe");
     let protocols = if cfg!(debug_assertions) && url.starts_with("file:") {
         "=file"
     } else {
         "=https"
     };
-    let mut cmd = std::process::Command::new(curl);
+    let mut cmd = codex_core::sys::command(curl);
     cmd.args([
         "--silent",
         "--show-error",
@@ -277,12 +261,6 @@ fn curl_download(
     .stdin(std::process::Stdio::null())
     .stdout(std::process::Stdio::null())
     .stderr(std::process::Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("couldn't run curl.exe: {e}"))?;

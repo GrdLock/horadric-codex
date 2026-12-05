@@ -51,6 +51,7 @@ pub mod servertext;
 pub mod snapshot;
 pub mod source;
 pub mod storage;
+pub mod sys;
 pub mod tex;
 pub mod texcapture;
 pub mod texview;

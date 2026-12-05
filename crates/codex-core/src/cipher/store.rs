@@ -104,9 +104,7 @@ fn new_id(prefix: &str) -> String {
     format!("{prefix}-{:x}{:03x}", now().as_millis(), n & 0xfff)
 }
 
-fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 80 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-}
+use crate::util::valid_id;
 
 pub fn recipes(home: &Path) -> Result<Vec<SavedRecipe>> {
     match std::fs::read_to_string(dir(home).join(RECIPES)) {

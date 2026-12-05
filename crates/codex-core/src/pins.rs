@@ -110,9 +110,7 @@ fn dir(home: &Path) -> PathBuf {
     home.join(PINS_DIR)
 }
 
-fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 80 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-}
+use crate::util::valid_id;
 
 /// Every saved layer, oldest first.
 pub fn list(home: &Path) -> Result<Vec<PinLayer>> {

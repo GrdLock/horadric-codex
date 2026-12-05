@@ -108,7 +108,7 @@ const SAFE_CONFIG: [&str; 6] = [
 ];
 
 fn command(git: &Path) -> Command {
-    let mut c = Command::new(git);
+    let mut c = crate::sys::command(git);
     // English messages (progress is parsed), never a credential prompt, and no index refresh written by read-only
     // commands such as `status`.
     c.args(SAFE_CONFIG)
@@ -117,12 +117,6 @@ fn command(git: &Path) -> Command {
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .stdin(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        c.creation_flags(CREATE_NO_WINDOW);
-    }
     c
 }
 
@@ -209,17 +203,12 @@ pub fn parse_progress(line: &str) -> Option<Progress> {
 pub fn kill_tree(child: &mut std::process::Child) {
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        if let Some(root) = std::env::var_os("SystemRoot") {
-            let _ = Command::new(PathBuf::from(root).join("System32").join("taskkill.exe"))
-                .args(["/T", "/F", "/PID", &child.id().to_string()])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .creation_flags(CREATE_NO_WINDOW)
-                .status();
-        }
+        let _ = crate::sys::command(crate::sys::system32("taskkill.exe"))
+            .args(["/T", "/F", "/PID", &child.id().to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
     }
     let _ = child.kill();
     let _ = child.wait();

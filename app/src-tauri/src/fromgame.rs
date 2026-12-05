@@ -90,15 +90,7 @@ pub fn fromgame_accept(version: u32) -> CmdResult<()> {
 #[tauri::command]
 pub fn fromgame_open_eula() -> CmdResult<()> {
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        std::process::Command::new("explorer.exe")
-            .arg(disclaimer::EULA_URL)
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .map_err(err)?;
-    }
+    codex_core::sys::open_url(disclaimer::EULA_URL).map_err(err)?;
     Ok(())
 }
 

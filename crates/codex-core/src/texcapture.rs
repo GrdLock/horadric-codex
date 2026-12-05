@@ -133,9 +133,7 @@ fn dir(home: &Path) -> PathBuf {
     home.join(CAPTURES_DIR)
 }
 
-fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 80 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-}
+use crate::util::valid_id;
 
 fn db_path(home: &Path, id: &str) -> Result<PathBuf> {
     if !valid_id(id) {

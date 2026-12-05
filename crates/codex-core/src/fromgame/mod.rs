@@ -95,9 +95,7 @@ pub enum Outcome {
 pub fn game_running() -> bool {
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let out = std::process::Command::new("tasklist")
+        let out = crate::sys::command(crate::sys::system32("tasklist.exe"))
             .args([
                 "/FI",
                 &format!("IMAGENAME eq {GAME_PROCESS}"),
@@ -105,7 +103,6 @@ pub fn game_running() -> bool {
                 "/FO",
                 "CSV",
             ])
-            .creation_flags(CREATE_NO_WINDOW)
             .output();
         match out {
             Ok(o) => String::from_utf8_lossy(&o.stdout)

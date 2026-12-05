@@ -160,6 +160,11 @@ pub fn slugify(text: &str) -> String {
     if out.is_empty() { "build".into() } else { out }
 }
 
+/// An id that can name a file of ours: 1–80 ASCII letters, digits or `-` (no dots, slashes or drive letters).
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 80 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
 /// Writes a file whole: first to a temp file next to it, named so no other write uses it, then renamed over the
 /// target. A reader never sees half a file, and two writes of the same file at once never share a temp file (the last
 /// rename wins).
