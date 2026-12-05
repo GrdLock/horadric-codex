@@ -1,6 +1,6 @@
 // Pieces shared by the Detective tools: the build-before pick, the "compare with" dropdown, file links, uncertain
 // numbers and the panel layout.
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Caption1, Dropdown, makeStyles, MessageBar, MessageBarBody, Option, tokens, Tooltip } from '@fluentui/react-components';
 import type { BuildRow, FileBrief, RefTarget } from '../../api';
 import { compareBuilds } from '../ComparePage';
@@ -35,13 +35,71 @@ export const useToolStyles = makeStyles({
     padding: '5px 8px',
     verticalAlign: 'top',
     borderTop: `1px solid ${tokens.colorNeutralStroke3}`,
-    // long names break inside the cell when the window is narrow, instead of running past the table
-    overflowWrap: 'anywhere',
+    // a long name breaks only when it can't fit on its own line (not letter by letter in a squeezed column)
+    overflowWrap: 'break-word',
   },
   row: { cursor: 'pointer', ':hover': { backgroundColor: tokens.colorSubtleBackgroundHover } },
   badges: { display: 'flex', gap: '4px', flexWrap: 'wrap' },
   more: { alignSelf: 'flex-start', marginTop: '8px' },
 });
+
+const useStackStyles = makeStyles({
+  wrap: { containerType: 'inline-size' },
+  // In a narrow panel each row becomes a block: the cells stack, each under its column's name.
+  table: {
+    '@container (max-width: 620px)': {
+      display: 'block',
+      '& thead': { display: 'none' },
+      '& tbody': { display: 'block' },
+      '& tr': { display: 'block', padding: '6px 0', borderTop: `1px solid ${tokens.colorNeutralStroke3}` },
+      '& td': { display: 'block', borderTop: 'none', padding: '2px 8px' },
+      '& td[data-label]::before': {
+        content: 'attr(data-label)',
+        display: 'block',
+        color: tokens.colorNeutralForeground3,
+        fontSize: tokens.fontSizeBase100,
+        fontWeight: tokens.fontWeightSemibold,
+      },
+      '& td[data-label=""]::before': { display: 'none' },
+    },
+  },
+});
+
+/**
+ * A Detective table that stacks its cells in a narrow panel. Each body cell is labelled with its column's header
+ * text (kept in step as rows change), which the narrow layout shows above the cell.
+ */
+export function StackTable({ className, children }: { className?: string; children: ReactNode }) {
+  const styles = useStackStyles();
+  const ref = useRef<HTMLTableElement>(null);
+  useLayoutEffect(() => {
+    const table = ref.current;
+    if (!table) return;
+    const label = () => {
+      const heads = [...table.querySelectorAll('thead th')].map((th) => (th.textContent ?? '').replace(/\s*[↑↓]$/, '').trim());
+      for (const tr of table.querySelectorAll('tbody tr')) {
+        let col = 0;
+        for (const cell of tr.children) {
+          const td = cell as HTMLTableCellElement;
+          const text = td.colSpan > 1 ? '' : (heads[col] ?? '');
+          if (td.dataset.label !== text) td.dataset.label = text;
+          col += td.colSpan || 1;
+        }
+      }
+    };
+    label();
+    const watch = new MutationObserver(label);
+    watch.observe(table, { childList: true, subtree: true, characterData: true });
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <div className={styles.wrap}>
+      <table ref={ref} className={[className, styles.table].filter(Boolean).join(' ')}>
+        {children}
+      </table>
+    </div>
+  );
+}
 
 /** The build indexed just before `id` (by version, then index time), or undefined. */
 export function buildBefore(ready: BuildRow[], id: string | undefined): BuildRow | undefined {

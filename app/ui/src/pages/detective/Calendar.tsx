@@ -7,7 +7,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { detectiveCalendar, type CalKind, type CalRow } from '../../api';
 import { formatCount } from '../../format';
 import { Term } from '../../help/Term';
-import { ErrorNote, FileLink, useToolStyles } from './common';
+import { ErrorNote, FileLink, useToolStyles, StackTable } from './common';
 import { durationHint } from './Variables';
 import type { DetectiveSearch } from '../DetectivePage';
 
@@ -109,7 +109,7 @@ export function Calendar({
         {q.isLoading && <Spinner size="small" label="Looking for clock-dependent files…" />}
         {q.data && (
           <>
-            <table className={styles.table}>
+            <StackTable className={styles.table}>
               <thead>
                 <tr>
                   <th className={styles.th}>Kind</th>
@@ -173,7 +173,7 @@ export function Calendar({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </StackTable>
             {rows.length > shown && (
               <Button className={styles.more} onClick={() => setShown((n) => n + PAGE)}>
                 Show more

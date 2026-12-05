@@ -7,7 +7,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { detectiveVariables, type BuildRow, type VarFlag, type VariableRow } from '../../api';
 import { formatCount } from '../../format';
 import { Term } from '../../help/Term';
-import { EnumNumber, ErrorNote, FileLink, pickVs, SortHeader, useToolStyles, VsPicker, type Sort } from './common';
+import { EnumNumber, ErrorNote, FileLink, pickVs, SortHeader, useToolStyles, VsPicker, type Sort, StackTable } from './common';
 import type { DetectiveSearch } from '../DetectivePage';
 
 const PAGE = 200;
@@ -208,7 +208,7 @@ export function Variables({
               tables
               {q.data.removed.length > 0 && ` · ${formatCount(q.data.removed.length)} gone since the older build`}
             </Caption1>
-            <table className={styles.table}>
+            <StackTable className={styles.table}>
               <thead>
                 <tr>
                   <SortHeader className={styles.th} label="Variable" k="name" sort={sort} onSort={setSort} />
@@ -274,7 +274,7 @@ export function Variables({
                   );
                 })}
               </tbody>
-            </table>
+            </StackTable>
             {rows.length > shown && (
               <Button className={styles.more} onClick={() => setShown((n) => n + PAGE)}>
                 Show more

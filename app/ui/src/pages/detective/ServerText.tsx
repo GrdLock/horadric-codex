@@ -6,7 +6,7 @@ import { detectiveServerText, type BuildRow, type TextRow } from '../../api';
 import { formatCount } from '../../format';
 import { Markup } from '../../markup';
 import { Term } from '../../help/Term';
-import { ErrorNote, FileLink, useToolStyles } from './common';
+import { ErrorNote, FileLink, useToolStyles, StackTable } from './common';
 import type { DetectiveSearch } from '../DetectivePage';
 
 const PAGE = 200;
@@ -144,7 +144,7 @@ export function ServerText({
               {formatCount(first.total)} of {formatCount(first.labels)} lines in {formatCount(first.lists.length)} lists
               {first.earlier.length > 0 ? ` · first builds checked: ${first.earlier.join(', ')}` : ''}
             </Caption1>
-            <table className={styles.table}>
+            <StackTable className={styles.table}>
               <thead>
                 <tr>
                   <th className={styles.th}>List</th>
@@ -185,7 +185,7 @@ export function ServerText({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </StackTable>
             {q.hasNextPage && (
               <Button className={styles.more} disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
                 Show more

@@ -11,7 +11,7 @@ import { placeOnMap } from '../../map/links';
 import { zoneKeyOf } from '../../map/globals';
 import { plainText } from '../../markup';
 import { Sentence } from '../entity/logic/Sentence';
-import { ErrorNote, RefLink, useToolStyles } from './common';
+import { ErrorNote, RefLink, useToolStyles, StackTable } from './common';
 import type { DetectiveSearch } from '../DetectivePage';
 
 function matches(text: string, ...names: (string | null | undefined)[]) {
@@ -195,7 +195,7 @@ export function Emotes({
             <Subtitle2 as="h3">
               Steps that wait for an emote ({formatCount(responders.length)})
             </Subtitle2>
-            <table className={styles.table}>
+            <StackTable className={styles.table}>
               <thead>
                 <tr>
                   <th className={styles.th}>Emote</th>
@@ -205,14 +205,14 @@ export function Emotes({
                 </tr>
               </thead>
               <tbody>{responders.map(responderRow)}</tbody>
-            </table>
+            </StackTable>
             <Subtitle2 as="h3" data-help="emotes-gated">
               Steps unlocked by an emote condition ({formatCount(gated.length)})
             </Subtitle2>
             {gated.length === 0 ? (
               <Caption1 className={styles.muted}>None.</Caption1>
             ) : (
-              <table className={styles.table}>
+              <StackTable className={styles.table}>
                 <thead>
                   <tr>
                     <th className={styles.th}>Quest step</th>
@@ -249,7 +249,7 @@ export function Emotes({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </StackTable>
             )}
           </>
         )}

@@ -72,7 +72,11 @@ import {
 import {
   METHOD_CARDS,
   SPLITS,
+  CHAT_DEFAULTS,
   chatCodes,
+  chatSummary,
+  type ChatImport,
+  type ChatOptions,
   TEXT_KINDS,
   defaultMethod,
   formatDuration,
@@ -951,10 +955,12 @@ export function CipherBench({ build, builds }: { build: string; builds: BuildRow
       <ChatGemDialog
         open={chatOpen}
         onClose={() => setChatOpen(false)}
-        onUse={(codes, add) => {
-          const next = add ? [...recipe.codes, ...codes] : codes;
+        onUse={(found, add) => {
+          const next = add ? [...recipe.codes, ...found.codes] : found.codes;
           setCodesText(next.map((c) => c.text).join(' '));
-          update({ codes: next });
+          // the gem's codes are one run of digits (BBCCDD), so the default split at marks would keep each whole
+          const atMarks = recipe.split.length === 1 && recipe.split[0].kind === 'asWritten';
+          update({ codes: next, ...(found.codeLines && atMarks ? { split: [{ kind: 'pairs' as const }] } : {}) });
           setChatOpen(false);
         }}
         onError={(e) => setNote(e)}
@@ -1073,12 +1079,15 @@ function ChatGemDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  onUse: (codes: Code[], add: boolean) => void;
+  onUse: (found: ChatImport, add: boolean) => void;
   onError: (e: string) => void;
 }) {
   const styles = useStyles();
   const [text, setText] = useState('');
-  const found = useMemo(() => chatCodes(text), [text]);
+  const [options, setOptions] = useState<ChatOptions>(CHAT_DEFAULTS);
+  const found = useMemo(() => chatCodes(text, options), [text, options]);
+  const set = (patch: Partial<ChatOptions>) => setOptions((o) => ({ ...o, ...patch }));
+  const label = found.labels.length ? found.labels.join(', ') : 'the number before the colon';
   return (
     <Dialog open={open} onOpenChange={(_, d) => !d.open && onClose()}>
       <DialogSurface>
@@ -1086,24 +1095,35 @@ function ChatGemDialog({
           <DialogTitle>Import Chat Gem lines</DialogTitle>
           <DialogContent className={styles.panelBody}>
             <Body1>
-              Paste the chat lines as they are, or open a saved text file. The time, tags in brackets and the speaker's name
-              are dropped from each line; every piece holding a digit becomes a code.
+              Paste the chat lines as they are, or open a saved text file. The gem prints its codes as a number, a colon and
+              a run of digits; those are taken, each once. The time, tags in brackets and speaker names are dropped, and the
+              gem&apos;s Activated, Deactivated and Moo lines are skipped.
             </Body1>
             <Textarea
               aria-label="Chat lines"
               className={styles.bigText}
-              placeholder={'[12:34] Speaker: 12-3-4 7-1-2\n[12:35] Speaker: 3-9-1'}
+              placeholder={'1:26 PM Chat Gem Activated\n1:26 PM 99: 123456\n1:27 PM 512384096'}
               value={text}
               resize="vertical"
               onChange={(_, d) => setText(d.value)}
             />
+            <div className={styles.row}>
+              <Checkbox label="Each code once" checked={options.once} onChange={(_, d) => set({ once: !!d.checked })} />
+              <Checkbox label={`Keep ${label} as the first part`} checked={options.label} onChange={(_, d) => set({ label: !!d.checked })} />
+            </div>
+            <div className={styles.row}>
+              <Checkbox label="Also take the nine-digit numbers" checked={options.numbers} onChange={(_, d) => set({ numbers: !!d.checked })} />
+              <Checkbox label="Also take numbers from other lines" checked={options.other} onChange={(_, d) => set({ other: !!d.checked })} />
+            </div>
             <Caption1 className={styles.muted} aria-label="Codes found">
-              {found.lines === 0
-                ? 'Nothing pasted yet.'
-                : `${formatCount(found.codes.length)} code${found.codes.length === 1 ? '' : 's'} from ${formatCount(found.withCodes)} of ${formatCount(found.lines)} lines${
-                    found.codes.length ? `: ${found.codes.slice(0, 8).map((c) => c.text).join(' ')}${found.codes.length > 8 ? ' …' : ''}` : ''
-                  }`}
+              {chatSummary(found, options)}
             </Caption1>
+            {found.codeLines > 0 && (
+              <Caption1 className={styles.muted}>
+                Codes like these are one run of digits, so the bench splits them into pairs (12 34 56) unless you chose another
+                split.
+              </Caption1>
+            )}
           </DialogContent>
           <DialogActions>
             <Button
@@ -1115,10 +1135,10 @@ function ChatGemDialog({
             >
               Open a file…
             </Button>
-            <Button disabled={!found.codes.length} onClick={() => onUse(found.codes, true)}>
+            <Button disabled={!found.codes.length} onClick={() => onUse(found, true)}>
               Add to the codes
             </Button>
-            <Button appearance="primary" disabled={!found.codes.length} onClick={() => onUse(found.codes, false)}>
+            <Button appearance="primary" disabled={!found.codes.length} onClick={() => onUse(found, false)}>
               Use these codes
             </Button>
           </DialogActions>

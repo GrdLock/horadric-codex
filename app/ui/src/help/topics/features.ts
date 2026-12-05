@@ -112,7 +112,7 @@ export const FEATURE_TOPICS: Record<string, HelpTopic> = {
       'At the top: the recipe as one sentence, how many versions it covers, about how long they take, and Run.',
     ],
     can: [
-      'Import Chat Gem lines as pasted or from a file: times and names are dropped. Tick "Try all" to test every choice.',
+      'Import Chat Gem lines as pasted or from a file: each code once, other lines skipped. Tick "Try all" to test every choice.',
       'Read them as a book cipher, running key, letter swap, list lookup, numbers or map walk, or reorder first.',
       'Mark runs "ruled out" or "worth a look"; export them to share.',
     ],

@@ -241,6 +241,8 @@ describe('detective page', () => {
     );
     const router = renderAt('/detective?tool=dormant&text=land');
     expect(await screen.findByText('Test Land')).toBeInTheDocument();
+    // each cell carries its column's name for the stacked layout in a narrow panel
+    await waitFor(() => expect(screen.getByText('Test Land').closest('td')).toHaveAttribute('data-label', 'What'));
     expect((router.state.location.search as { verdict?: string }).verdict).toBe('server');
     expect(api.detectiveDormant).toHaveBeenCalledWith('test-build', expect.objectContaining({ verdict: 'blocked', text: 'land' }));
   });

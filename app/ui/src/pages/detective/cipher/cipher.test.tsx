@@ -6,7 +6,7 @@ import { createAppRouter } from '../../../router';
 import * as api from '../../../api';
 import * as cipher from './api';
 import { readyBuild, useFakeLayout } from '../../../test/fixtures';
-import { chatCodes, defaultMethod, formatDuration, newRecipe, parseCodes, sentence, singleChoices, splitCode, tryAllOnEverything, type RunOutcome } from './model';
+import { CHAT_DEFAULTS, chatCodes, chatSummary, defaultMethod, formatDuration, newRecipe, parseCodes, sentence, singleChoices, splitCode, tryAllOnEverything, type RunOutcome } from './model';
 
 vi.mock('../../../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api')>();
@@ -52,18 +52,30 @@ describe('cipher model', () => {
     expect(splitCode('12345', { kind: 'widths', widths: [2, 1] })).toEqual([12, 3, 45]);
   });
 
-  test('takes codes out of chat lines: time, tags and speaker dropped', () => {
-    const r = chatCodes(
-      [
-        '[12:34] [Whisper] Test Gem: 12-3-4 7-1-2',
-        '(9:05 PM) Someone#1234: hello',
-        '',
-        '21:07:55 0704',
-        '3-3: 5-5',
-      ].join('\n'),
+  test("takes the gem's codes out of chat lines, each once, and leaves the rest out", () => {
+    const lines = [
+      '1:26 PM Chat Gem Activated',
+      '1:26 PM 99: 123456',
+      '[12:34] [System] 512384096',
+      'Perfect Chat Gem Activated',
+      'Moooooooo!',
+      '21:07:55 99: 123456',
+      '(9:05 PM) 99: 654321',
+      'Someone#1234: meet at 7-1-2',
+      '',
+      'Chat Gem Deactivated',
+    ].join('\n');
+    const r = chatCodes(lines);
+    expect(r.codes.map((c) => c.text)).toEqual(['123456', '654321']);
+    expect(r).toMatchObject({ lines: 9, codeLines: 3, numberLines: 1, gemLines: 4, otherLines: 1, repeats: 1, labels: ['99'] });
+    expect(chatSummary(r, CHAT_DEFAULTS)).toBe(
+      '2 codes from 9 lines (3 code lines (1 repeat left out), 1 nine-digit number left out, 4 gem lines with no number, 1 other line with digits left out): 123456 654321',
     );
-    expect(r.codes.map((c) => c.text)).toEqual(['12-3-4', '7-1-2', '0704', '3-3', '5-5']);
-    expect(r).toMatchObject({ lines: 4, withCodes: 3 });
+
+    const all = chatCodes(lines, { label: true, numbers: true, other: true, once: false });
+    expect(all.codes.map((c) => c.text)).toEqual(['99:123456', '512384096', '99:123456', '99:654321', '7-1-2']);
+    expect(splitCode('99:123456', { kind: 'pairs' })).toEqual([99, 12, 34, 56]);
+    expect(splitCode('123456', { kind: 'pairs' })).toEqual([12, 34, 56]);
   });
 
   test('presets set every choice at once and the sentence follows', () => {

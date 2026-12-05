@@ -1,7 +1,8 @@
 # Play detective
 
 **Detective** has tools for following clues across a whole build, listed on the left in four groups: **Keep watch**,
-**Find**, **Check** and **Workbench**. It works on the build selected at the top left.
+**Find**, **Check** and **Workbench**. It works on the build selected at the top left. When the window is narrow, the
+tables stack each row's cells under their column names instead of squeezing the columns.
 
 ## Tripwires
 
@@ -171,9 +172,13 @@ Below it are four steps. Each folds away and shows a one-line summary when close
 
 1. **The codes.** Type or paste them, or:
    - **Import Chat Gem lines…**: paste the chat lines as they are, or open a saved text file. The time, tags in
-     brackets and the speaker's name are dropped from each line, and every piece holding a digit becomes a code. The
-     dialog shows what it found before you use it (replace the codes or add to them). The Chat Gem's messages come
-     from the game's server, so they aren't in the export files.
+     brackets and speaker names are dropped first. The gem prints its codes as a short number, a colon and a run of
+     digits (`99: 123456`); each code is taken once, without the number before the colon. Its Activated, Deactivated
+     and Moo lines are skipped, and so are its nine-digit numbers and digits on other lines. Tick a box to keep the
+     number before the colon as the first part, to keep repeats, or to take the nine-digit numbers or other lines
+     too. The dialog counts each kind of line and shows the codes before you use them (replace the codes or add to
+     them). Gem codes are one run of digits, so an import switches the split from "at the marks" to pairs. The Chat
+     Gem's messages come from the game's server, so they aren't in the export files.
    - **From a pin layer…**: take a column from one of [your pin layers](map-and-textures.md#your-pins); each code then
      keeps its place on the map.
 

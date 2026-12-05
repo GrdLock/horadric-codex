@@ -30,7 +30,7 @@ import { Term } from '../../help/Term';
 import { placeOnMap } from '../../map/links';
 import { zoneKeyOf } from '../../map/globals';
 import { plainText } from '../../markup';
-import { ErrorNote, pickVs, RefLink, useToolStyles, VsPicker } from './common';
+import { ErrorNote, pickVs, RefLink, useToolStyles, VsPicker, StackTable } from './common';
 import type { DetectiveSearch } from '../DetectivePage';
 
 const PAGE = 200;
@@ -254,7 +254,7 @@ export function Dormant({
                   : 'Nothing here.'}
               </Caption1>
             ) : (
-              <table className={styles.table}>
+              <StackTable className={styles.table}>
                 <thead>
                   <tr>
                     <th className={styles.th}>What</th>
@@ -296,7 +296,7 @@ export function Dormant({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </StackTable>
             )}
             <Caption1 className={styles.muted}>
               {formatCount(data.rows.length)} of {formatCount(data.total)} shown · {formatCount(data.setsRead)} marker sets read

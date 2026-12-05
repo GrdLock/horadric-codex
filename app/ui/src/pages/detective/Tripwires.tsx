@@ -20,7 +20,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { tripwireRemove, tripwireSave, tripwiresCheck, type TripwireFound, type TripwireRow } from '../../api';
 import { formatCount } from '../../format';
 import { Term } from '../../help/Term';
-import { ErrorNote, useToolStyles } from './common';
+import { ErrorNote, useToolStyles, StackTable } from './common';
 import { TripwireDialog } from './TripwireDialog';
 
 const SHOWN_VALUES = 8;
@@ -115,7 +115,7 @@ export function Tripwires({ build }: { build: string }) {
           <Caption1 className={styles.muted}>No tripwires yet. Click New tripwire, or the eye button on any file.</Caption1>
         )}
         {r && r.rows.length > 0 && (
-          <table className={styles.table}>
+          <StackTable className={styles.table}>
             <thead>
               <tr>
                 <th className={styles.th}>Status</th>
@@ -177,7 +177,7 @@ export function Tripwires({ build }: { build: string }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </StackTable>
         )}
       </div>
       {adding && <TripwireDialog buildId={build} seed={{ file: '' }} open onClose={() => setAdding(false)} />}

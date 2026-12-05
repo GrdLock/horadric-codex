@@ -1,6 +1,8 @@
 // Cipher bench recipes as the page edits them (the same shape the Rust engine reads), defaults per method,
 // "Try all" helpers, presets and the recipe as one plain sentence.
 
+import { formatCount } from '../../../format';
+
 export type Unit = 'page' | 'paragraph' | 'line' | 'sentence' | 'word' | 'letter' | 'ignore';
 export type Take = { kind: 'word' } | { kind: 'firstLetter' } | { kind: 'lastLetter' } | { kind: 'nth'; n: number };
 export type Split =
@@ -463,11 +465,36 @@ export function parseCodes(text: string): Code[] {
     .map((t) => ({ text: t }));
 }
 
-/** What an import of chat lines found: the codes, and how many lines held one. */
+/** What to take from pasted chat lines. */
+export interface ChatOptions {
+  /** Keep the number before the colon ("99: 123456" → 99:123456, its first part) instead of dropping it. */
+  label: boolean;
+  /** Also take nine-digit numbers that stand alone on a line. */
+  numbers: boolean;
+  /** Also take numbers from lines that are neither codes nor the gem's own lines. */
+  other: boolean;
+  /** Each code once, in the order first seen (the gem prints the same code again on every trigger). */
+  once: boolean;
+}
+export const CHAT_DEFAULTS: ChatOptions = { label: false, numbers: false, other: false, once: true };
+
+/** What an import of chat lines found. */
 export interface ChatImport {
   codes: Code[];
+  /** Lines that weren't blank. */
   lines: number;
-  withCodes: number;
+  /** Lines holding a code in the gem's "number: digits" form. */
+  codeLines: number;
+  /** Lines that are a nine-digit number alone. */
+  numberLines: number;
+  /** The gem's own lines without a number (Activated, Deactivated, Moo). */
+  gemLines: number;
+  /** Other lines holding a digit. */
+  otherLines: number;
+  /** The numbers seen before the colon of code lines, each once. */
+  labels: string[];
+  /** Codes left out because they were already taken. */
+  repeats: number;
 }
 
 // A time at the start of a chat line: [12:34], 12:34:56, (9:05 PM).
@@ -476,32 +503,88 @@ const CHAT_TIME = /^\s*[[(]?\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AaPp][Mm])?[\])]?\s*/
 const CHAT_TAG = /^\s*\[[^\]]{1,40}\]\s*/;
 // A speaker before a colon: "Name:", "Name#1234:", "From Name:". Only taken when the rest still has text.
 const CHAT_SPEAKER = /^\s*(?:from\s+|to\s+)?[^\s:]{1,32}(?:#\d{3,6})?\s*:\s+/i;
+// The gem's code form, "{label}: {value}": a short number, a colon, then four or more digits.
+const CHAT_CODE = /(?:^|[^\w:])(\d{1,4})\s*:\s*(\d{4,})(?![\w:])/g;
+// A nine-digit number alone on its line.
+const CHAT_NUMBER = /^\D*?\b(\d{9})\b\D*$/;
+// The gem's lines with no number in them.
+const CHAT_GEM_LINE = /chat gem (?:de)?activated|^\W*m(?:o){2,}\W*$/i;
+
+/** The start of a chat line with its time, bracketed tags and speaker removed. */
+function chatBody(raw: string): string {
+  let line = raw;
+  for (let i = 0; i < 4; i++) {
+    const next = line.replace(CHAT_TIME, '').replace(CHAT_TAG, '');
+    if (next === line) break;
+    line = next;
+  }
+  const who = CHAT_SPEAKER.exec(line);
+  // a name, not a code's label ("99: 123456")
+  if (who && !/^[\s\d.,/|-]+:\s+$/.test(who[0]) && line.slice(who[0].length).trim()) line = line.slice(who[0].length);
+  return line;
+}
 
 /**
- * Codes from pasted or saved chat lines, such as what the Chat Gem says: the time, bracketed tags and the
- * speaker's name are dropped from the start of each line, then every piece holding a digit is a code.
+ * Codes from pasted or saved chat lines, such as what the Chat Gem prints. The gem's codes come as
+ * "label: digits"; its other lines are the nine-digit numbers and a few fixed messages. The time, bracketed tags
+ * and the speaker's name are dropped from the start of each line first.
  */
-export function chatCodes(text: string): ChatImport {
+export function chatCodes(text: string, options: ChatOptions = CHAT_DEFAULTS): ChatImport {
   const out: Code[] = [];
-  let lines = 0;
-  let withCodes = 0;
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  const r: ChatImport = { codes: out, lines: 0, codeLines: 0, numberLines: 0, gemLines: 0, otherLines: 0, labels, repeats: 0 };
+  const take = (code: string) => {
+    if (options.once && seen.has(code)) {
+      r.repeats++;
+      return;
+    }
+    seen.add(code);
+    out.push({ text: code });
+  };
   for (const raw of text.split(/\r?\n/)) {
     if (!raw.trim()) continue;
-    lines++;
-    let line = raw;
-    for (let i = 0; i < 4; i++) {
-      const next = line.replace(CHAT_TIME, '').replace(CHAT_TAG, '');
-      if (next === line) break;
-      line = next;
+    r.lines++;
+    const line = chatBody(raw);
+    const codes = [...line.matchAll(CHAT_CODE)];
+    if (codes.length) {
+      r.codeLines++;
+      for (const m of codes) {
+        if (!labels.includes(m[1])) labels.push(m[1]);
+        take(options.label ? `${m[1]}:${m[2]}` : m[2]);
+      }
+      continue;
     }
-    const who = CHAT_SPEAKER.exec(line);
-    // a name, not a code followed by a colon ("12-3-4: …")
-    if (who && !/^[\s\d.,/|-]+:\s+$/.test(who[0]) && line.slice(who[0].length).trim()) line = line.slice(who[0].length);
-    const codes = parseCodes(line.replace(/[^\w\s,;.:/|-]/g, ' ')).map((c) => ({ text: c.text.replace(/^\W+|\W+$/g, '') }));
-    if (codes.length) withCodes++;
-    out.push(...codes);
+    const number = CHAT_NUMBER.exec(line);
+    if (number) {
+      r.numberLines++;
+      if (options.numbers) take(number[1]);
+      continue;
+    }
+    if (CHAT_GEM_LINE.test(line)) {
+      r.gemLines++;
+      continue;
+    }
+    const pieces = parseCodes(line.replace(/[^\w\s,;.:/|-]/g, ' ')).map((c) => c.text.replace(/^\W+|\W+$/g, '')).filter(Boolean);
+    if (!pieces.length) continue;
+    r.otherLines++;
+    if (options.other) pieces.forEach(take);
   }
-  return { codes: out, lines, withCodes };
+  return r;
+}
+
+/** What an import found, in one sentence. */
+export function chatSummary(f: ChatImport, o: ChatOptions): string {
+  if (f.lines === 0) return 'Nothing pasted yet.';
+  const n = (count: number, one: string, many = `${one}s`) => `${formatCount(count)} ${count === 1 ? one : many}`;
+  const parts: string[] = [];
+  if (f.codeLines) parts.push(`${n(f.codeLines, 'code line')}${f.repeats ? ` (${n(f.repeats, 'repeat')} left out)` : ''}`);
+  if (f.numberLines) parts.push(`${n(f.numberLines, 'nine-digit number')}${o.numbers ? '' : ' left out'}`);
+  if (f.gemLines) parts.push(n(f.gemLines, 'gem line') + ' with no number');
+  if (f.otherLines) parts.push(`${n(f.otherLines, 'other line')} with digits${o.other ? '' : ' left out'}`);
+  const head = `${n(f.codes.length, 'code')} from ${n(f.lines, 'line')}`;
+  const list = f.codes.length ? `: ${f.codes.slice(0, 8).map((c) => c.text).join(' ')}${f.codes.length > 8 ? ' …' : ''}` : '';
+  return `${head}${parts.length ? ` (${parts.join(', ')})` : ''}${list}`;
 }
 
 /** The parts of one code under a split (same rules as the engine). */
