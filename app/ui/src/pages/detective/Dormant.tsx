@@ -8,6 +8,7 @@ import {
   Caption1,
   Dropdown,
   Input,
+  mergeClasses,
   Option,
   Spinner,
   Switch,
@@ -254,13 +255,13 @@ export function Dormant({
                   : 'Nothing here.'}
               </Caption1>
             ) : (
-              <StackTable className={styles.table}>
+              <StackTable className={mergeClasses(styles.table, styles.fixed)}>
                 <thead>
                   <tr>
-                    <th className={styles.th}>What</th>
-                    <th className={styles.th}>Where</th>
-                    <th className={styles.th}>Waits on</th>
-                    <th className={styles.th}>Why this verdict</th>
+                    <th className={styles.th} style={{ width: '24%' }}>What</th>
+                    <th className={styles.th} style={{ width: '22%' }}>Where</th>
+                    <th className={styles.th} style={{ width: '32%' }}>Waits on</th>
+                    <th className={styles.th} style={{ width: '22%' }}>Why this verdict</th>
                   </tr>
                 </thead>
                 <tbody>

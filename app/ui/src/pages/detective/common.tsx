@@ -18,6 +18,8 @@ export const useToolStyles = makeStyles({
   about: { maxWidth: '820px' },
   mono: { fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200 },
   table: { width: '100%', borderCollapse: 'collapse' },
+  // columns keep the widths their headers set, so one long name wraps in its cell instead of widening the table
+  fixed: { tableLayout: 'fixed' },
   th: {
     textAlign: 'left',
     fontWeight: tokens.fontWeightSemibold,
