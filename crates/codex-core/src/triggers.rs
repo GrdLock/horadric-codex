@@ -4,7 +4,7 @@
 //! light rows kept in memory; only the listed page is rendered in full, re-reading just its quest files.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
 use rayon::prelude::*;
@@ -231,7 +231,14 @@ fn rows_of(quest: i64, name: &Arc<str>, relpath: &Arc<str>, doc: &Value) -> Vec<
 
 type Built = (usize, Arc<Vec<Raw>>);
 
-static CACHE: LazyLock<Mutex<HashMap<String, Built>>> = LazyLock::new(Default::default);
+/// The census of the most recent indexes, newest first (a re-indexed build replaces its old entry).
+static CACHE: Mutex<Vec<(String, Built)>> = Mutex::new(Vec::new());
+const CACHE_KEEP: usize = 4;
+
+fn cache() -> std::sync::MutexGuard<'static, Vec<(String, Built)>> {
+    // a panic while holding the lock leaves a usable list (entries are inserted whole)
+    CACHE.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Every callback of a build (cached per index and its `indexed_at`).
 fn all_rows(conn: &Connection, src: &Source) -> Result<Built> {
@@ -241,9 +248,12 @@ fn all_rows(conn: &Connection, src: &Source) -> Result<Built> {
         schema::get_meta(conn, "indexed_at")?.unwrap_or_default()
     );
     if !key.starts_with('|')
-        && let Some(hit) = CACHE.lock().expect("trigger cache").get(&key)
+        && let Some(hit) = cache()
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, b)| b.clone())
     {
-        return Ok(hit.clone());
+        return Ok(hit);
     }
     let files: Vec<(i64, String, String, i64)> = conn
         .prepare(
@@ -275,29 +285,49 @@ fn all_rows(conn: &Connection, src: &Source) -> Result<Built> {
     );
     let built: Built = (quests, Arc::new(rows));
     if !key.starts_with('|') {
-        let mut cache = CACHE.lock().expect("trigger cache");
-        if cache.len() >= 4 {
-            cache.clear();
-        }
-        cache.insert(key, built.clone());
+        let path = key.rsplit_once('|').map_or("", |(p, _)| p).to_owned();
+        let mut cache = cache();
+        cache.retain(|(k, _)| k.rsplit_once('|').map_or("", |(p, _)| p) != path);
+        cache.insert(0, (key, built.clone()));
+        cache.truncate(CACHE_KEEP);
     }
     Ok(built)
 }
 
-fn matches_text(raw: &Raw, q: &TriggerQuery) -> bool {
-    let has = |hay: &str, needle: &str| hay.to_lowercase().contains(&needle.to_lowercase());
-    if let Some(p) = q.param.as_deref().map(str::trim).filter(|p| !p.is_empty())
-        && !has(&raw.param, p)
-        && !raw.condition.as_deref().is_some_and(|c| has(c, p))
-    {
-        return false;
+/// The query's text filters, lowercased once (not again for every callback).
+struct TextFilter {
+    param: Option<String>,
+    quest: Option<String>,
+}
+
+impl TextFilter {
+    fn new(q: &TriggerQuery) -> TextFilter {
+        let prep = |s: Option<&str>| {
+            s.map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_lowercase)
+        };
+        TextFilter {
+            param: prep(q.param.as_deref()),
+            quest: prep(q.quest.as_deref()),
+        }
     }
-    if let Some(t) = q.quest.as_deref().map(str::trim).filter(|t| !t.is_empty())
-        && !(has(&raw.quest_name, t) || raw.quest.to_string() == t)
-    {
-        return false;
+
+    fn matches(&self, raw: &Raw) -> bool {
+        let has = |hay: &str, needle: &str| hay.to_lowercase().contains(needle);
+        if let Some(p) = &self.param
+            && !has(&raw.param, p)
+            && !raw.condition.as_deref().is_some_and(|c| has(c, p))
+        {
+            return false;
+        }
+        if let Some(t) = &self.quest
+            && !(has(&raw.quest_name, t) || raw.quest.to_string() == *t)
+        {
+            return false;
+        }
+        true
     }
-    true
 }
 
 type Key = (i64, i64, i64, i64);
@@ -315,6 +345,7 @@ pub fn census(
     vs: Option<(&Connection, &Source)>,
 ) -> Result<Census> {
     let (quests, rows) = all_rows(conn, src)?;
+    let text = TextFilter::new(q);
     let older: Option<HashMap<Key, u64>> = match vs {
         Some((c, s)) => Some(
             all_rows(c, s)?
@@ -343,7 +374,7 @@ pub fn census(
                     .filter(|r| {
                         !now.contains(&key_of(r))
                             && (q.events.is_empty() || q.events.contains(&r.event))
-                            && matches_text(r, q)
+                            && text.matches(r)
                     })
                     .count(),
             )
@@ -352,7 +383,7 @@ pub fn census(
     };
     let picked: Vec<(&Raw, Option<&'static str>)> = rows
         .iter()
-        .filter(|r| matches_text(r, q))
+        .filter(|r| text.matches(r))
         .filter_map(|r| {
             let c = change(r);
             (older.is_none() || c.is_some()).then_some((r, c))
