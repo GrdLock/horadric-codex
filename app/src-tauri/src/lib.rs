@@ -1882,6 +1882,23 @@ async fn detective_dormant(
     .await
 }
 
+/// Builds the build's name links in the background (the top bar picked it), so its first graph or Referenced by
+/// doesn't wait for them. Returns at once; a failure is only logged.
+#[tauri::command]
+fn warm_build(build_id: String) {
+    std::thread::spawn(move || {
+        let warm = || -> anyhow::Result<()> {
+            let (conn, _) = open_build(&build_id).map_err(anyhow::Error::msg)?;
+            let rules = codex_core::dungeon::LinkRules::load(paths::app_data_dir().as_deref())?;
+            codex_core::implied::cached(&conn, rules)?;
+            Ok(())
+        };
+        if let Err(e) = warm() {
+            log::debug!(target: "graph", "no warm-up for {build_id}: {e:#}");
+        }
+    });
+}
+
 /// Files tied to this one only by matching names (Referenced by → Also linked by name).
 #[tauri::command]
 async fn entity_implied(
@@ -2698,6 +2715,7 @@ pub fn run() {
             update::update_install,
             update::open_community,
             list_builds,
+            warm_build,
             inspect_folder,
             start_index,
             index_target,

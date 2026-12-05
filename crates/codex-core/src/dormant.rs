@@ -508,9 +508,11 @@ fn overall(gates: &[Gate]) -> (Verdict, Vec<String>) {
 fn gated_sets(conn: &Connection) -> Result<Vec<(i64, String, i64)>> {
     Ok(conn
         .prepare(
-            "SELECT DISTINCT f.sno, f.relpath, f.size FROM sno_ref r JOIN path p ON p.id = r.path
-             JOIN file f ON f.id = r.src JOIN grp g ON g.id = f.grp
-             WHERE g.name = 'MarkerSet' AND p.path LIKE '.tMarkerSet[].%Condition'",
+            // from the marker sets into their references (by the primary key): starting from sno_ref scanned every
+            // reference of the build (2.3 s → 0.5 s on 3.3.0)
+            "SELECT DISTINCT f.sno, f.relpath, f.size FROM file f CROSS JOIN sno_ref r ON r.src = f.id
+             WHERE f.grp = (SELECT id FROM grp WHERE name = 'MarkerSet')
+               AND r.path IN (SELECT id FROM path WHERE path LIKE '.tMarkerSet[].%Condition')",
         )?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?)

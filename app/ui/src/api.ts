@@ -176,6 +176,12 @@ export async function listBuilds(): Promise<BuildRow[]> {
   return invoke<BuildRow[]>('list_builds');
 }
 
+/** Lets the app prepare a build's name links in the background (returns at once). */
+export async function warmBuild(buildId: string): Promise<void> {
+  if (!inTauri()) return;
+  await invoke('warm_build', { buildId });
+}
+
 /** Opens the folder picker. Returns null when cancelled. */
 export async function pickFolder(): Promise<string | null> {
   requireTauri();

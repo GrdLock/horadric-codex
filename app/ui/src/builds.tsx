@@ -5,6 +5,7 @@ import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-quer
 import {
   listBuilds,
   onIndexEvent,
+  warmBuild,
   onSnapshotEvent,
   type BuildRow,
   type IndexEvent,
@@ -137,6 +138,13 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
     const usable = builds.filter(isSearchable);
     return usable.find((b) => b.id === selectedId) ?? usable[0] ?? null;
   }, [builds, selectedId]);
+
+  // the picked build's name links are built in the background, so its first graph opens without that wait
+  const selectedKey = selected ? `${selected.id}|${selected.indexedAt}` : null;
+  useEffect(() => {
+    if (!selectedKey) return;
+    void warmBuild(selectedKey.split('|')[0]).catch(() => undefined);
+  }, [selectedKey]);
 
   const select = useCallback((id: string) => {
     setSelectedId(id);

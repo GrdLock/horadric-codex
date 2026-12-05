@@ -188,6 +188,16 @@ impl ImpliedMap {
 
 type CacheKey = (String, Option<String>);
 static CACHE: Mutex<Vec<(CacheKey, Arc<ImpliedMap>)>> = Mutex::new(Vec::new());
+/// Held while a map is built, so a second caller (a graph opened during the warm-up) waits for it instead of building
+/// the same map again.
+static BUILDING: Mutex<()> = Mutex::new(());
+
+fn cached_hit(key: &CacheKey) -> Option<Arc<ImpliedMap>> {
+    CACHE
+        .lock()
+        .ok()
+        .and_then(|c| c.iter().find(|(k, _)| k == key).map(|(_, m)| m.clone()))
+}
 
 /// The map of this index, built on first use and kept for the two most recent indexes.
 pub fn cached(conn: &Connection, rules: LinkRules) -> Result<Arc<ImpliedMap>> {
@@ -195,11 +205,11 @@ pub fn cached(conn: &Connection, rules: LinkRules) -> Result<Arc<ImpliedMap>> {
         conn.path().unwrap_or_default().to_string(),
         schema::get_meta(conn, "indexed_at")?,
     );
-    if let Some(hit) = CACHE
-        .lock()
-        .ok()
-        .and_then(|c| c.iter().find(|(k, _)| *k == key).map(|(_, m)| m.clone()))
-    {
+    if let Some(hit) = cached_hit(&key) {
+        return Ok(hit);
+    }
+    let _building = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(hit) = cached_hit(&key) {
         return Ok(hit);
     }
     let map = Arc::new(ImpliedMap::build(conn, rules)?);

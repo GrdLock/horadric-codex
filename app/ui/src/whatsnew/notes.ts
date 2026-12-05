@@ -37,6 +37,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     ],
     improved: [
       'The window opens larger (most of the screen, or maximized on a small one) and comes back where you left it: size, position and maximized.',
+      'Dormant interactables opens faster, and the first graph of a build no longer waits for its name links (they are prepared in the background once the build is picked).',
       'Map coverage and the Dungeon view open much faster: a slow lookup over every reference now starts from the worlds.',
       'Compares redo their field diffs on their own after the noise rules change.',
       'Removing a build also removes its compares, map cache and install choice; its saved graph layouts only if you ask.',
