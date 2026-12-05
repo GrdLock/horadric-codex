@@ -36,6 +36,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       'Graph → Name links: dashed links between files tied only by their names (a world and its layer marker sets, a file and its string list, a conversation and its voice lines), each saying why; also listed under Referenced by.',
     ],
     improved: [
+      'The window opens larger (most of the screen, or maximized on a small one) and comes back where you left it: size, position and maximized.',
       'Map coverage and the Dungeon view open much faster: a slow lookup over every reference now starts from the worlds.',
       'Compares redo their field diffs on their own after the noise rules change.',
       'Removing a build also removes its compares, map cache and install choice; its saved graph layouts only if you ask.',

@@ -36,6 +36,7 @@ mod jobslot;
 mod map;
 mod quit;
 mod update;
+mod winstate;
 
 pub(crate) type CmdResult<T> = Result<T, String>;
 
@@ -2648,6 +2649,7 @@ pub fn run() {
             activity::attach(app.handle().clone());
             startup_lines();
             if let Some(window) = app.get_webview_window("main") {
+                winstate::restore(&window);
                 std::thread::spawn(move || {
                     std::thread::sleep(SHOW_WINDOW_FALLBACK);
                     if !window.is_visible().unwrap_or(true) {
@@ -2659,15 +2661,22 @@ pub fn run() {
             }
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event
-                && !quit::allow_close(window.app_handle())
-            {
-                api.prevent_close();
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
+                if !quit::allow_close(window.app_handle()) {
+                    api.prevent_close();
+                }
             }
+            tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_)
+                if window.label() == "main" =>
+            {
+                winstate::note(window);
+            }
+            _ => {}
         })
         .plugin(tauri_plugin_dialog::init())
         .manage(Jobs::default())
+        .manage(winstate::Track::default())
         .manage(update::UpdateDownload::default())
         .manage(SnapJobs::default())
         .manage(getdata::GitJob::default())
@@ -2855,6 +2864,11 @@ pub fn run() {
             map::texture_image,
             map::texture_frames
         ])
-        .run(tauri::generate_context!())
-        .expect("Horadric Codex failed to start");
+        .build(tauri::generate_context!())
+        .expect("Horadric Codex failed to start")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                winstate::save(app);
+            }
+        });
 }

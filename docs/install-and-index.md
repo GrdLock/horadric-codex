@@ -24,6 +24,10 @@ and run it.
 **SmartScreen.** The installer isn't code-signed, so Windows SmartScreen may say "Windows protected your PC". Choose
 **More info**, then **Run anyway**.
 
+The first time, the window opens at most of the screen (maximized on a small screen). After that it opens where you
+left it: same size, same place, maximized or not. If that spot is on a monitor that's no longer there, it opens at the
+first-time size again.
+
 ## Updating
 
 When a newer version is out, **Update available** appears above **Settings**.

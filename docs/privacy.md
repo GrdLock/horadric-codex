@@ -11,7 +11,8 @@ while the game or Battle.net is running, and nothing is decrypted.
 ## What it writes
 
 Everything it writes goes to `%LOCALAPPDATA%\HoradricCodex`: indexes, snapshots, comparison results, notebooks,
-saved graph layouts, watch lists, tripwires, your enum names, the install chosen for each build, and logs.
+saved graph layouts, watch lists, tripwires, your enum names, the install chosen for each build, the window's size
+and position (`window.json`), and logs.
 
 There are two exceptions:
 
