@@ -156,7 +156,7 @@ export const FEATURE_TOPICS: Record<string, HelpTopic> = {
     title: 'Map: an area',
     looking: [
       'The tiles around one spot (or one [[scene]]) with everything placed on them, in 2D or 3D.',
-      'On the left, the [[layer|layers]] and [[markerset|marker sets]] of the area, each with a switch.',
+      'In the panel on the right, the [[layer|layers]] and [[markerset|marker sets]] of the area, each with a switch.',
     ],
     can: [
       'Turn layers and marker sets on and off; some only show under a [[condition]].',

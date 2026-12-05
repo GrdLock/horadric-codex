@@ -226,6 +226,8 @@ const useStyles = makeStyles({
     flexDirection: 'column',
     gap: '14px',
     padding: '12px',
+    // a full panel scrolls; without this its rows would shrink into each other instead
+    '& > *': { flexShrink: 0 },
     borderRadius: tokens.borderRadiusLarge,
     border: `1px solid ${tokens.colorNeutralStroke2}`,
     backgroundColor: tokens.colorNeutralBackgroundAlpha,
