@@ -347,3 +347,12 @@ export interface PillRect {
 export function inPill(r: PillRect | undefined, x: number, y: number): boolean {
   return r !== undefined && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 }
+
+/** Where a label's text starts: right of its node, or left of it when it would run past the right edge of the view. */
+export function labelX(nodeX: number, nodeSize: number, textWidth: number, viewWidth: number): number {
+  const right = nodeX + nodeSize + 7;
+  if (right + textWidth + 5 <= viewWidth || viewWidth <= 0) return right;
+  const left = nodeX - nodeSize - 7 - textWidth;
+  // a label too long for either side stays where most of it shows
+  return left - 5 >= 0 ? left : Math.max(5, Math.min(right, viewWidth - textWidth - 5));
+}

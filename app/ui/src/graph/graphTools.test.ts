@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { blend, buildSvg, inPill, matchNodes, placeChain, readLayout, sameRequest, separate, type LayoutRequest } from './graphTools';
+import { blend, buildSvg, inPill, labelX, matchNodes, placeChain, readLayout, sameRequest, separate, type LayoutRequest } from './graphTools';
 
 // Invented names (no game content).
 const items = [
@@ -119,5 +119,17 @@ describe('hover card', () => {
     expect(inPill(r, 111, 30)).toBe(false);
     expect(inPill(r, 60, 45)).toBe(false);
     expect(inPill(undefined, 60, 30)).toBe(false);
+  });
+});
+
+describe('labelX', () => {
+  test('puts a label right of its node, or left of it near the right edge', () => {
+    expect(labelX(100, 6, 80, 800)).toBe(113);
+    // 113 + 80 runs past 180: drawn on the left instead
+    expect(labelX(150, 6, 80, 180)).toBe(150 - 6 - 7 - 80);
+    // too long for either side: stays inside the view
+    expect(labelX(40, 6, 300, 320)).toBe(15);
+    // no size known yet: right as before
+    expect(labelX(150, 6, 80, 0)).toBe(163);
   });
 });

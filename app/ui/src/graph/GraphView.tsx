@@ -75,6 +75,7 @@ import {
   blend,
   buildSvg,
   inPill,
+  labelX,
   matchNodes,
   pathText,
   placeChain,
@@ -245,7 +246,7 @@ function labelDrawer(isDark: () => boolean) {
     const size = settings.labelSize;
     ctx.font = `${settings.labelWeight} ${size}px ${settings.labelFont}`;
     const w = ctx.measureText(data.label).width;
-    const x = data.x + data.size + 7;
+    const x = labelX(data.x, data.size, w, ctx.canvas.clientWidth);
     const h = size + 7;
     ctx.fillStyle = dark ? 'rgba(14, 15, 20, 0.74)' : 'rgba(255, 255, 255, 0.86)';
     ctx.beginPath();
