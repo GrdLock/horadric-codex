@@ -56,6 +56,25 @@ export const TECH_SEARCH: Record<string, TechTopic> = {
     ],
   },
 
+  'entity.summary': {
+    source: [
+      'Nothing of its own: each card asks for what another tab reads and shows the start of it. What it is: the group sentence (`groupAbout.ts`), `file.display`, the type name and the `label` rows of its string lists. Logic: `entity_logic`. Placements: the first 5 marker sets (`entity_placements`) plus every global marker. Links: `entity_incoming_groups`, the name links (`implied.rs`) and `entity_outgoing`.',
+    ],
+    links: [
+      'Gated by lists the conditions and locks on the placements shown: global marker conditions by role, marker conditions, the set’s own condition and a lock’s item, each once.',
+      'What links to it counts distinct files per group over every kind of link (SNO, GBID, image, label). What it links to counts distinct target files of SNO links; rows, images and labels are counted apart.',
+    ],
+    rules: [
+      'Text lines: labels containing desc, flavor, tooltip, lore, title, header, summary, text or body first, then the rest, never Name; up to 4, markup removed, cut at 300 characters.',
+      'Groups: the 6 largest, the rest folded into one line. Example targets put art and audio groups last.',
+      'A link to a GameBalance row or a marker opens on Fields instead.',
+    ],
+    limits: [
+      'Gated by covers only the placements shown, not every placement; the Placements tab has them all.',
+      'The group sentence is general: it says what files of that group usually are, not what this one does.',
+    ],
+  },
+
   'entity.fields': {
     source: [
       "The export file itself, from the build folder or its [[snapshot]], kept in a 512 MB cache of recently opened files. Only the link details come from the index.",

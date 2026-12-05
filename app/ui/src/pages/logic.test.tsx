@@ -299,8 +299,8 @@ describe('flow layout', () => {
 });
 
 describe('logic tab', () => {
-  test('a condition opens on its plain-English tree', async () => {
-    renderAt('/entity/test-build/2001');
+  test('a condition shows its plain-English tree', async () => {
+    renderAt('/entity/test-build/2001?tab=logic');
     expect(await screen.findByText('All of')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Logic' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('Torment X')).toBeInTheDocument();
@@ -318,18 +318,23 @@ describe('logic tab', () => {
     expect(api.conditionTrees).toHaveBeenCalledWith('test-build', [2005]);
   });
 
-  test('the Fields tab is still one click away and keeps its URL', async () => {
+  test('the summary shows what a condition tests, and the tabs keep their URL', async () => {
     const router = renderAt('/entity/test-build/2001');
-    await screen.findByText('All of');
+    const tests = await screen.findByRole('region', { name: 'What it tests' });
+    expect(await within(tests).findByText('All of')).toBeInTheDocument();
+    expect(within(tests).getByText('Torment X')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Fields' }));
     expect(router.state.location.search).toEqual({ tab: 'fields' });
     fireEvent.keyDown(window, { key: 'c' });
-    expect(await screen.findByText('All of')).toBeInTheDocument();
+    expect(await screen.findByText(/No template yet for TestMadeUpSubcondition/)).toBeInTheDocument();
+    expect(router.state.location.search).toEqual({ tab: 'logic' });
+    fireEvent.keyDown(window, { key: 'a' });
+    expect(await screen.findByRole('region', { name: 'What it tests' })).toBeInTheDocument();
     expect(router.state.location.search).toEqual({});
   });
 
   test('a quest shows its phases, links and objectives', async () => {
-    renderAt('/entity/test-build/2002');
+    renderAt('/entity/test-build/2002?tab=logic');
     const start = await screen.findByRole('region', { name: 'Phase 3' });
     expect(screen.getByRole('tab', { name: 'Quest flow' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('img', { name: 'Phases and the links between them' })).toBeInTheDocument();

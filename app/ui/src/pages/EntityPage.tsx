@@ -63,6 +63,7 @@ import { fileBlock } from '../notebooks/blocks';
 import { nameOf } from '../names';
 import { HelpButton } from '../help/HelpButton';
 import { entityKind } from '../help/topics';
+import { SummaryView } from './entity/SummaryView';
 
 // sigma needs WebGL; load it only when the graph tab opens (and never in jsdom tests).
 const GraphView = lazy(() => import('../graph/GraphView'));
@@ -70,7 +71,7 @@ const GraphView = lazy(() => import('../graph/GraphView'));
 /** Groups whose files can have versions (markers on one spot picked by condition). */
 const VERSION_GROUPS = new Set(['MarkerSet', 'Actor']);
 
-export const ENTITY_TABS = ['fields', 'refs', 'in', 'strings', 'logic', 'places', 'versions', 'unusual', 'model', 'history', 'raw', 'graph'] as const;
+export const ENTITY_TABS = ['summary', 'fields', 'refs', 'in', 'strings', 'logic', 'places', 'versions', 'unusual', 'model', 'history', 'raw', 'graph'] as const;
 export type EntityTab = (typeof ENTITY_TABS)[number];
 
 export interface EntitySearch {
@@ -84,6 +85,7 @@ export interface EntitySearch {
 }
 
 const TAB_LABEL: Record<EntityTab, string> = {
+  summary: 'Summary',
   fields: 'Fields',
   refs: 'References',
   in: 'Referenced by',
@@ -100,6 +102,7 @@ const TAB_LABEL: Record<EntityTab, string> = {
 
 /** Single-key shortcuts for the tabs (shown in the shortcuts dialog). */
 export const TAB_KEYS: Record<string, EntityTab> = {
+  a: 'summary',
   f: 'fields',
   o: 'refs',
   i: 'in',
@@ -113,7 +116,7 @@ export const TAB_KEYS: Record<string, EntityTab> = {
 };
 
 /** Tabs that work for files whose contents aren't in the export (encrypted, not exported, missing). */
-const WITHOUT_FILE = new Set<EntityTab>(['in', 'places', 'history', 'graph']);
+const WITHOUT_FILE = new Set<EntityTab>(['summary', 'in', 'places', 'history', 'graph']);
 
 const useStyles = makeStyles({
   page: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, gap: '12px' },
@@ -192,9 +195,8 @@ export function EntityPage() {
   const pinned = useIsPinned(buildId, sno);
   const hasFile = Boolean(header?.file);
   const logicKind = header?.logic ?? null;
-  // Conditions and quests open on their readable form; everything else on its fields.
-  const defaultTab: EntityTab =
-    logicKind === 'condition' || logicKind === 'quest' ? 'logic' : hasFile || !header ? 'fields' : 'in';
+  // Files open on their summary; a link to a row or marker opens the fields at it.
+  const defaultTab: EntityTab = search.row !== undefined || search.marker !== undefined ? 'fields' : 'summary';
   const available = (t: EntityTab) =>
     t === 'logic'
       ? logicKind !== null
@@ -305,7 +307,8 @@ export function EntityPage() {
   const tabs = ENTITY_TABS.filter(available);
 
   let body;
-  if (tab === 'fields' && file) {
+  if (tab === 'summary') body = <SummaryView buildId={buildId} header={header} onOpen={open} onTab={(t) => setTab(t, at)} />;
+  else if (tab === 'fields' && file) {
     body = (
       <>
         <div className={styles.toolbar} data-help="entity-fields-toolbar">

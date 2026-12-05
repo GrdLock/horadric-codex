@@ -349,6 +349,23 @@ export const CORE_TOPICS: Record<string, HelpTopic> = {
   },
 
   // ---- file page tabs ----
+  'entity.summary': {
+    title: 'File: Summary',
+    looking: [
+      'This [[file]] at a glance: what it is, what its text says, its logic in short, where it is placed and what links to it.',
+      'Each card shows the first few items of a longer list.',
+    ],
+    can: [
+      'Click a chip to open that file.',
+      'Use the button in a card’s corner to open the tab with the whole list.',
+      'Press A to come back here from any tab.',
+    ],
+    tells: [
+      'Whether the file is used, placed or gated, before you read its fields.',
+      'Which tab to open next.',
+    ],
+    tryThis: { text: 'Click the button in the corner of a card to see its whole list.', target: 'entity-summary-cards' },
+  },
   'entity.fields': {
     title: 'File: Fields',
     looking: [

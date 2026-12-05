@@ -18,7 +18,7 @@ const SHORTCUTS: [keys: string, action: string][] = [
   ['J / K, ↑ / ↓', 'Move through search results and the field tree'],
   ['Enter', 'Open the selected result or reference; expand or collapse a field'],
   ['← / →', 'Collapse / expand the selected field'],
-  ['F, O, I, S, C, L, R, G', 'On a file: Fields, References, Referenced by, Strings, Logic, Placements, Raw, Graph'],
+  ['A, F, O, I, S, C, L, R, G', 'On a file: Summary, Fields, References, Referenced by, Strings, Logic, Placements, Raw, Graph'],
   ['P', 'Pin or unpin the open file'],
   ['Double-click', 'In a graph: expand or collapse a node'],
 ];

@@ -27,6 +27,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       'Area history: what changed at one place, build by build (a marker set or scene on its History tab, or the area on the map): markers added, removed or moved, or "no change".',
       'Map → Your pins: put your own list of places on the map from pasted rows or a CSV file (strongholds, waypoints, places, actors, files or coordinates), review what matched, colour, label or connect pins by a column, and export or import a layer.',
       `Map → What's near this?: everything placed around a spot on every layer (off ones too), with distance, height, layer and gates, a small plot, and what lies along the object's facing line. Also on placement rows.`,
+      'File page → Summary, the tab files now open on: what the file is and what its text says, its logic in short, where it’s placed and what gates it, and what links to it and from it, each with a button to the full list (A).',
       'File page → Unusual tab: what sets a file apart, as cards: fields few files of its group fill in, words almost no other text uses, and lists sized unlike its closest siblings.',
       'File page → Versions tab: books, signs, doors and portals that stand on one spot under different conditions, side by side with the rule that picks each one and its full text.',
       'Textures → Captures: record which version of every texture your install holds and compare two captures after a patch: what changed, was added or removed, with swipe, blink and side-by-side views and the changed parts outlined.',

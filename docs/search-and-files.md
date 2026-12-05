@@ -22,6 +22,7 @@ Opening a file shows its group, SNO ID and display name, and a set of tabs:
 
 | Tab | What it shows |
 |---|---|
+| **Summary** | The tab a file opens on: what it is and what its text says, its logic in short, where it's placed and what gates it there, and what links to it and from it. Each card shows the first few items and has a button to the tab with the whole list. |
 | **Fields** | The file as a tree. References to other files are chips you can click. A chip also tells you when its target is encrypted, replaced, not exported or missing. |
 | **References** | Everything this file points at. |
 | **Referenced by** | Everything that points at this file, grouped by group and by the field that holds the reference. Below, **Also linked by name** lists files tied to it only by their names (see [Name links](graph.md#name-links)). |
@@ -34,7 +35,8 @@ Opening a file shows its group, SNO ID and display name, and a set of tabs:
 | **Raw** | The JSON exactly as exported. |
 | **Graph** | A reference graph starting from this file (see [The graph](graph.md)). |
 
-The Logic tab appears only on files that have logic, and Versions only on marker sets and actors. Alt+← and Alt+→
+A link to a GameBalance row or a marker opens on Fields at that row or marker instead. The Logic tab appears only on
+files that have logic, and Versions only on marker sets and actors. Alt+← and Alt+→
 (or the mouse side buttons) go back and forward, and **P** pins the file to Home.
 
 ### Versions
@@ -93,5 +95,5 @@ Press **?** in the app for the full list. The most useful:
 | Ctrl+1 … Ctrl+9 | Switch section |
 | Alt+← / Alt+→ | Back / forward |
 | J / K or ↑ / ↓, Enter | Move through results and open one |
-| F, O, I, S, C, L, R, G | On a file: Fields, References, Referenced by, Strings, Logic, Placements, Raw, Graph |
+| A, F, O, I, S, C, L, R, G | On a file: Summary, Fields, References, Referenced by, Strings, Logic, Placements, Raw, Graph |
 | P | Pin the open file |

@@ -132,8 +132,42 @@ afterEach(() => {
 });
 
 describe('entity page', () => {
+  test('opens on the summary: what it is, what it says, where it is placed and what links to it', async () => {
+    vi.mocked(api.entityStrings).mockResolvedValue([
+      {
+        list: { id: 2, sno: 1002, group: 'StringList', name: 'Item_Test_Lantern_01', display: null },
+        rows: [
+          { label: 'Name', text: 'Glow Lantern', hash: 1 },
+          { label: 'Flavor', text: 'It hums {c_gold}softly{/c}.', hash: 2 },
+        ],
+      },
+    ]);
+    const router = renderAt('/entity/test-build/1001');
+    expect(await screen.findByRole('heading', { name: 'Glow Lantern' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Summary' })).toHaveAttribute('aria-selected', 'true');
+    const what = screen.getByRole('region', { name: 'What it is' });
+    expect(within(what).getByText(/An item: gear/)).toBeInTheDocument();
+    expect(await within(what).findByText('It hums softly.')).toBeInTheDocument();
+
+    const placed = screen.getByRole('region', { name: 'Where it’s placed' });
+    expect(await within(placed).findByText('In 1 marker set and 1 global marker.')).toBeInTheDocument();
+    expect(within(placed).getByRole('button', { name: /Testland/ })).toBeInTheDocument();
+    expect(within(placed).getByText('enabled when')).toBeInTheDocument();
+    expect(api.entityPlacements).toHaveBeenCalledWith('test-build', 1001, 0, 5);
+
+    const linksIn = screen.getByRole('region', { name: 'What links to it' });
+    expect(await within(linksIn).findByText('Quest')).toBeInTheDocument();
+    const linksOut = screen.getByRole('region', { name: 'What it links to' });
+    expect(await within(linksOut).findByRole('button', { name: /Test_Lantern_Actor/ })).toBeInTheDocument();
+    expect(api.jsonChildren).not.toHaveBeenCalled();
+
+    // the corner button opens the whole list
+    fireEvent.click(within(linksIn).getByRole('button', { name: 'Referenced by' }));
+    expect(router.state.location.search).toEqual({ tab: 'in' });
+  });
+
   test('shows the header, the string list and the field tree', async () => {
-    renderAt('/entity/test-build/1001');
+    renderAt('/entity/test-build/1001?tab=fields');
     expect(await screen.findByRole('heading', { name: 'Glow Lantern' })).toBeInTheDocument();
     expect(screen.getByText('Item/Test_Lantern_01')).toBeInTheDocument();
     expect(screen.getByText('ItemDefinition')).toBeInTheDocument();
@@ -186,8 +220,10 @@ describe('entity page', () => {
     renderAt('/entity/test-build/1999');
     expect(await screen.findByRole('heading', { name: 'Test_Secret' })).toBeInTheDocument();
     expect(screen.getByText(/encrypted in this build \(key ABCDEF0123456789\)/)).toBeInTheDocument();
-    expect(screen.getAllByRole('tab')).toHaveLength(4);
-    expect(screen.getByRole('tab', { name: 'Referenced by' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByRole('tab')).toHaveLength(5);
+    expect(screen.getByRole('tab', { name: 'Summary' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByText(/Its contents aren’t in this export/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Referenced by' }));
     expect(screen.getByRole('tab', { name: 'Placements' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'History' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Graph' })).toBeInTheDocument();
