@@ -13,7 +13,8 @@ Pick your build in the switcher at the top, then type in the search box (Ctrl+K 
 - a number that appears in a file
 
 Results are grouped by kind (Files, Display names, Text, GBIDs & hashes, Numbers), and the chips at the top filter
-them. Move with the arrow keys or J/K and press Enter to open one.
+them. In-game names come before parts of file names, and art and audio files (textures, materials, meshes, sounds)
+come last among those, so a word like "cow" shows the cows before the hundreds of cow textures. Move with the arrow keys or J/K and press Enter to open one.
 
 ## Read a file
 

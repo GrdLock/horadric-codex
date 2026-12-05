@@ -182,6 +182,22 @@ fn indexes_resolves_and_searches() {
             .starts_with("Tooltip: Glows \u{2}brightly\u{3}")
     );
 
+    // Name fragments rank art files (the Texture) last; in-game names come before name fragments.
+    let r = search::search(&conn, "test", 50).unwrap();
+    let names: Vec<String> = kinds(&r)
+        .into_iter()
+        .filter(|(k, _)| *k == HitKind::NameContains)
+        .map(|(_, n)| n)
+        .collect();
+    assert!(names.len() > 2, "{names:?}");
+    assert_eq!(names.last().map(String::as_str), Some("Test_Icons"));
+    let r = search::search(&conn, "alpha", 50).unwrap();
+    let order: Vec<HitKind> = r.hits.iter().map(|h| h.kind).collect();
+    let display = order.iter().position(|k| *k == HitKind::Display);
+    let fragment = order.iter().position(|k| *k == HitKind::NameContains);
+    assert!(display.is_some() && fragment.is_some(), "{order:?}");
+    assert!(display < fragment, "{order:?}");
+
     // Server messages, partial GameBalance row names.
     let r = search::search(&conn, "test_sig", 50).unwrap();
     let hit = r

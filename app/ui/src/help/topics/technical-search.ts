@@ -17,7 +17,7 @@ export const TECH_SEARCH: Record<string, TechTopic> = {
     ],
     rules: [
       'Each kind returns at most 200 hits; a kind that reaches the cap is marked as cut.',
-      'Relevance is the backend order per kind: names starting with the query first, then shorter names; text by FTS rank. Several builds interleave by rank.',
+      'Relevance is the backend order: exact names, then in-game names (exact, then starting with the query, then shorter), then name fragments with art and audio groups last (then starting with the query, then shorter); text by FTS rank. Several builds interleave by rank.',
       'Decimals are rounded to 6 significant digits on both sides, so a typed value matches the stored float.',
       'An exact hit (`Group/Name`, an SNO id with a file, a name only one file has, or a GameBalance row whose ×33 GBID hash matches the text) opens directly from the top box.',
       'Field queries list up to 1,000 files by name, 5 matches each. `=` and `contains` with an integer of 2 or more, a decimal or a `Group/Name` narrow the files through `num`, `numf` and `sno_ref` before reading.',

@@ -263,6 +263,19 @@ impl Collector {
     }
 }
 
+/// The art and audio group names as an SQL list (`'Anim','Texture',…`), ranked last among name fragments.
+fn art_list() -> &'static str {
+    static LIST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| {
+        crate::graph::ART_GROUPS
+            .iter()
+            .chain(crate::compare::AUDIO_GROUPS)
+            .map(|g| format!("'{g}'"))
+            .collect::<Vec<_>>()
+            .join(",")
+    })
+}
+
 /// Searches one build. `limit` caps each kind of hit separately.
 pub fn search(conn: &Connection, query: &str, limit: usize) -> Result<Results> {
     search_with(
@@ -385,27 +398,33 @@ pub fn search_with(conn: &Connection, query: &str, opts: &SearchOptions) -> Resu
     )?;
     if q.chars().count() >= 3 {
         let phrase = fts_phrase(q);
-        c.run(
-            conn,
-            HitKind::NameContains,
-            &format!(
-                "SELECT {BRIEF_COLS} FROM fts_name m JOIN file f ON f.id = m.rowid JOIN grp g ON g.id = f.grp
-                 WHERE fts_name MATCH ?1 /*G*/
-                 ORDER BY (f.name LIKE ?3 ESCAPE '\\') DESC, length(f.name), f.name LIMIT ?2"
-            ),
-            params![format!("name : {phrase}"), fetch, like_prefix(q)],
-            false,
-            false,
-        )?;
+        // In-game names before internal-name fragments: a word such as "cow" is part of thousands of art file names
+        // (textures, materials, meshes) but names only a handful of things in the game. Exact names first.
         c.run(
             conn,
             HitKind::Display,
             &format!(
                 "SELECT {BRIEF_COLS} FROM fts_name m JOIN file f ON f.id = m.rowid JOIN grp g ON g.id = f.grp
                  WHERE fts_name MATCH ?1 /*G*/
-                 ORDER BY length(f.display), f.display LIMIT ?2"
+                 ORDER BY (f.display = ?3 COLLATE NOCASE) DESC, (f.display LIKE ?4 ESCAPE '\\') DESC,
+                          length(f.display), f.display LIMIT ?2"
             ),
-            params![format!("display : {phrase}"), fetch],
+            params![format!("display : {phrase}"), fetch, q, like_prefix(q)],
+            false,
+            false,
+        )?;
+        // Art and audio files (textures, materials, meshes, sounds) after everything else.
+        c.run(
+            conn,
+            HitKind::NameContains,
+            &format!(
+                "SELECT {BRIEF_COLS} FROM fts_name m JOIN file f ON f.id = m.rowid JOIN grp g ON g.id = f.grp
+                 WHERE fts_name MATCH ?1 /*G*/
+                 ORDER BY (g.name IN ({ART})) ASC, (f.name LIKE ?3 ESCAPE '\\') DESC, length(f.name), f.name
+                 LIMIT ?2",
+                ART = art_list()
+            ),
+            params![format!("name : {phrase}"), fetch, like_prefix(q)],
             false,
             false,
         )?;

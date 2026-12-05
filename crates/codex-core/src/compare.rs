@@ -41,7 +41,7 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(150);
 const LINE_EVERY: Duration = Duration::from_millis(2000);
 
 /// Audio and effect groups, judged like art (diffed, but left out of the "real changes" list).
-const AUDIO_GROUPS: &[&str] = &["EffectGroup", "Sound", "SoundTable", "wWiseSoundBank"];
+pub(crate) const AUDIO_GROUPS: &[&str] = &["EffectGroup", "Sound", "SoundTable", "wWiseSoundBank"];
 
 pub fn is_art(group: &str) -> bool {
     graph::ART_GROUPS.contains(&group) || AUDIO_GROUPS.contains(&group)
