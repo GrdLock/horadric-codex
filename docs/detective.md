@@ -31,7 +31,8 @@ tripwires changed" while any are. They are saved in `tripwires.json` in the app 
 ## Nearby IDs
 
 **Nearby IDs** lists the SNO ids on either side of one, exported or not. The export has no dates, but files made in
-the same batch get neighbouring ids, so this is the best clue to what was made together.
+the same batch get neighbouring ids, so this is the best clue to what was made together. The list opens scrolled to the id you looked
+up.
 
 - Pick a group to see only its ids.
 - Pick an older build to mark the ids it doesn't know as **New**.

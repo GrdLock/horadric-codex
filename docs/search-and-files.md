@@ -70,6 +70,8 @@ The Logic tab changes with the kind of file:
   visible or usable, and where you arrive. It also lists other markers, quests and conditions that mention the
   world.
 - **Other files** that contain conditions (items, actors, and so on) list them under **Conditions**.
+- A marker opened from a marker set lists its gates: what makes it visible, usable or linked, and any lock. A lock
+  that asks for an item the data doesn't name says so, since there's nothing to link.
 
 ### About the names in these views
 

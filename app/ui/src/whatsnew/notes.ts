@@ -47,7 +47,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     ],
     fixed: [
       'Adding a build under a name another build already uses no longer replaces that build; the dialog asks for another name.',
-      'Fixes for notebooks, refreshing pages after a re-index, a build card vanishing while it re-indexes, table headers and badges on the Detective pages, long names in narrow windows, stopping d4data downloads and field searches, graphs after a theme change, how the app checks folders and saves its settings, and Windows programs the app starts are named by full path.',
+      'Fixes for notebooks, refreshing pages after a re-index, a build card vanishing while it re-indexes, table headers and badges on the Detective pages, Nearby IDs opening scrolled to the id, clearer wording for locks whose item the data doesn’t name, long names in narrow windows, stopping d4data downloads and field searches, graphs after a theme change, how the app checks folders and saves its settings, and Windows programs the app starts are named by full path.',
     ],
   },
   {

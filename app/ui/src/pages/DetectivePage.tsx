@@ -1,7 +1,7 @@
 // Detective tools over the selected build: SNO ids next to one (the export has no timestamps, so neighbouring ids
 // are the best "created around the same time" proxy), every file holding a raw number with the fields holding it,
 // references that point at no exported file, and files nothing references.
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Badge,
   Body1,
@@ -237,6 +237,7 @@ function NeighbourLine({ row, center, onOpen }: { row: NeighbourRow; center: boo
       role={open ? 'button' : undefined}
       tabIndex={open ? 0 : undefined}
       aria-current={center || undefined}
+      data-center={center || undefined}
       className={mergeClasses(styles.row, open && styles.link, center && styles.center)}
       onClick={open}
       onKeyDown={(e) => open && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), open())}
@@ -300,6 +301,13 @@ function NearbyIds({
     placeholderData: (prev) => prev,
   });
   const centerKnown = data?.rows[data.before]?.sno === data?.center;
+  // bring the looked-up id into view (once per lookup, not when more rows load around it)
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const center = data?.center;
+  useEffect(() => {
+    if (center === undefined) return;
+    scrollRef.current?.querySelector('[data-center]')?.scrollIntoView?.({ block: 'center' });
+  }, [center, search.group, vs]);
   return (
     <>
       <div className={styles.tools}>
@@ -360,7 +368,7 @@ function NearbyIds({
           )}
         </div>
       </div>
-      <div className={styles.scroll}>
+      <div className={styles.scroll} ref={scrollRef}>
         {error && <ErrorBar error={error} />}
         {!search.key && <Body1 className={styles.muted}>Type an SNO id or a file name and press Enter.</Body1>}
         {isFetching && !data && <Spinner size="tiny" label="Reading the table of contents…" />}
@@ -379,7 +387,7 @@ function NearbyIds({
                     </div>
                   )}
                   {centerHere && !gap && (
-                    <div className={styles.gap}>
+                    <div className={styles.gap} data-center>
                       <Caption1>{data.center} isn't an id this build knows{search.group ? ` in ${search.group}` : ''}</Caption1>
                     </div>
                   )}
@@ -388,7 +396,7 @@ function NearbyIds({
               );
             })}
             {!centerKnown && data.before === data.rows.length && (
-              <div className={styles.gap}>
+              <div className={styles.gap} data-center>
                 <Caption1>{data.center} isn't an id this build knows{search.group ? ` in ${search.group}` : ''}</Caption1>
               </div>
             )}

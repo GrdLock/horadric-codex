@@ -419,7 +419,7 @@ describe('marker gates', () => {
     expect(within(panel).getByText('linked from')).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: /Test_Sheep/ })).toBeInTheDocument();
     expect(within(panel).getByText('usable when')).toBeInTheDocument();
-    expect(within(panel).getByText(/locked \(1 item needed\)/)).toBeInTheDocument();
+    expect(within(panel).getByText('locked: needs an item the data doesn’t name')).toBeInTheDocument();
     expect(within(panel).getByText('layer Test_Layer')).toBeInTheDocument();
     expect(api.markerGates).toHaveBeenCalledWith('test-build', 1001, 8);
   });

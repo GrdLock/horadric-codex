@@ -60,6 +60,11 @@ describe('id gaps', () => {
 describe('detective page', () => {
   test('lists the ids next to one, marking new and unexported ones', async () => {
     localStorage.setItem('hc.compareBase', 'older-build');
+    const scrolled: Element[] = [];
+    const scroll = vi.fn(function (this: Element) {
+      scrolled.push(this);
+    });
+    Element.prototype.scrollIntoView = scroll;
     vi.mocked(api.detectiveNeighbours).mockResolvedValue({
       center: 9002,
       before: 1,
@@ -76,11 +81,14 @@ describe('detective page', () => {
     expect(screen.getAllByText('New')).toHaveLength(2);
     const center = screen.getByText('Test_Center').closest('[aria-current]');
     expect(center).not.toBeNull();
+    // the looked-up id is scrolled into view
+    await waitFor(() => expect(scrolled).toContain(center));
     // 9003 isn't in the TOC: the gap is shown
     expect(screen.getByText('9003: no file with this id, not in the table of contents')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Test_Before'));
     expect(router.state.location.pathname).toBe('/entity/test-build/9001');
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
 
   test('finds the files holding a number with their fields', async () => {

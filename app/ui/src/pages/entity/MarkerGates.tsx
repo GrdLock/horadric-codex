@@ -41,7 +41,9 @@ type Open = (sno: number, at?: OpenAt) => void;
 
 function lockText(lock: LockInfo): string {
   const n = lock.count > 0 ? lock.count : 1;
-  if (!lock.item) return `locked (${n} item${n === 1 ? '' : 's'} needed${lock.consumed ? ', used up' : ''})`;
+  // the lock asks for an item but the data leaves it unnamed (the server may decide), so there's nothing to link
+  if (!lock.item)
+    return `locked: needs ${n === 1 ? 'an item' : `${n} items`} the data doesn’t name${lock.consumed ? ' (used up)' : ''}`;
   return `locked: needs ${n} ×`;
 }
 
