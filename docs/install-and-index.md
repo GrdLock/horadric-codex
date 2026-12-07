@@ -126,8 +126,8 @@ The app starts in **Dark**. The brush button at the top right, next to the keybo
 first time the app opens, a small note points at it); **Settings → Appearance** has the same choices. **Use Windows
 setting**, **Light** and **Dark** are the plain Windows look on the window's see-through backdrop. **Grimoire** is a
 dark theme in the spirit of the game: charcoal panels in one steel frame on dark stone, one serif typeface (Spectral,
-which ships with the app) with tracked capitals for titles, tabs, buttons and the side menu, steel buttons, and red
-for what's selected. Tables and file contents stay in the plain font, and file names keep their case. On very wide
+which ships with the app) with tracked capitals for titles, tabs, buttons and the menu, steel buttons, and red for
+what's selected. Tables and file contents stay in the plain font, and file names keep their case. On very wide
 windows a faint arcane circle sits beside the content. Its art is drawn for the app (no game images or fonts). Pick
 any other theme to go back.
 
@@ -135,5 +135,13 @@ The title bar is the app's own, so it follows the theme (in Grimoire: a gold nam
 works like the Windows one: drag it to move the window or snap it to a screen edge, double-click it to maximize or
 restore, and drag the window's edges to resize. Hovering over maximize doesn't open Windows 11's snap layouts;
 **Win+Z** does.
+
+### Menu position
+
+The menu sits on the left side by default. **Settings → Appearance → Menu position → Top** puts it in a row across the
+top instead, above the build picker and the search box, so pages get the full width of the window. It works with
+every theme and changes at once. In a narrow window the row first drops the app's name, then shows Settings as an
+icon, and only then moves the last sections into a **More** menu. The keyboard shortcuts and the tours work the same
+in both positions.
 
 Next: [Search and read files](search-and-files.md).

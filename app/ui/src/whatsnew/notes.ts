@@ -19,6 +19,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       'Updates install from inside the app: Update available downloads the new version, checks its signature and installs it when you click.',
       'Settings → Storage lists data kept for builds you removed, with a Remove button for each.',
       'Builds can be renamed (Rename… in a build’s ⋯ menu on Home); compares and saved layouts stay with them.',
+      'The menu can sit in a row across the top instead of on the left (Settings → Appearance → Menu position), in any theme.',
       'Detective → Tripwires: save a fact (a reference count, a field value, a row list, a logic text, a label count, a file) and hear when it stops being true; checked after every index, with an eye button on files, rows and fields.',
       'Detective → Variables: every designer variable with its reset timers and the files that read it, flagging the unread, the rare and the changed.',
       'Detective → Server text: lines in free-standing string lists with how many files use each one, the first build that has it, and filters for no sender, blank templates and new lines.',
