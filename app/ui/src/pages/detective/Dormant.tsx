@@ -264,9 +264,12 @@ export function Dormant({
                     <th className={styles.th} style={{ width: '22%' }}>Why this verdict</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody data-tour="dormant-rows">
                   {data.rows.map((r, i) => (
-                    <tr key={`${r.source}-${r.markerSet?.sno}-${r.nid ?? r.index}-${i}`}>
+                    <tr
+                      key={`${r.source}-${r.markerSet?.sno}-${r.nid ?? r.index}-${i}`}
+                      data-tour-row={r.actor?.group && r.actor.name ? `${r.actor.group}/${r.actor.name}` : undefined}
+                    >
                       <td className={styles.td}>
                         <What row={r} onOpen={onOpen} />
                       </td>

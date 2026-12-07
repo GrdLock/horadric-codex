@@ -38,7 +38,7 @@ export function ToolPicker({ tool, onPick }: { tool: DetectiveTool; onPick: (t: 
           {s.label}
         </Caption1>,
         ...s.tools.map((t) => (
-          <Tab key={t} value={t} className={styles.tab} data-help={`detective-tool-${t}`}>
+          <Tab key={t} value={t} className={styles.tab} data-help={`detective-tool-${t}`} data-tour={`detective-tool-${t}`}>
             <span className={styles.text}>
               <span>{TOOL_INFO[t].label}</span>
               <Caption1 className={styles.hint}>{TOOL_INFO[t].hint}</Caption1>

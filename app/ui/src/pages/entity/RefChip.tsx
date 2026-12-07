@@ -124,6 +124,8 @@ export function RefChip(props: RefChipProps) {
     .filter(Boolean)
     .join(' · ');
   const clickable = sno !== null && onOpen !== undefined;
+  // lets a guided tour point at the chip for one file
+  const tourRow = group && name && kind !== 'label' && kind !== 'image' ? `${group}/${name}` : undefined;
   const open = (event: MouseEvent) => {
     event.stopPropagation();
     if (clickable) {
@@ -145,11 +147,17 @@ export function RefChip(props: RefChipProps) {
     </>
   );
   return clickable ? (
-    <button type="button" className={mergeClasses(styles.chip, styles.link, ghost && styles.ghost)} title={title} onClick={open}>
+    <button
+      type="button"
+      className={mergeClasses(styles.chip, styles.link, ghost && styles.ghost)}
+      title={title}
+      onClick={open}
+      data-tour-row={tourRow}
+    >
       {content}
     </button>
   ) : (
-    <span className={mergeClasses(styles.chip, ghost && styles.ghost)} title={title}>
+    <span className={mergeClasses(styles.chip, ghost && styles.ghost)} title={title} data-tour-row={tourRow}>
       {content}
     </span>
   );

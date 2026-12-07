@@ -50,7 +50,7 @@ export function DungeonCard({ dungeon }: { dungeon: DungeonType }) {
   const { buildId, onOpen } = useLogic();
   const a = dungeon.archetype;
   return (
-    <section aria-label="Dungeon type">
+    <section aria-label="Dungeon type" data-tour="dungeon-card">
       <div className={styles.head}>
         <Subtitle2>Dungeon type</Subtitle2>
         {dungeon.badges.length > 0 && (
@@ -97,7 +97,7 @@ export function DungeonCard({ dungeon }: { dungeon: DungeonType }) {
           </>
         )}
         <span className={styles.label}>Key / sigil lists</span>
-        <span className={styles.list}>
+        <span className={styles.list} data-tour="dungeon-keys">
           {dungeon.keyLists.length === 0 ? (
             <Caption1 className={styles.muted}>
               No key or sigil list (KeyedDungeonTypes arDungeons) includes this world.

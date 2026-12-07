@@ -146,7 +146,7 @@ function FieldRow({ k, v }: { k: string; v: string }) {
 export function ConditionTree({ nodes, depth = 0, nested = false }: { nodes: CondNode[]; depth?: number; nested?: boolean }) {
   const styles = useStyles();
   return (
-    <ul className={nested ? styles.children : styles.list}>
+    <ul className={nested ? styles.children : styles.list} data-tour={nested || depth > 0 ? undefined : 'condition-tree'}>
       {nodes.map((n, i) => (
         <Node key={i} node={n} depth={depth} />
       ))}

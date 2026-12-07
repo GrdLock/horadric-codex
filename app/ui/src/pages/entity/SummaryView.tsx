@@ -93,16 +93,19 @@ function Card({
   title,
   more,
   onMore,
+  tour,
   children,
 }: {
   title: string;
   more?: string;
   onMore?: () => void;
+  /** The card's `data-tour` value. */
+  tour: string;
   children: ReactNode;
 }) {
   const styles = useStyles();
   return (
-    <section className={styles.card} aria-label={title}>
+    <section className={styles.card} aria-label={title} data-tour={tour}>
       <div className={styles.head}>
         <Subtitle2 as="h2">{title}</Subtitle2>
         {more && onMore && (
@@ -179,7 +182,7 @@ function WhatItIs({ buildId, header, onOpen }: { buildId: string; header: Entity
   });
   const lines = tables ? tellingLines(tables) : [];
   return (
-    <Card title="What it is">
+    <Card title="What it is" tour="summary-what">
       <span className={styles.text}>{groupAbout(group)}</span>
       {file?.display && (
         <span className={styles.text}>
@@ -228,7 +231,7 @@ function LogicCard({ buildId, header, onOpen, onTab }: { buildId: string; header
   if (kind === null) return null;
   const title = kind === 'condition' ? 'What it tests' : kind === 'quest' ? 'How the quest runs' : kind === 'world' ? 'How to get in' : 'Its conditions';
   return (
-    <Card title={title} more="Logic" onMore={() => onTab('logic')}>
+    <Card title={title} more="Logic" onMore={() => onTab('logic')} tour="summary-logic">
       {isLoading && <Spinner size="tiny" label="Reading its logic…" />}
       {data && (
         <LogicContext.Provider value={{ buildId, onOpen, showFields: false }}>
@@ -335,7 +338,7 @@ function WherePlaced({ buildId, sno, onOpen, onTab }: { buildId: string; sno: nu
   const total = data ? data.setsTotal + data.globalTotal : 0;
   const gates = data ? placementGates(data) : [];
   return (
-    <Card title="Where it’s placed" more={total > 0 ? 'Placements' : undefined} onMore={() => onTab('places')}>
+    <Card title="Where it’s placed" more={total > 0 ? 'Placements' : undefined} onMore={() => onTab('places')} tour="summary-placed">
       {isLoading && <Spinner size="tiny" label="Looking for placements…" />}
       {error && <Caption1 className={styles.muted}>Placements couldn’t be read: {String(error)}</Caption1>}
       {data && total === 0 && <span>No marker set or global marker places it.</span>}
@@ -426,7 +429,7 @@ function LinksIn({ buildId, header, onOpen, onTab }: { buildId: string; header: 
   for (const g of groups ?? []) byGroup.set(g.group, (byGroup.get(g.group) ?? 0) + g.files);
   const rows = [...byGroup].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   return (
-    <Card title="What links to it" more={header.referencedBy > 0 ? 'Referenced by' : undefined} onMore={() => onTab('in')}>
+    <Card title="What links to it" more={header.referencedBy > 0 ? 'Referenced by' : undefined} onMore={() => onTab('in')} tour="summary-in">
       {isLoading && <Spinner size="tiny" label="Counting…" />}
       {groups && header.referencedBy === 0 && (
         <span>Nothing references it. Some groups are loaded by the game by type, so that alone doesn’t mean it’s unused.</span>
@@ -471,7 +474,7 @@ function LinksOut({ buildId, sno, onOpen, onTab }: { buildId: string; sno: numbe
     .slice(0, SHOW);
   const other = (data ?? []).filter((r) => r.kind !== 'sno').length;
   return (
-    <Card title="What it links to" more={data && data.length > 0 ? 'References' : undefined} onMore={() => onTab('refs')}>
+    <Card title="What it links to" more={data && data.length > 0 ? 'References' : undefined} onMore={() => onTab('refs')} tour="summary-out">
       {isLoading && <Spinner size="tiny" label="Counting…" />}
       {data && data.length === 0 && <span>It names no other file.</span>}
       {data && files.size > 0 && (
@@ -507,7 +510,7 @@ export function SummaryView({
   const styles = useStyles();
   return (
     <div className={styles.wrap}>
-      <div className={styles.grid} data-help="entity-summary-cards">
+      <div className={styles.grid} data-help="entity-summary-cards" data-tour="summary-cards">
         <WhatItIs buildId={buildId} header={header} onOpen={onOpen} />
         <LogicCard buildId={buildId} header={header} onOpen={onOpen} onTab={onTab} />
         <WherePlaced buildId={buildId} sno={header.sno} onOpen={onOpen} onTab={onTab} />

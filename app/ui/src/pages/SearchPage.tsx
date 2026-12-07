@@ -651,7 +651,7 @@ export function SearchPage() {
   } else {
     body = (
       <>
-        <div className={styles.chips} role="group" aria-label="Show only">
+        <div className={styles.chips} role="group" aria-label="Show only" data-tour="search-kinds">
           {CATEGORIES.filter((c) => counts.categories[c] > 0 || cats.has(c) || (c !== 'fields' && !isField)).map((c) => (
             <ToggleButton
               key={c}
@@ -749,6 +749,7 @@ export function SearchPage() {
             tabIndex={0}
             role="listbox"
             aria-label="Search results"
+            data-tour="search-results"
             aria-activedescendant={`hit-${active}`}
             onKeyDown={onKeyDown}
           >
@@ -763,6 +764,7 @@ export function SearchPage() {
                     role="option"
                     aria-selected={item.index === active}
                     data-index={item.index}
+                    data-tour-row={row.category === 'missing' ? undefined : `${row.target.group}/${row.target.name}`}
                     ref={virtualizer.measureElement}
                     className={mergeClasses(styles.row, item.index === active && styles.active)}
                     style={{ transform: `translateY(${item.start}px)` }}

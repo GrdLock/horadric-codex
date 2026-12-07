@@ -395,7 +395,7 @@ export function EntityPage() {
 
   return (
     <div className={styles.page}>
-      <div className={styles.header}>
+      <div className={styles.header} data-tour="file-header">
         <div className={styles.titleRow}>
           {header.icon && (
             <EntityIcon
@@ -421,6 +421,7 @@ export function EntityPage() {
             {ref && (
               <AddToNotebook
                 compact
+                tour="header-notebook"
                 newTitle={`Notes on ${titleOf(header)}`}
                 make={() => [fileBlock({ ...ref, display: ref.display && plainText(ref.display), buildLabel })]}
               />
@@ -545,7 +546,7 @@ export function EntityPage() {
       <div className={styles.tabRow}>
         <TabList size="small" selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as EntityTab, at)} aria-label="Views">
           {tabs.map((t) => (
-            <Tab key={t} value={t} data-help={`entity-tab-${t}`}>
+            <Tab key={t} value={t} data-help={`entity-tab-${t}`} data-tour={`entity-tab-${t}`}>
               {t === 'logic' && logicKind ? LOGIC_TAB_LABEL[logicKind] : TAB_LABEL[t]}
             </Tab>
           ))}

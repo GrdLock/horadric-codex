@@ -648,7 +648,7 @@ function Triggers({
           </Caption1>
         )}
       </div>
-      <div className={styles.scroll}>
+      <div className={styles.scroll} data-tour={rows.length > 0 ? 'triggers-rows' : undefined}>
         {q.error && <ErrorBar error={q.error} />}
         {q.isLoading && <Spinner size="tiny" label="Reading every quest's callbacks…" />}
         {first && first.total === 0 && <Body1 className={styles.muted}>No callback matches.</Body1>}

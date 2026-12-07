@@ -117,7 +117,7 @@ export function LogicView({
               Names with a ? are inferred from how the data uses them; hover a name for its value.
             </Caption1>
           )}
-          <AddToNotebook size="small" newTitle={blockTitle} make={addLogic} />
+          <AddToNotebook size="small" tour="logic-notebook" newTitle={blockTitle} make={addLogic} />
         </div>
         {body}
         {unknown.length > 0 && (

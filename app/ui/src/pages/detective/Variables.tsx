@@ -220,7 +220,7 @@ export function Variables({
                   <th className={styles.th}>Flags</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody data-tour="variables-rows">
                 {rows.slice(0, shown).map((r) => {
                   const enumCell = (f: string) => {
                     const v = field(r, f);
@@ -237,7 +237,7 @@ export function Variables({
                     );
                   };
                   return (
-                    <tr key={`${r.table.id}/${r.name}`} className={styles.row} onClick={() => openRow(r)}>
+                    <tr key={`${r.table.id}/${r.name}`} className={styles.row} onClick={() => openRow(r)} data-tour-row={r.name}>
                       <td className={styles.td}>
                         <span className={styles.mono}>{r.name}</span>
                       </td>

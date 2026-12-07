@@ -140,7 +140,7 @@ export function PlacementsView({
     <LogicContext.Provider value={{ buildId, onOpen, showFields: false }}>
     <div className={styles.wrap}>
       {first.globalTotal > 0 && (
-        <section>
+        <section data-tour="placements-global">
           <div className={styles.head}>
             <Subtitle2>Global markers</Subtitle2>
             <Caption1 className={styles.muted}>

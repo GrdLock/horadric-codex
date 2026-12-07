@@ -97,7 +97,7 @@ function BySource({ buildId, sno, onOpen }: { buildId: string; sno: number; onOp
   // Small result sets open fully; big ones start collapsed.
   const openAll = data.length <= 4 && files <= PAGE;
   return (
-    <div className={styles.wrap} data-help="entity-in-groups">
+    <div className={styles.wrap} data-help="entity-in-groups" data-tour="refs-in">
       <Caption1 className={styles.muted}>
         {formatCount(files)} files in {formatCount(data.length)} groups · {formatCount(data.reduce((n, g) => n + g.refs, 0))}{' '}
         references

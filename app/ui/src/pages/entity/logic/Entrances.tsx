@@ -79,7 +79,7 @@ function ShowPortal({ search }: { search: MapSearch | null }) {
   const navigate = useNavigate();
   if (!search) return null;
   return (
-    <Button size="small" icon={<MapRegular />} onClick={() => void navigate({ to: '/map', search })}>
+    <Button size="small" icon={<MapRegular />} data-tour="show-portal" onClick={() => void navigate({ to: '/map', search })}>
       Show where the portal stands
     </Button>
   );
@@ -126,13 +126,17 @@ export function EntrancesView({ data, world }: { data: Entrances; world?: number
       )}
       {data.dungeon && <DungeonCard dungeon={data.dungeon} />}
       {data.portals.length > 0 && (
-        <section>
+        <section data-tour="entrances-portals">
           <div className={styles.head}>
             <Subtitle2>Portals into this world</Subtitle2>
             <Caption1 className={styles.muted}>{formatCount(data.portals.length)} in global_markers, world coordinates</Caption1>
           </div>
           {data.portals.map((p) => (
-            <div key={p.index} className={styles.portal}>
+            <div
+              key={p.index}
+              className={styles.portal}
+              data-tour-row={p.actor?.group && p.actor.name ? `${p.actor.group}/${p.actor.name}` : undefined}
+            >
               <span className={styles.portalHead}>
                 <ShowPortal search={portalOnMap(buildId, p)} />
               </span>
@@ -156,7 +160,7 @@ export function EntrancesView({ data, world }: { data: Entrances; world?: number
                 </>
               )}
               <span className={styles.label}>Conditions</span>
-              <span className={styles.cell}>
+              <span className={styles.cell} data-tour="portal-conditions">
                 {p.conditions.length === 0 ? (
                   <Caption1 className={styles.muted}>none (always open)</Caption1>
                 ) : (

@@ -71,7 +71,7 @@ export function VersionsView({ buildId, sno, onOpen }: { buildId: string; sno: n
   const data = q.data;
   return (
     <LogicContext.Provider value={{ buildId, onOpen, showFields: false }}>
-      <div className={styles.wrap} data-help="entity-versions">
+      <div className={styles.wrap} data-help="entity-versions" data-tour="versions">
         {q.isLoading && <Spinner size="small" label="Reading marker sets…" />}
         {q.error && <Caption1>{String(q.error)}</Caption1>}
         {data && data.groups.length === 0 && (
