@@ -54,6 +54,23 @@ describe('app shell', () => {
     expect(localStorage.getItem('hc.themeMode')).toBe('dark');
   });
 
+  test('the brush button switches to Grimoire and back to the plain look', async () => {
+    renderAt('/');
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    fireEvent.click(screen.getByRole('button', { name: 'Theme' }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Grimoire' }));
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('grimoire'));
+    expect(localStorage.getItem('hc.themeMode')).toBe('grimoire');
+    // buttons carry their appearance, which the Grimoire stylesheet styles
+    expect(screen.getByRole('button', { name: 'Theme' }).className).toContain('hc-btn-subtle');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Theme' }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Light' }));
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBeUndefined());
+    expect(localStorage.getItem('hc.themeMode')).toBe('light');
+    expect(screen.getByRole('button', { name: 'Theme' }).className).not.toContain('hc-btn-');
+  });
+
   test('Back and Forward buttons follow the history', async () => {
     const router = renderAt('/');
     await screen.findByRole('heading', { level: 1, name: 'Home' });

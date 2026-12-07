@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { FluentProvider, makeStyles, mergeClasses } from '@fluentui/react-components';
 import { QueryClient, QueryClientProvider, useIsFetching } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
-import { darkTheme, lightTheme, ThemeModeProvider, useThemeMode } from './theme';
+import { themeFor, ThemeModeProvider, useThemeMode, type ThemeMode } from './theme';
 import { inTauri } from './tauri';
 import { BuildsProvider, useBuilds } from './builds';
 import { BusyProvider } from './busy/Busy';
@@ -40,14 +40,32 @@ const useStyles = makeStyles({
  */
 const PROVIDER_STYLE = { height: '100%' } as const;
 
+/**
+ * Grimoire styles buttons by appearance (a red primary, bevelled secondary), which Fluent doesn't expose as a class:
+ * these hooks run after Fluent's own button styles and tag the root with `hc-btn-<appearance>` (themes/grimoire.css).
+ */
+function tagButton(state: unknown) {
+  const s = state as { appearance?: string; checked?: boolean; root: { className?: string } };
+  const tags = `hc-btn-${s.appearance ?? 'secondary'}${s.checked ? ' hc-btn-checked' : ''}`;
+  s.root.className = s.root.className ? `${s.root.className} ${tags}` : tags;
+}
+
+const GRIMOIRE_HOOKS = {
+  useButtonStyles_unstable: tagButton,
+  useToggleButtonStyles_unstable: tagButton,
+  useMenuButtonStyles_unstable: tagButton,
+};
+
 /** The app's FluentProvider (theme, Mica transparency, full height). */
-export function AppFluentProvider({ dark, children }: { dark: boolean; children: ReactNode }) {
+export function AppFluentProvider({ dark, mode, children }: { dark: boolean; mode?: ThemeMode; children: ReactNode }) {
   const styles = useStyles();
+  const grimoire = mode === 'grimoire';
   return (
     <FluentProvider
-      theme={dark ? darkTheme : lightTheme}
-      className={mergeClasses(inTauri() && styles.mica)}
+      theme={themeFor(mode ?? 'system', dark)}
+      className={mergeClasses((inTauri() || grimoire) && styles.mica)}
       style={PROVIDER_STYLE}
+      customStyleHooks_unstable={grimoire ? GRIMOIRE_HOOKS : undefined}
     >
       {children}
     </FluentProvider>
@@ -55,9 +73,9 @@ export function AppFluentProvider({ dark, children }: { dark: boolean; children:
 }
 
 function ThemedApp({ router }: { router: AppRouter }) {
-  const { dark } = useThemeMode();
+  const { dark, mode } = useThemeMode();
   return (
-    <AppFluentProvider dark={dark}>
+    <AppFluentProvider dark={dark} mode={mode}>
       <BusyProvider>
         <RouterProvider router={router} />
       </BusyProvider>

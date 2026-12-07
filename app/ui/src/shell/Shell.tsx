@@ -5,6 +5,11 @@ import {
   Dropdown,
   makeStaticStyles,
   makeStyles,
+  Menu,
+  MenuItemRadio,
+  MenuList,
+  MenuPopover,
+  MenuTrigger,
   mergeClasses,
   NavDrawer,
   NavDrawerBody,
@@ -18,7 +23,13 @@ import {
   tokens,
   Tooltip,
 } from '@fluentui/react-components';
-import { ArrowDownloadRegular, ArrowLeftRegular, ArrowRightRegular, KeyboardRegular } from '@fluentui/react-icons';
+import {
+  ArrowDownloadRegular,
+  ArrowLeftRegular,
+  ArrowRightRegular,
+  KeyboardRegular,
+  PaintBrushRegular,
+} from '@fluentui/react-icons';
 import {
   Outlet,
   useNavigate,
@@ -28,7 +39,7 @@ import {
   type RouterHistory,
 } from '@tanstack/react-router';
 import { ALL_NAV, MAIN_NAV, SETTINGS_NAV } from '../nav';
-import { useThemeMode } from '../theme';
+import { THEME_CHOICES, useThemeMode, type ThemeMode } from '../theme';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { APP_TOASTER } from './toast';
 import { D4dataWatcher } from '../d4data/watch';
@@ -214,6 +225,35 @@ function useHistorySteps(router: AnyRouter): { canBack: boolean; canForward: boo
   return { canBack: steps.index > 0, canForward: steps.index < steps.furthest };
 }
 
+/** The theme button beside the shortcuts one: the same choices as Settings → Appearance, one click away. */
+function ThemePicker() {
+  const { mode, setMode } = useThemeMode();
+  return (
+    <Menu
+      checkedValues={{ theme: [mode] }}
+      onCheckedValueChange={(_, data) => {
+        const next = data.checkedItems[0];
+        if (next) setMode(next as ThemeMode);
+      }}
+    >
+      <Tooltip content="Theme" relationship="label">
+        <MenuTrigger disableButtonEnhancement>
+          <Button appearance="subtle" icon={<PaintBrushRegular />} data-tour="theme" />
+        </MenuTrigger>
+      </Tooltip>
+      <MenuPopover>
+        <MenuList>
+          {THEME_CHOICES.map((c) => (
+            <MenuItemRadio key={c.mode} name="theme" value={c.mode}>
+              {c.label}
+            </MenuItemRadio>
+          ))}
+        </MenuList>
+      </MenuPopover>
+    </Menu>
+  );
+}
+
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
@@ -293,11 +333,11 @@ export function Shell() {
   };
 
   return (
-    <div className={styles.root}>
+    <div className={mergeClasses('hc-shell', styles.root)}>
       <NavDrawer
         open
         type="inline"
-        className={styles.nav}
+        className={mergeClasses('hc-nav', styles.nav)}
         selectedValue={pathname}
         onNavItemSelect={(_, data) => {
           if (data.value === UPDATE_NAV) {
@@ -342,7 +382,7 @@ export function Shell() {
       </NavDrawer>
 
       <div className={styles.main}>
-        <header className={styles.topbar}>
+        <header className={mergeClasses('hc-topbar', styles.topbar)}>
           <div className={styles.history}>
             <Tooltip content="Back (Alt+←)" relationship="label">
               <Button
@@ -393,12 +433,16 @@ export function Shell() {
             }}
           />
           <div className={styles.spacer} />
+          <ThemePicker />
           <Tooltip content="Keyboard shortcuts (?)" relationship="label">
             <Button appearance="subtle" icon={<KeyboardRegular />} onClick={() => setShortcutsOpen(true)} />
           </Tooltip>
         </header>
         <div className={styles.contentWrap}>
-          <main className={mergeClasses(styles.content, dark ? styles.layerDark : styles.layerLight)} inert={busy}>
+          <main
+            className={mergeClasses('hc-content', styles.content, dark ? styles.layerDark : styles.layerLight)}
+            inert={busy}
+          >
             <Outlet />
           </main>
           <HelpPanel />

@@ -102,7 +102,7 @@ export const CORE_TOPICS: Record<string, HelpTopic> = {
     title: 'Settings',
     looking: ['Settings for the whole app: Appearance, Enum names, Compare noise rules, Map, Storage, Updates and About.'],
     can: [
-      'Pick a light or dark theme.',
+      'Pick a theme: light, dark, or Grimoire (dark stone, red and gold). The brush button at the top right switches it too.',
       'Rename [[enum]] values, change what Compare treats as [[noise]], and choose the game [[install]] each build uses.',
       'Remove what removed builds left behind, and turn the daily checks for a new version or d4data commit off or on.',
     ],

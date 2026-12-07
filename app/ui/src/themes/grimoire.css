@@ -1,0 +1,404 @@
+/* Grimoire: the dark, game-flavoured theme (Settings → Appearance, or the brush button in the top bar).
+   Everything here is scoped to <html data-theme="grimoire">, set by ThemeModeProvider (theme.tsx); the colours come
+   from `grimoireTheme` there. The look is dark textured stone with faint arcane circles behind the panels, bevelled
+   buttons, blood-red selections and gold accents. All art is original: the stone grain is generated noise and
+   glyph-circle.svg is drawn by a script (no game fonts, images or frames).
+
+   Fluent's styles are single atomic classes (0,1,0, or 0,2,0 with a pseudo-class), so every rule here starts with
+   the [data-theme] attribute plus a class to win without !important. Buttons are told apart by the hc-btn-<appearance>
+   class App.tsx adds through Fluent's custom style hooks; the shell parts carry hc-shell / hc-nav / hc-topbar /
+   hc-content. Keep rules to parts that exist everywhere (no page-specific selectors). */
+
+[data-theme='grimoire'] {
+  --hc-serif: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif;
+  --hc-gold: #c9a35b;
+  --hc-gold-dim: #7a6545;
+  --hc-red: #c22a1f;
+  --hc-red-bright: #d93b2c;
+  --hc-stone-line: #3a332d;
+  color-scheme: dark;
+}
+
+/* ---------- the window: textured stone, a vignette and faint glyph circles ---------- */
+
+[data-theme='grimoire'] body {
+  background-color: #0e0c0b;
+  background-image:
+    radial-gradient(ellipse at 50% 40%, transparent 35%, rgba(0, 0, 0, 0.55) 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='600'%3E%3Cfilter id='m'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.012' numOctaves='3' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 0.55 0 0 0 0 0.5 0 0 0 0 0.45 0 0 0 0.9 -0.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23m)'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.75 0 0 0 0 0.7 0 0 0 0 0.62 0 0 0 0.22 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 100% 100%, 600px 600px, 256px 256px;
+  background-attachment: fixed;
+}
+
+/* The circles sit on their own layer, so they can be faint without dimming the stone. */
+[data-theme='grimoire'] body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.16;
+  background-image: url('./glyph-circle.svg'), url('./glyph-circle.svg');
+  background-repeat: no-repeat;
+  background-size: min(1100px, 92vh), min(640px, 60vh);
+  background-position:
+    right max(-300px, -16vw) center,
+    left 90px bottom max(-200px, -18vh);
+}
+
+[data-theme='grimoire'] .fui-FluentProvider {
+  background-color: transparent;
+}
+
+[data-theme='grimoire'] ::selection {
+  background-color: rgba(194, 42, 31, 0.5);
+  color: #fff;
+}
+
+/* ---------- the shell: nav rail, top bar and the content panel ---------- */
+
+[data-theme='grimoire'] .hc-nav {
+  background-color: rgba(8, 7, 6, 0.62);
+  background-image: linear-gradient(90deg, rgba(0, 0, 0, 0) 70%, rgba(0, 0, 0, 0.35));
+  border-right: 1px solid #2c2622;
+  box-shadow: 1px 0 0 #000;
+}
+
+[data-theme='grimoire'] .hc-nav .fui-NavDrawerHeader .fui-Text {
+  font-family: var(--hc-serif);
+  font-size: 15px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #e3c98f;
+  text-shadow: 0 1px 0 #000, 0 0 12px rgba(194, 42, 31, 0.35);
+  white-space: nowrap;
+}
+
+[data-theme='grimoire'] .hc-nav .fui-NavItem {
+  font-family: var(--hc-serif);
+  font-size: 13.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #b9ad9a;
+  border: 1px solid transparent;
+}
+
+[data-theme='grimoire'] .hc-nav .fui-NavItem:hover {
+  color: #f1e8d8;
+  background-color: rgba(255, 228, 196, 0.05);
+  border-color: #3a332d;
+}
+
+[data-theme='grimoire'] .hc-nav .fui-NavItem[aria-current='page'] {
+  color: #fbefe0;
+  background-color: #5e100c;
+  background-image: linear-gradient(180deg, rgba(255, 110, 80, 0.16), rgba(0, 0, 0, 0.3));
+  border-color: var(--hc-red-bright);
+  box-shadow: 0 0 0 1px #000, 0 0 10px rgba(194, 42, 31, 0.3);
+}
+
+[data-theme='grimoire'] .hc-topbar {
+  background-image: linear-gradient(180deg, rgba(30, 26, 23, 0.85), rgba(12, 10, 9, 0.85));
+  border-bottom: 1px solid var(--hc-stone-line);
+  box-shadow: 0 1px 0 #000, inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+[data-theme='grimoire'] .hc-content {
+  background-color: rgba(12, 10, 9, 0.4);
+  border-top-color: var(--hc-stone-line);
+  border-left-color: var(--hc-stone-line);
+  box-shadow: inset 1px 1px 0 #000, inset 0 18px 40px rgba(0, 0, 0, 0.35);
+}
+
+/* ---------- type: serif capitals for titles, like the game's headings ---------- */
+
+[data-theme='grimoire'] .hc-content h1,
+[data-theme='grimoire'] .fui-DialogTitle {
+  font-family: var(--hc-serif);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #efe5d2;
+  text-shadow: 0 1px 0 #000, 0 0 18px rgba(194, 42, 31, 0.25);
+}
+
+[data-theme='grimoire'] .hc-content h2,
+[data-theme='grimoire'] .hc-content h3,
+[data-theme='grimoire'] .fui-DialogSurface h2,
+[data-theme='grimoire'] .fui-DialogSurface h3 {
+  font-family: var(--hc-serif);
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #ddd0b8;
+}
+
+/* A page section's heading reads as a header bar with a small diamond, like the game's option groups. */
+[data-theme='grimoire'] .hc-content section > h2:first-child {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  background-image: linear-gradient(90deg, rgba(255, 240, 220, 0.08), rgba(255, 240, 220, 0.015) 70%, transparent);
+  border-top: 1px solid rgba(255, 240, 220, 0.06);
+  border-bottom: 1px solid #000;
+}
+
+[data-theme='grimoire'] .hc-content section > h2:first-child::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  transform: rotate(45deg);
+  border: 1px solid var(--hc-gold);
+  box-shadow: 0 0 6px rgba(201, 163, 91, 0.5);
+}
+
+[data-theme='grimoire'] .fui-TableHeaderCell,
+[data-theme='grimoire'] th {
+  font-family: var(--hc-serif);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  font-size: 12px;
+  color: #b9ac97;
+}
+
+/* ---------- panels: cards, dialogs, menus, tooltips ---------- */
+
+/* Stone panels with a black outer edge, a lit inner edge and bronze corner marks (drawn with gradients). */
+[data-theme='grimoire'] .fui-Card {
+  background-color: rgba(24, 21, 19, 0.92);
+  background-image:
+    linear-gradient(var(--hc-gold-dim), var(--hc-gold-dim)), linear-gradient(var(--hc-gold-dim), var(--hc-gold-dim)),
+    linear-gradient(var(--hc-gold-dim), var(--hc-gold-dim)), linear-gradient(var(--hc-gold-dim), var(--hc-gold-dim)),
+    linear-gradient(180deg, rgba(255, 240, 220, 0.03), rgba(0, 0, 0, 0.2));
+  background-repeat: no-repeat;
+  background-size: 14px 1px, 1px 14px, 14px 1px, 1px 14px, 100% 100%;
+  background-position: left top, left top, right bottom, right bottom, center;
+  box-shadow: inset 0 0 0 1px #3d3530, 0 0 0 1px #000, 0 8px 22px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme='grimoire'] .fui-DialogSurface,
+[data-theme='grimoire'] [data-tour-card] {
+  background-color: #171412;
+  background-image: linear-gradient(180deg, rgba(255, 240, 220, 0.035), rgba(0, 0, 0, 0.25));
+  box-shadow:
+    0 0 0 1px #000,
+    inset 0 0 0 1px #4d443c,
+    inset 0 0 0 4px #0e0c0b,
+    inset 0 0 0 5px #2e2824,
+    0 24px 64px rgba(0, 0, 0, 0.75);
+}
+
+/* A red rule along the dialog's top edge, like the game's framed windows. */
+[data-theme='grimoire'] .fui-DialogSurface::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 5px;
+  height: 2px;
+  pointer-events: none;
+  background-image: linear-gradient(90deg, transparent, var(--hc-red) 20%, var(--hc-red-bright) 50%, var(--hc-red) 80%, transparent);
+  opacity: 0.8;
+}
+
+[data-theme='grimoire'] .fui-MenuPopover,
+[data-theme='grimoire'] .fui-Listbox,
+[data-theme='grimoire'] .fui-PopoverSurface {
+  box-shadow: inset 0 0 0 1px #4a423b, 0 0 0 1px #000, 0 14px 34px rgba(0, 0, 0, 0.7);
+}
+
+[data-theme='grimoire'] .fui-Tooltip__content {
+  background-color: #1b1714;
+  color: #e6dccb;
+  box-shadow: inset 0 0 0 1px #4a423b, 0 0 0 1px #000, 0 8px 20px rgba(0, 0, 0, 0.6);
+}
+
+/* ---------- buttons ---------- */
+
+[data-theme='grimoire'] .fui-Button,
+[data-theme='grimoire'] .fui-MenuButton,
+[data-theme='grimoire'] .fui-ToggleButton {
+  font-family: var(--hc-serif);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* Secondary (the default): dark bevelled stone with a grey edge. */
+[data-theme='grimoire'] .hc-btn-secondary {
+  color: #e6dccb;
+  background-color: #24201d;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(0, 0, 0, 0.25));
+  border-color: #5a524b;
+  box-shadow: 0 0 0 1px #000, inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+[data-theme='grimoire'] .hc-btn-secondary:hover {
+  color: #fff;
+  background-color: #2d2824;
+  border-color: #8f8476;
+}
+
+[data-theme='grimoire'] .hc-btn-secondary:hover:active,
+[data-theme='grimoire'] .hc-btn-secondary.hc-btn-checked {
+  background-color: #171412;
+  background-image: linear-gradient(180deg, rgba(0, 0, 0, 0.3), rgba(255, 255, 255, 0.03));
+}
+
+[data-theme='grimoire'] .hc-btn-secondary.hc-btn-checked {
+  border-color: var(--hc-red-bright);
+}
+
+/* Primary: blood red with a bright red edge. */
+[data-theme='grimoire'] .hc-btn-primary {
+  color: #fbefe0;
+  background-color: #761410;
+  background-image: linear-gradient(180deg, rgba(255, 120, 90, 0.2), rgba(0, 0, 0, 0.3));
+  border-color: var(--hc-red-bright);
+  box-shadow: 0 0 0 1px #000, inset 0 0 8px rgba(0, 0, 0, 0.45);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+[data-theme='grimoire'] .hc-btn-primary:hover {
+  color: #fff;
+  background-color: #8f1a13;
+  border-color: #ec5a46;
+  box-shadow: 0 0 0 1px #000, 0 0 14px rgba(217, 59, 44, 0.45);
+}
+
+[data-theme='grimoire'] .hc-btn-primary:hover:active {
+  background-color: #5a0f0b;
+}
+
+[data-theme='grimoire'] .hc-btn-subtle:hover,
+[data-theme='grimoire'] .hc-btn-transparent:hover {
+  color: #f4ecdf;
+}
+
+[data-theme='grimoire'] .hc-btn-secondary:disabled,
+[data-theme='grimoire'] .hc-btn-secondary[aria-disabled='true'],
+[data-theme='grimoire'] .hc-btn-primary:disabled,
+[data-theme='grimoire'] .hc-btn-primary[aria-disabled='true'] {
+  color: #6b6258;
+  background-color: #1a1715;
+  background-image: none;
+  border-color: #38322d;
+  box-shadow: 0 0 0 1px #000;
+  text-shadow: none;
+}
+
+/* ---------- tabs: serif capitals, the selected one a red plate ---------- */
+
+[data-theme='grimoire'] .fui-Tab .fui-Tab__content {
+  font-family: var(--hc-serif);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* A tab's description line (Detective's tool list) stays in plain sentence case. */
+[data-theme='grimoire'] .fui-Tab .fui-Tab__content .fui-Text {
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+[data-theme='grimoire'] .fui-Tab {
+  border: 1px solid transparent;
+}
+
+[data-theme='grimoire'] .fui-Tab::before,
+[data-theme='grimoire'] .fui-Tab::after {
+  display: none;
+}
+
+[data-theme='grimoire'] .fui-Tab:hover {
+  background-color: rgba(255, 228, 196, 0.05);
+}
+
+[data-theme='grimoire'] .fui-Tab[aria-selected='true'] {
+  background-color: #5e100c;
+  background-image: linear-gradient(180deg, rgba(255, 110, 80, 0.16), rgba(0, 0, 0, 0.3));
+  border-color: var(--hc-red-bright);
+  box-shadow: 0 0 0 1px #000;
+}
+
+[data-theme='grimoire'] .fui-Tab[aria-selected='true'] .fui-Tab__content,
+[data-theme='grimoire'] .fui-Tab[aria-selected='true'] .fui-Tab__icon {
+  color: #fbefe0;
+}
+
+/* ---------- inputs: recessed fields, red arrows, grey check boxes ---------- */
+
+[data-theme='grimoire'] .fui-Input,
+[data-theme='grimoire'] .fui-SearchBox,
+[data-theme='grimoire'] .fui-Dropdown,
+[data-theme='grimoire'] .fui-Combobox,
+[data-theme='grimoire'] .fui-Textarea,
+[data-theme='grimoire'] .fui-SpinButton,
+[data-theme='grimoire'] .fui-Select__select {
+  background-color: #131110;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+[data-theme='grimoire'] .fui-Dropdown__expandIcon,
+[data-theme='grimoire'] .fui-Combobox__expandIcon,
+[data-theme='grimoire'] .fui-Select__icon {
+  color: var(--hc-red-bright);
+}
+
+[data-theme='grimoire'] .fui-Checkbox__indicator {
+  background-color: #151210;
+  border-color: #6a6057;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+[data-theme='grimoire'] .fui-Checkbox__input:checked ~ .fui-Checkbox__indicator,
+[data-theme='grimoire'] .fui-Checkbox__input:indeterminate ~ .fui-Checkbox__indicator {
+  background-color: #1e1a17;
+  border-color: #9a8f80;
+  color: #f4ecdf;
+}
+
+[data-theme='grimoire'] .fui-Divider::before,
+[data-theme='grimoire'] .fui-Divider::after {
+  border-color: var(--hc-stone-line);
+}
+
+/* ---------- the tour's ring glows like an ember ---------- */
+
+[data-theme='grimoire'] [data-tour-ring] {
+  outline-color: #f08a3c;
+  animation: hc-ember 2.2s ease-in-out infinite;
+}
+
+@keyframes hc-ember {
+  0%,
+  100% {
+    box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.5), 0 0 10px 2px rgba(240, 138, 60, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.5), 0 0 22px 6px rgba(240, 138, 60, 0.85);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-theme='grimoire'] [data-tour-ring] {
+    animation: none;
+  }
+}
+
+/* ---------- scrollbars: a squarer stone thumb ---------- */
+
+[data-theme='grimoire'] ::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background-color: #4a423b;
+}
+
+[data-theme='grimoire'] ::-webkit-scrollbar-thumb:hover {
+  background-color: #6a6057;
+}
+
+[data-theme='grimoire'] ::-webkit-scrollbar-thumb:active {
+  background-color: #8f8476;
+}

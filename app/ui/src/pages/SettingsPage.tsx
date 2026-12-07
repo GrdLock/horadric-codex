@@ -8,7 +8,7 @@ import { NoiseRulesEditor } from './settings/NoiseRulesEditor';
 import { StorageSettings } from './settings/StorageSettings';
 import { UpdateSettings } from './settings/UpdateSettings';
 import { D4dataCheckSettings } from './settings/D4dataCheckSettings';
-import { useThemeMode, type ThemeMode } from '../theme';
+import { THEME_CHOICES, useThemeMode, type ThemeMode } from '../theme';
 import { getAppInfo, inTauri, openCommunity, type AppInfo } from '../tauri';
 import { WhatsNewDialog } from '../whatsnew/WhatsNew';
 import { notesUpTo } from '../whatsnew/notes';
@@ -76,11 +76,15 @@ export function SettingsPage() {
 
       <section className={styles.section}>
         <Subtitle2 as="h2">Appearance</Subtitle2>
-        <Field label="Theme">
+        <Field label="Theme" hint="The brush button at the top right switches it too.">
           <RadioGroup value={mode} onChange={(_, data) => setMode(data.value as ThemeMode)}>
-            <Radio value="system" label="Use Windows setting" />
-            <Radio value="light" label="Light" />
-            <Radio value="dark" label="Dark" />
+            {THEME_CHOICES.map((c) => (
+              <Radio
+                key={c.mode}
+                value={c.mode}
+                label={c.mode === 'grimoire' ? `${c.label}: ${c.hint.toLowerCase()}` : c.label}
+              />
+            ))}
           </RadioGroup>
         </Field>
       </section>

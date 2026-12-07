@@ -116,4 +116,12 @@ missing or encrypted (an older build, say), its card is greyed out and says whic
 builds are skipped with a line saying so. The last card sums up the method and offers the next walkthrough or
 **Leads to follow**.
 
+### Themes
+
+The brush button at the top right, next to the keyboard one, switches the theme; **Settings → Appearance** has the
+same choices. **Use Windows setting**, **Light** and **Dark** are the plain Windows look on the window's see-through
+backdrop. **Grimoire** is a dark theme in the spirit of the game: textured stone with faint arcane circles behind the
+panels, serif capitals for titles, tabs and the side menu, bevelled buttons, and red for what's selected. Its art is
+drawn for the app (no game images or fonts). Pick any other theme to go back.
+
 Next: [Search and read files](search-and-files.md).
