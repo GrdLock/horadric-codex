@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/codex-core", "crates/codex-cli", "app/src-tauri"]
 
 [workspace.package]
-version = "0.1.0-beta.2"
+version = "1.0.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/GrdLock/horadric-codex"

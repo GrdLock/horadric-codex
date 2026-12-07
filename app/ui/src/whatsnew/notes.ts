@@ -11,8 +11,9 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    version: '0.1.0-beta.3',
+    version: '1.0.0',
     new: [
+      'The first full release: no longer a beta. Your builds, indexes and settings carry over.',
       'Compare noise rules can be edited in Settings: turn built-in rules off, or add keys and field path rules of your own.',
       "This What's new list. It opens once after each update; Settings → About opens it again.",
       'Closing the app while something is running asks whether to stop it first.',

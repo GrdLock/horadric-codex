@@ -73,10 +73,10 @@ describe('release notes data', () => {
   });
 
   test('after an update only the newer entries show', () => {
-    expect(notesSince('0.1.0-beta.2', '0.1.0-beta.3').map((n) => n.version)).toEqual(['0.1.0-beta.3']);
-    expect(notesSince('0.0.1', '0.1.0-beta.3').map((n) => n.version)).toEqual(['0.1.0-beta.3', '0.1.0-beta.1']);
+    expect(notesSince('0.1.0-beta.2', '1.0.0').map((n) => n.version)).toEqual(['1.0.0']);
+    expect(notesSince('0.0.1', '1.0.0').map((n) => n.version)).toEqual(['1.0.0', '0.1.0-beta.1']);
     // nothing seen yet: just the running version's entry
-    expect(notesSince(null, '0.1.0-beta.3').map((n) => n.version)).toEqual(['0.1.0-beta.3']);
+    expect(notesSince(null, '1.0.0').map((n) => n.version)).toEqual(['1.0.0']);
     expect(notesSince(null, '0.1.0-beta.2')).toEqual([]);
     // entries for versions not yet installed stay hidden
     expect(notesUpTo('0.1.0-beta.2').map((n) => n.version)).toEqual(['0.1.0-beta.1']);
