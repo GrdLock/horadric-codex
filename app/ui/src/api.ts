@@ -237,6 +237,13 @@ export async function cancelIndex(buildId: string): Promise<void> {
   await invoke('cancel_index', { buildId });
 }
 
+/** Renames a build; only its name changes. Rejects with a message when the name is empty, too long or another
+ * build's. */
+export async function renameBuild(buildId: string, label: string): Promise<void> {
+  requireTauri();
+  await invoke('rename_build', { buildId, label });
+}
+
 /** Something the app keeps for a build besides its index (see storage.rs). */
 export interface StoredItem {
   kind: 'compare' | 'map' | 'layouts' | 'install';

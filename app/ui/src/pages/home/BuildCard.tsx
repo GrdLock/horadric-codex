@@ -13,6 +13,8 @@ import {
   DialogContent,
   DialogSurface,
   DialogTitle,
+  Field,
+  Input,
   makeStyles,
   Menu,
   MenuItem,
@@ -33,6 +35,7 @@ import {
   DocumentTextRegular,
   MoreHorizontalRegular,
   PlayRegular,
+  RenameRegular,
 } from '@fluentui/react-icons';
 import {
   cancelIndex,
@@ -41,6 +44,7 @@ import {
   reindexBuild,
   removeBuild,
   removeSnapshot,
+  renameBuild,
   startSnapshot,
   type BuildRow,
   type IndexProgress,
@@ -54,6 +58,7 @@ import { LogDialog } from './LogDialog';
 const useStyles = makeStyles({
   card: { padding: '20px', gap: '12px' },
   removeBody: { display: 'flex', flexDirection: 'column', gap: '8px' },
+  renameBody: { display: 'flex', flexDirection: 'column', gap: '12px' },
   icon: { fontSize: '28px', color: tokens.colorBrandForeground1 },
   // A badge never wraps its own text (the pill has a fixed height); several badges wrap onto new lines instead.
   badges: { display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end', '& > *': { whiteSpace: 'nowrap', flexShrink: 0 } },
@@ -222,6 +227,10 @@ export function BuildCard({
   const [confirmDropSnapshot, setConfirmDropSnapshot] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [dropLayouts, setDropLayouts] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [newLabel, setNewLabel] = useState('');
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [renameBusy, setRenameBusy] = useState(false);
   const { data: stored = [] } = useQuery({
     queryKey: ['buildData', build.id],
     queryFn: () => buildData(build.id),
@@ -242,6 +251,26 @@ export function BuildCard({
     fn()
       .then(refresh)
       .catch((e: unknown) => setError(String(e)));
+  };
+
+  const openRename = () => {
+    setNewLabel(build.label);
+    setRenameError(null);
+    setRenaming(true);
+  };
+  const trimmed = newLabel.trim();
+  const canRename = trimmed !== '' && trimmed !== build.label && !renameBusy;
+  const saveRename = () => {
+    if (!canRename) return;
+    setRenameBusy(true);
+    setRenameError(null);
+    renameBuild(build.id, trimmed)
+      .then(() => {
+        setRenaming(false);
+        refresh();
+      })
+      .catch((e: unknown) => setRenameError(String(e)))
+      .finally(() => setRenameBusy(false));
   };
 
   return (
@@ -339,6 +368,9 @@ export function BuildCard({
             <MenuList>
               <MenuItem icon={<DocumentTextRegular />} onClick={() => setLogOpen(true)}>
                 Show log
+              </MenuItem>
+              <MenuItem icon={<RenameRegular />} disabled={running} onClick={openRename}>
+                Rename…
               </MenuItem>
               {d4dataClone && onUpdateD4data && (
                 <MenuItem
@@ -479,6 +511,49 @@ export function BuildCard({
               </Button>
             </DialogActions>
           </DialogBody>
+        </DialogSurface>
+      </Dialog>
+      <Dialog open={renaming} onOpenChange={(_, d) => setRenaming(d.open)}>
+        <DialogSurface>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              saveRename();
+            }}
+          >
+            <DialogBody>
+              <DialogTitle>Rename {build.label}</DialogTitle>
+              <DialogContent className={styles.renameBody}>
+                <Body1>
+                  Only the name changes: compares, the map cache and saved layouts stay with the build, and its folder
+                  isn't touched.
+                </Body1>
+                <Field
+                  label="Name"
+                  validationState={renameError ? 'error' : 'none'}
+                  validationMessage={renameError ?? undefined}
+                >
+                  <Input
+                    autoFocus
+                    value={newLabel}
+                    maxLength={80}
+                    onChange={(_, d) => {
+                      setNewLabel(d.value);
+                      setRenameError(null);
+                    }}
+                  />
+                </Field>
+              </DialogContent>
+              <DialogActions>
+                <Button appearance="secondary" onClick={() => setRenaming(false)}>
+                  Cancel
+                </Button>
+                <Button appearance="primary" type="submit" disabled={!canRename}>
+                  Rename
+                </Button>
+              </DialogActions>
+            </DialogBody>
+          </form>
         </DialogSurface>
       </Dialog>
       <LogDialog build={build} open={logOpen} onOpenChange={setLogOpen} />

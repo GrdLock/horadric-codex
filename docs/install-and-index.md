@@ -56,6 +56,10 @@ You can cancel at any time and resume later.
 **When the export updates**, add the same folder again: only files whose size or date changed are read again, so
 it's much faster.
 
+**To rename a build**, choose **Rename…** in its **⋯** menu. Only the name changes: its compares, map cache and saved
+layouts stay with it, and nothing is indexed again. Notebook entries added earlier keep the name they were added
+under.
+
 **After an app update that changes the index**, a build's card says **Needs re-indexing**. Choose **Re-index**; it
 reads every file again, like a first index. While no other build is ready the app shows the progress over the whole
 window; otherwise it shows on the build's card and you can keep using the other builds.

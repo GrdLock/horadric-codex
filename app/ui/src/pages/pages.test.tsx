@@ -20,6 +20,7 @@ vi.mock('../api', async (importOriginal) => {
     startSnapshot: vi.fn(),
     removeSnapshot: vi.fn(),
     removeBuild: vi.fn(),
+    renameBuild: vi.fn(),
     buildData: vi.fn(),
   };
 });
@@ -288,6 +289,34 @@ describe('home page', () => {
     fireEvent.click(cards[1]);
     expect(await screen.findByRole('menuitem', { name: 'Remove snapshot…' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Keep a compressed copy…' })).toBeNull();
+  });
+
+  test('renaming a build shows a taken name inline and saves a new one', async () => {
+    vi.mocked(api.renameBuild)
+      .mockRejectedValueOnce("A build named 'Other' already exists for X:\other\json. Pick another name (e.g. 'Other (2)').")
+      .mockResolvedValueOnce(undefined);
+    renderAt('/');
+    fireEvent.click((await screen.findAllByRole('button', { name: 'More actions' }))[0]);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename…' }));
+    const dialog = await screen.findByRole('dialog');
+    const hidden = true;
+    const name = within(dialog).getByRole('textbox', { name: 'Name', hidden });
+    const rename = within(dialog).getByRole('button', { name: 'Rename', hidden });
+    expect(name).toHaveValue(readyBuild.label);
+    // nothing to save until the name changes
+    expect(rename).toBeDisabled();
+    fireEvent.change(name, { target: { value: 'other' } });
+    fireEvent.click(rename);
+    expect(api.renameBuild).toHaveBeenLastCalledWith('test-build', 'other');
+    expect(await within(dialog).findByText(/already exists/)).toBeInTheDocument();
+    const lists = vi.mocked(api.listBuilds).mock.calls.length;
+    fireEvent.change(name, { target: { value: '  New name  ' } });
+    expect(within(dialog).queryByText(/already exists/)).toBeNull();
+    fireEvent.click(rename);
+    expect(api.renameBuild).toHaveBeenLastCalledWith('test-build', 'New name');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // the build list is read again, so the new name shows everywhere
+    await waitFor(() => expect(vi.mocked(api.listBuilds).mock.calls.length).toBeGreaterThan(lists));
   });
 
   test('removing a build says what else goes, and keeps saved layouts unless asked', async () => {
