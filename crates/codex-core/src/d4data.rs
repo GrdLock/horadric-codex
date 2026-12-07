@@ -206,10 +206,11 @@ pub fn parse_progress(line: &str) -> Option<Progress> {
 
 /// Ends a child process and everything it started. Git for Windows runs a launcher that starts the real git, and a
 /// clone starts more helpers (`git-remote-https`, `index-pack`), so killing only the child would leave them running.
-/// Uses System32's `taskkill /T /F`, then a plain kill in case taskkill isn't there.
+/// Ends the tree directly (`sys::terminate_tree`, at once); System32's `taskkill /T /F` (2–3 s to start on a busy PC)
+/// only when the process list can't be read; then a plain kill in case neither worked.
 pub fn kill_tree(child: &mut std::process::Child) {
     #[cfg(windows)]
-    {
+    if !crate::sys::terminate_tree(child.id()) {
         let _ = crate::sys::command(crate::sys::system32("taskkill.exe"))
             .args(["/T", "/F", "/PID", &child.id().to_string()])
             .stdin(Stdio::null())
