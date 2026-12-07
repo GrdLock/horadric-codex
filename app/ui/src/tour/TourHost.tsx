@@ -49,6 +49,15 @@ const CARD_WIDTH = 340;
 const GAP = 12;
 /** How long a step waits for what it points at before saying so (tests shorten it). */
 export const tourTiming = { waitMs: 6000 };
+/** The longest a step waits for its part while the page says it is still loading (a first Dormant read, say). */
+const LOADING_CAP_MS = 60_000;
+
+/** Does the page (not the tour card) show that it is still loading: a spinner or a busy overlay? */
+function pageLoading(card: HTMLElement | null): boolean {
+  return [...document.querySelectorAll('.fui-Spinner, [aria-busy="true"]')].some(
+    (el) => !card?.contains(el) && el.getClientRects().length > 0,
+  );
+}
 const TICK_MS = 150;
 /** App surfaces that pop up over the page (dialogs, menus, dropdown lists); while one is up the tour steps aside.
  *  Not `[role="listbox"]`: Search's results list has that role and is the very thing a step points at. */
@@ -256,7 +265,8 @@ function TourCard({ run, tour }: { run: TourRun; tour: Tour }) {
   // find what the step points at (waiting for it to load), follow it as the page moves, and step aside for dialogs
   useEffect(() => {
     if (status === 'skipped' || status === 'unresolved' || free || doneHere) return;
-    let started = Date.now();
+    const opened = Date.now();
+    let started = opened;
     let found = false;
     let scrolled = false;
     const tick = () => {
@@ -295,6 +305,8 @@ function TourCard({ run, tour }: { run: TourRun; tour: Tour }) {
           found = false;
           started = Date.now();
         }
+        // the page is still loading: the wait counts from when it stops (within a minute)
+        if (pageLoading(cardRef.current) && Date.now() - opened < LOADING_CAP_MS) started = Date.now();
         setStatus((s) => (s === 'ready' ? 'waiting' : s === 'waiting' && Date.now() - started > tourTiming.waitMs ? 'missing' : s));
       }
     };

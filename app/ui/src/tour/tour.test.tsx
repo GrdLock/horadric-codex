@@ -408,6 +408,25 @@ describe('walkthrough engine', () => {
     expect(JSON.parse(localStorage.getItem('hc.tours') ?? '{}').done).toContain(TEST_TOUR.id);
   });
 
+  test('waits for a part while the page shows it is loading, and only then counts the wait', async () => {
+    tourTiming.waitMs = 200;
+    renderEngine();
+    const spinner = document.createElement('div');
+    spinner.className = 'fui-Spinner';
+    spinner.getClientRects = () => [new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList;
+    document.body.appendChild(spinner);
+    try {
+      startTour(TEST_TOUR.id, { from: 3, build: 'test-build', files: FILES });
+      await screen.findByRole('dialog', { name: 'Tour: Missing part' });
+      await new Promise((r) => setTimeout(r, 700));
+      expect(screen.queryByText(/expected a part that never comes/)).not.toBeInTheDocument();
+    } finally {
+      spinner.remove();
+    }
+    // loading over: now the usual wait runs out
+    expect(await screen.findByText(/expected a part that never comes/)).toBeInTheDocument();
+  });
+
   test('the chooser disables a walkthrough whose files the build lacks, and offers to carry on', async () => {
     vi.mocked(tauri.inTauri).mockReturnValue(true);
     vi.mocked(api.resolveEntity).mockImplementation(async (_b, key) => (key === 'Group/Target' ? 42 : null));
