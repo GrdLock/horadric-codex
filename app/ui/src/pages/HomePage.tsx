@@ -101,10 +101,14 @@ const useStyles = makeStyles({
 });
 
 // The right column's sections keep their own looks; only the space between them is set here: none above the first
-// (both columns start level), 24 px between the others. `div.` outranks the sections' own one-class margins.
+// (both columns start level), 24 px between the others. `div.` outranks the sections' own one-class margins. Start
+// here spans both columns (its card is otherwise capped at 1,200 px).
 const useColumnStyles = makeStaticStyles({
   'div.hc-home-side > *': { marginTop: '24px', marginBottom: 0 },
   'div.hc-home-side > :first-child': { marginTop: 0 },
+  'div.hc-home-pair > [data-tour="start-here"]': { maxWidth: 'none' },
+  // its four ways share the width instead of sitting at the left with empty tracks after them
+  'div.hc-home-pair > [data-tour="start-here"] > ol': { gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))' },
 });
 
 /** Two columns from this content width (px, inside the page padding): about a 1,190 px left column and the right at 520. */
@@ -307,7 +311,7 @@ export function HomePage() {
   const showChanges = !!selected && changesShown(selected, builds);
   const columns = homeColumns(width, {
     builds: builds.length,
-    rightSections: [listsShown, showChanges, showCommunity, showStartHere].filter(Boolean).length,
+    rightSections: [listsShown, showChanges].filter(Boolean).length,
   });
   const side = columns === 2;
   useGlyphFit(measureRef, width, side);
@@ -455,8 +459,8 @@ export function HomePage() {
   const leads = selected?.state === 'ready' && inTauri() && !leadsHidden && <Leads build={selected} />;
   const changes = showChanges && <ChangesSince build={selected} />;
   const groups = selected && <GroupCounts buildId={selected.id} label={selected.label} />;
-  const community = showCommunity && <Community side={side} />;
-  const startHere = showStartHere && <StartHere side={side} />;
+  const community = showCommunity && <Community />;
+  const startHere = showStartHere && <StartHere />;
   const lists = listsShown && (
     <section className={styles.section}>
       <div className={mergeClasses(styles.lists, side && styles.sideLists)}>
@@ -495,20 +499,22 @@ export function HomePage() {
     // the measured box: the content area's full width inside the page padding
     <div ref={measureRef} data-home-columns={columns}>
       {side ? (
-        <div className={styles.pair}>
+        <div className={mergeClasses('hc-home-pair', styles.pair)}>
           {header}
+          {/* Start here across both columns, as it comes first in one column; Community under the counts evens out
+              the columns' lengths */}
+          {startHere}
           {/* two containers, so focus and reading order follow the screen: left top to bottom, then right */}
           <div className={styles.columns}>
             <div className={styles.column} data-home-column="main">
               {buildsBlock}
               {leads}
               {groups}
+              {community}
             </div>
             <div className={mergeClasses('hc-home-side', styles.column)} data-home-column="side">
               {lists}
               {changes}
-              {community}
-              {startHere}
             </div>
           </div>
         </div>

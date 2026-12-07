@@ -94,9 +94,9 @@ Once a build is ready, Home shows three things for getting started:
   **Show them** opens the [Detective](detective.md) tool that lists them. They're counted one after another in the
   background the first time Home opens in a session (the last can take several seconds on a full build).
 
-On a wide window (Home's content about 1,750 pixels across or more) Home uses two columns: your builds, the leads and
-the file counts on the left; pinned and recent files, what changed, Community and Start here on the right. When the
-window is narrower, or nothing would show on the right, it stays one column.
+On a wide window (Home's content about 1,750 pixels across or more) Home uses two columns under Start here: your
+builds, the leads, the file counts and Community on the left; pinned and recent files and what changed on the right.
+When the window is narrower, or nothing would show on the right, it stays one column.
 
 ### Tours
 

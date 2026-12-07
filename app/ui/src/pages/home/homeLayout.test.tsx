@@ -125,7 +125,7 @@ describe('when Home uses two columns', () => {
 });
 
 describe('a wide content area', () => {
-  test('puts builds, leads and groups on the left, then pinned and recent, changes, community and Start here on the right', async () => {
+  test('puts Start here across the top, builds, leads, groups and community on the left, pinned and recent and changes on the right', async () => {
     seedLists();
     mockBackend();
     renderHome();
@@ -134,22 +134,23 @@ describe('a wide content area', () => {
     const side = document.querySelector<HTMLElement>('[data-home-column="side"]')!;
     expect(main).not.toBeNull();
     expect(side).not.toBeNull();
-    for (const el of [SECTION_NAMES.leads(), SECTION_NAMES.groups()]) expect(main.contains(el)).toBe(true);
-    expect(within(main).getAllByText('Test build').length).toBeGreaterThan(0);
-    for (const el of [SECTION_NAMES.pinned(), SECTION_NAMES.changes(), SECTION_NAMES.community(), startHere()]) {
-      expect(side.contains(el)).toBe(true);
+    for (const el of [SECTION_NAMES.leads(), SECTION_NAMES.groups(), SECTION_NAMES.community()]) {
+      expect(main.contains(el)).toBe(true);
     }
-    // the left column first, then the right one, each top to bottom
+    expect(within(main).getAllByText('Test build').length).toBeGreaterThan(0);
+    for (const el of [SECTION_NAMES.pinned(), SECTION_NAMES.changes()]) expect(side.contains(el)).toBe(true);
+    expect(main.contains(startHere()) || side.contains(startHere())).toBe(false);
+    // Start here above both, then the left column, then the right one, each top to bottom
     inOrder([
       screen.getByRole('heading', { name: 'Home' }),
+      startHere(),
       within(main).getAllByText('Test build')[0],
       SECTION_NAMES.leads(),
       SECTION_NAMES.groups(),
+      SECTION_NAMES.community(),
       SECTION_NAMES.pinned(),
       screen.getByText('Recent'),
       SECTION_NAMES.changes(),
-      SECTION_NAMES.community(),
-      startHere(),
     ]);
   });
 
@@ -164,7 +165,7 @@ describe('a wide content area', () => {
     expect(document.querySelector('[data-help="home-add-build"]')).not.toBeNull();
   });
 
-  test('hides and brings back a right-column section in place', async () => {
+  test('hides and brings back a section in place', async () => {
     seedLists();
     mockBackend();
     renderHome();
@@ -174,17 +175,27 @@ describe('a wide content area', () => {
     expect(document.querySelector('[data-home-columns="2"]')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Start here' }));
     const back = await screen.findByRole('region', { name: 'Community' });
-    expect(document.querySelector('[data-home-column="side"]')!.contains(back)).toBe(true);
+    expect(document.querySelector('[data-home-column="main"]')!.contains(back)).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Start here' }));
+    await waitFor(() => expect(startHere()).toBeNull());
+    expect(document.querySelector('[data-home-columns="2"]')).not.toBeNull();
   });
 
-  test('falls back to one column when nothing on the right shows', async () => {
-    localStorage.setItem('hc.startHere', 'hidden');
-    localStorage.setItem('hc.community', 'hidden');
+  test('falls back to one column when nothing on the right shows (one build, nothing pinned or recent)', async () => {
     mockBackend([readyBuild]);
     renderHome();
-    await screen.findByText(/^Files per group in/);
+    await ready();
     expect(document.querySelector('[data-home-columns="1"]')).not.toBeNull();
     expect(document.querySelector('[data-home-column]')).toBeNull();
+  });
+
+  test('uses two columns for recent files alone', async () => {
+    seedLists();
+    mockBackend([readyBuild]);
+    renderHome();
+    await ready();
+    expect(document.querySelector('[data-home-columns="2"]')).not.toBeNull();
+    expect(document.querySelector('[data-home-column="side"]')!.contains(screen.getByText('Recent'))).toBe(true);
   });
 
   test('falls back to one column with no builds yet', async () => {

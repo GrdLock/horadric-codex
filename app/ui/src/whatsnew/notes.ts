@@ -46,7 +46,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       'Shared notebooks (Markdown, .md, posts) and graph pictures end with a small credit line; Settings → Sharing turns it off.',
     ],
     improved: [
-      'Home uses two columns on a wide window: builds, leads and file counts on the left; pinned and recent files, what changed, Community and Start here on the right.',
+      'Home uses two columns on a wide window: Start here across the top, then builds, leads, file counts and Community on the left, and pinned and recent files and what changed on the right.',
       'Scrollbars match the app: slim, rounded and in the theme’s colours.',
       'The window opens larger (most of the screen up to 1920 pixels across, or maximized on a small one) and comes back where you left it: size, position and maximized.',
       'Search puts in-game names before parts of file names, and art and audio files last, so a short word finds the things it names before their textures.',
