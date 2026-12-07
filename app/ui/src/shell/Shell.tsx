@@ -14,6 +14,7 @@ import {
   NavDrawer,
   NavDrawerBody,
   NavDrawerFooter,
+  NavDrawerHeader,
   NavItem,
   Option,
   SearchBox,
@@ -38,6 +39,8 @@ import {
 } from '@tanstack/react-router';
 import { ALL_NAV, MAIN_NAV, SETTINGS_NAV } from '../nav';
 import { THEME_CHOICES, useThemeMode, type ThemeMode } from '../theme';
+import { COMMUNITY_SHORT } from '../community/community';
+import { CommunityMark } from '../community/mark';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { APP_TOASTER } from './toast';
 import { D4dataWatcher } from '../d4data/watch';
@@ -88,6 +91,21 @@ const useStyles = makeStyles({
     flexShrink: 0,
     backgroundColor: 'transparent',
   },
+  // the community line heading the menu (Light and Dark): small, in the third text colour
+  community: {
+    display: 'flex',
+    alignItems: 'center',
+    // the mark over the items' icons, the name over their labels
+    gap: '16px',
+    paddingTop: '4px',
+    paddingBottom: '2px',
+    paddingLeft: '7px',
+    fontSize: '11.5px',
+    lineHeight: '16px',
+    color: tokens.colorNeutralForeground3,
+    whiteSpace: 'nowrap',
+  },
+  communityMark: { flexShrink: 0 },
   // Fluent's nav items paint an opaque background; on Mica they should be transparent
   // at rest and use the translucent "subtle" fills, like Windows 11 navigation.
   navItem: {
@@ -271,7 +289,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 export function Shell() {
   useGlobalStyles();
   const styles = useStyles();
-  const { dark } = useThemeMode();
+  const { dark, mode } = useThemeMode();
   const navigate = useNavigate();
   const router = useRouter();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -364,7 +382,16 @@ export function Shell() {
               void navigate({ to: String(data.value) });
             }}
           >
-            {/* no logo or name here: the title bar just above shows them */}
+            {/* No logo or name here: the title bar just above shows them. In Light and Dark the community mark and
+                name head the menu instead (Grimoire has the crest on the content frame). */}
+            {mode !== 'grimoire' && (
+              <NavDrawerHeader>
+                <div className={mergeClasses('hc-community', styles.community)}>
+                  <CommunityMark size={19} className={styles.communityMark} />
+                  <span>{COMMUNITY_SHORT}</span>
+                </div>
+              </NavDrawerHeader>
+            )}
             <NavDrawerBody>
               {MAIN_NAV.map(({ path, label, icon: Icon }) => (
                 <NavItem key={path} value={path} icon={<Icon />} className={styles.navItem} data-tour={`nav-${path}`}>

@@ -7,7 +7,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { App } from '../App';
 import { createAppRouter } from '../router';
 import { readyBuild, useFakeLayout } from '../test/fixtures';
-import { COMMUNITY_HEADLINE, COMMUNITY_SUBLINE } from './community';
+import { COMMUNITY_HEADLINE, COMMUNITY_NAME, COMMUNITY_SHORT, COMMUNITY_SUBLINE } from './community';
 import { parseArt, MARK } from './mark';
 
 vi.mock('../tauri', async (importOriginal) => ({
@@ -142,5 +142,40 @@ describe('Settings → Sharing', () => {
     fireEvent.click(toggle);
     await waitFor(() => expect(toggle).not.toBeChecked());
     expect(localStorage.getItem('hc.shareCredit')).toBe('off');
+  });
+});
+
+describe('the plain mark beside the menu', () => {
+  const drawerMark = () => document.querySelector('.hc-nav [data-community-mark]');
+  const rowMark = () => screen.queryByRole('img', { name: COMMUNITY_NAME });
+
+  test.each(['light', 'dark', 'system'])('heads the side menu in %s, with the short name', async (theme) => {
+    localStorage.setItem('hc.themeMode', theme);
+    mockBackend();
+    renderAt('/settings');
+    await screen.findByRole('radio', { name: 'Top' });
+    expect(drawerMark()).not.toBeNull();
+    expect(within(document.querySelector<HTMLElement>('.hc-nav')!).getByText(COMMUNITY_SHORT)).toBeInTheDocument();
+  });
+
+  test('sits at the left end of the top row in Dark, named by its tooltip', async () => {
+    localStorage.setItem('hc.themeMode', 'dark');
+    localStorage.setItem('hc.navPosition', 'top');
+    mockBackend();
+    renderAt('/');
+    await screen.findByRole('navigation', { name: 'Main menu' });
+    expect(rowMark()).not.toBeNull();
+  });
+
+  test('is not shown in Grimoire, in either position', async () => {
+    localStorage.setItem('hc.themeMode', 'grimoire');
+    mockBackend();
+    renderAt('/settings');
+    await screen.findByRole('radio', { name: 'Top' });
+    expect(drawerMark()).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'Top' }));
+    await screen.findByRole('navigation', { name: 'Main menu' });
+    expect(rowMark()).toBeNull();
+    expect(document.querySelector('[data-measure="mark"]')).toBeNull();
   });
 });

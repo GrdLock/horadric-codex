@@ -1,10 +1,12 @@
 // The main menu as a row across the top of the window (Settings → Appearance → Menu position → Top), under the title
 // bar: the sections in MAIN_NAV order in the middle, Update available (when there is one) and Settings on the right.
-// The app's icon and name are in the title bar just above, so the row doesn't repeat them. Same items, labels, icons and destinations as the side drawer; the current section carries
+// The app's icon and name are in the title bar just above, so the row doesn't repeat them; in Light and Dark the
+// community mark sits at its left end instead (its name as the tooltip; Grimoire has the crest on the frame). Same items, labels, icons and destinations as the side drawer; the current section carries
 // aria-current="page" (TanStack's Link sets it, matched exactly like the drawer's selectedValue).
 //
 // It must fit on one line down to the window's 960 px minimum. A hidden copy of the row measures every part, and space
-// is given up in this order: Settings and Update as icons with tooltips, then the last sections move into a More
+// is given up in this order: the community mark, Settings and Update as icons with tooltips, then the last sections
+// move into a More
 // menu. Sections in More are listed on the More button
 // (`data-tour-also`), so a tour step pointing at one rings the More button instead.
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -23,6 +25,9 @@ import { ArrowDownloadRegular, ChevronDownRegular } from '@fluentui/react-icons'
 import { Link as RouterLink, useNavigate, useRouterState } from '@tanstack/react-router';
 import { MAIN_NAV, SETTINGS_NAV, type NavEntry } from '../nav';
 import { openRelease, openUpdateDialog, useUpdateStatus } from '../update/update';
+import { COMMUNITY_NAME } from '../community/community';
+import { CommunityMark } from '../community/mark';
+import { useThemeMode } from '../theme';
 
 const useStyles = makeStyles({
   row: {
@@ -83,6 +88,12 @@ const useStyles = makeStyles({
     display: 'inline-flex',
     fontSize: '20px',
   },
+  mark: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    padding: '0 4px',
+    color: tokens.colorNeutralForeground3,
+  },
   // a copy of the row's parts, laid out but never seen, to measure what fits
   measure: {
     position: 'absolute',
@@ -100,17 +111,20 @@ const useStyles = makeStyles({
 
 /** How much of the row is shown in full: the first layout that fits wins. */
 interface Fit {
+  /** The community mark at the left end (Light and Dark only). */
+  mark: boolean;
   /** Settings and Update with their labels (else icons with tooltips). */
   endLabels: boolean;
   /** How many of the last sections are in the More menu. */
   more: number;
 }
 
-const FULL: Fit = { endLabels: true, more: 0 };
+const FULL: Fit = { mark: true, endLabels: true, more: 0 };
 
 const LAYOUTS: Fit[] = [
   FULL,
-  ...Array.from({ length: MAIN_NAV.length + 1 }, (_, more) => ({ endLabels: false, more })),
+  { mark: false, endLabels: true, more: 0 },
+  ...Array.from({ length: MAIN_NAV.length + 1 }, (_, more) => ({ mark: false, endLabels: false, more })),
 ];
 
 const width = (el: Element | null | undefined) => el?.getBoundingClientRect().width ?? 0;
@@ -125,6 +139,7 @@ function measureFit(row: HTMLElement, measure: HTMLElement): Fit {
   const sectionGap = parseFloat(getComputedStyle(part('sections') ?? row).columnGap) || 0;
   const sections = [...(part('sections')?.children ?? [])].map(width);
   const more = width(part('more'));
+  const mark = width(part('mark'));
   const sectionsWidth = (inMore: number) => {
     const shown = sections.slice(0, sections.length - inMore);
     const items = shown.length + (inMore > 0 ? 1 : 0);
@@ -132,7 +147,7 @@ function measureFit(row: HTMLElement, measure: HTMLElement): Fit {
   };
   for (const fit of LAYOUTS) {
     const end = width(part(fit.endLabels ? 'end-full' : 'end-icons'));
-    if (sectionsWidth(fit.more) + end + 2 * gap <= room) return fit;
+    if (sectionsWidth(fit.more) + end + (fit.mark ? mark : 0) + 2 * gap <= room) return fit;
   }
   return LAYOUTS[LAYOUTS.length - 1];
 }
@@ -155,6 +170,7 @@ export function TopNav() {
   const measureRef = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState<Fit>(FULL);
   const hasUpdate = Boolean(update?.newer && update.latest);
+  const plainMark = useThemeMode().mode !== 'grimoire';
 
   useLayoutEffect(() => {
     const row = rowRef.current;
@@ -163,7 +179,7 @@ export function TopNav() {
     const refit = () =>
       setFit((old) => {
         const next = measureFit(row, measure);
-        return next.endLabels === old.endLabels && next.more === old.more ? old : next;
+        return next.mark === old.mark && next.endLabels === old.endLabels && next.more === old.more ? old : next;
       });
     refit();
     if (typeof ResizeObserver === 'undefined') return;
@@ -172,7 +188,7 @@ export function TopNav() {
     observer.observe(row);
     for (const el of measure.querySelectorAll('[data-measure]')) observer.observe(el);
     return () => observer.disconnect();
-  }, [hasUpdate]);
+  }, [hasUpdate, plainMark]);
 
   const onUpdate = () => {
     if (!update?.newer || !update.latest) return;
@@ -227,8 +243,16 @@ export function TopNav() {
 
   return (
     <nav ref={rowRef} aria-label="Main menu" className={mergeClasses('hc-topnav', styles.row)}>
-      {/* an empty left side as wide as the right one, so the sections sit in the middle */}
-      <div className={styles.side} />
+      {/* the left side as wide as the right one, so the sections sit in the middle; the mark first gives up its place */}
+      <div className={styles.side}>
+        {plainMark && fit.mark && (
+          <Tooltip content={COMMUNITY_NAME} relationship="label" positioning="below">
+            <span className={mergeClasses('hc-topnav-mark', styles.mark)} role="img" aria-label={COMMUNITY_NAME}>
+              <CommunityMark size={19} />
+            </span>
+          </Tooltip>
+        )}
+      </div>
 
       <div className={styles.sections}>
         {shown.map((entry) => (
@@ -289,6 +313,11 @@ export function TopNav() {
             </span>
           ))}
         </div>
+        {plainMark && (
+          <span data-measure="mark" className={styles.mark}>
+            <CommunityMark size={19} />
+          </span>
+        )}
         <span data-measure="more" className={mergeClasses(item, 'hc-topnav-more')}>
           More
           <span className={mergeClasses('hc-topnav-chevron', iconClass)}>
