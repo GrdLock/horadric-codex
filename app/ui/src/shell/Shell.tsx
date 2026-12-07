@@ -245,7 +245,7 @@ function ThemePicker() {
         if (next) setMode(next as ThemeMode);
       }}
     >
-      <Tooltip content="Theme" relationship="label">
+      <Tooltip content="Theme" relationship="label" positioning="below">
         <MenuTrigger disableButtonEnhancement>
           <Button appearance="subtle" icon={<PaintBrushRegular />} data-tour="theme" />
         </MenuTrigger>
@@ -395,7 +395,7 @@ export function Shell() {
         <div className={styles.main}>
           <header className={mergeClasses('hc-topbar', styles.topbar)}>
             <div className={styles.history}>
-              <Tooltip content="Back (Alt+←)" relationship="label">
+              <Tooltip content="Back (Alt+←)" relationship="label" positioning="below">
                 <Button
                   appearance="subtle"
                   icon={<ArrowLeftRegular />}
@@ -403,7 +403,7 @@ export function Shell() {
                   onClick={() => canBack && router.history.back()}
                 />
               </Tooltip>
-              <Tooltip content="Forward (Alt+→)" relationship="label">
+              <Tooltip content="Forward (Alt+→)" relationship="label" positioning="below">
                 <Button
                   appearance="subtle"
                   icon={<ArrowRightRegular />}
@@ -445,7 +445,7 @@ export function Shell() {
             />
             <div className={styles.spacer} />
             <ThemePicker />
-            <Tooltip content="Keyboard shortcuts (?)" relationship="label">
+            <Tooltip content="Keyboard shortcuts (?)" relationship="label" positioning="below">
               <Button appearance="subtle" icon={<KeyboardRegular />} onClick={() => setShortcutsOpen(true)} />
             </Tooltip>
           </header>
