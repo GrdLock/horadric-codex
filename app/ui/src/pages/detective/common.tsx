@@ -169,8 +169,11 @@ const useLinkStyles = makeStyles({
     textAlign: 'left',
     cursor: 'pointer',
     minWidth: 0,
+    maxWidth: '100%',
     ':hover': { textDecorationLine: 'underline' },
   },
+  // a long name with no spaces wraps inside its cell instead of running under the next column
+  name: { minWidth: 0, overflowWrap: 'anywhere' },
   dot: { width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0 },
 });
 
@@ -189,7 +192,7 @@ export function FileLink({ file, onOpen, showGroup }: { file: FileBrief; onOpen:
         }}
       >
         <span className={styles.dot} style={{ backgroundColor: groupColor(file.group) }} />
-        {showGroup ? `${file.group}/${shown}` : shown}
+        <span className={styles.name}>{showGroup ? `${file.group}/${shown}` : shown}</span>
       </button>
     </Tooltip>
   );
