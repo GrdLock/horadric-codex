@@ -19,6 +19,9 @@ Third-party work this project builds on:
 - minisign-verify (https://github.com/jedisct1/rust-minisign-verify), MIT License, Copyright (c) Frank Denis.
   Checks the signature of a downloaded update before it is installed (crates/codex-core/src/update.rs).
 
+- Spectral (https://github.com/productiontype/Spectral), SIL Open Font License 1.1, Copyright 2017 The Spectral
+  Project Authors. Bundled (through @fontsource/spectral) as the Grimoire theme's typeface.
+
 - d4data (https://github.com/DiabloTools/d4data), the JSON export format the app reads. Its files are not
   included; users supply their own exports.
 

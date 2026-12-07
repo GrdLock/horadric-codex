@@ -5,6 +5,10 @@ import { createAppRouter } from './router';
 import { mountSplash } from './splash';
 import { startActivity } from './activity';
 import './styles.css';
+// Spectral (OFL-1.1, bundled; the CSP allows fonts only from the app itself) is the Grimoire theme's serif.
+import '@fontsource/spectral/400.css';
+import '@fontsource/spectral/500.css';
+import '@fontsource/spectral/600.css';
 import './themes/grimoire.css';
 
 const container = document.getElementById('root');
