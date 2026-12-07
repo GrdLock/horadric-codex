@@ -115,6 +115,7 @@ const useStyles = makeStyles({
     borderRadius: '2px',
   },
   empty: { color: tokens.colorNeutralForeground2, marginTop: '12px' },
+  noCow: { display: 'block', marginTop: '2px', fontStyle: 'italic', color: tokens.colorNeutralForeground3 },
   queryRow: { display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap' },
   queryBox: { flex: '1 1 320px', maxWidth: '720px' },
   options: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '8px' },
@@ -753,7 +754,11 @@ export function SearchPage() {
                 <Link onClick={clearFilters}>Clear filters</Link>
               </>
             ) : (
-              <>No matches in {buildIds.map(labelOf).join(', ')}.</>
+              <>
+                No matches in {buildIds.map(labelOf).join(', ')}.
+                {/* the community's long-running joke, only when nothing matched at all */}
+                <span className={styles.noCow}>There is no cow level.</span>
+              </>
             )}
           </Body1>
         ) : (

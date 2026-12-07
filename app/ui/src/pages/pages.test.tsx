@@ -103,8 +103,16 @@ describe('search page', () => {
     fireEvent.change(box, { target: { value: 'glow' } });
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(await screen.findByText(/1 result hidden by filters/)).toBeInTheDocument();
+    expect(screen.queryByText('There is no cow level.')).not.toBeInTheDocument();
     fireEvent.click(screen.getAllByText('Clear filters')[0]);
     expect(await screen.findByRole('listbox', { name: 'Search results' })).toBeInTheDocument();
+  });
+
+  test('a search with no matches at all says so, with one more line', async () => {
+    vi.mocked(api.search).mockResolvedValue({ ...results, query: 'nothing', hits: [] });
+    renderAt('/search?q=nothing');
+    expect(await screen.findByText(/No matches in/)).toBeInTheDocument();
+    expect(screen.getByText('There is no cow level.')).toBeInTheDocument();
   });
 
   test('a query from the top box that names one file opens it', async () => {
