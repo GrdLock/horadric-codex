@@ -1,5 +1,5 @@
-// The community touches: the About block, Home's community card, the plain mark beside the menu and the credit
-// switch. The backend is mocked; nothing here is game data.
+// The community touches: the About block, Home's community card, the crest above the content (outside Grimoire)
+// and the credit switch. The backend is mocked; nothing here is game data.
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
@@ -7,7 +7,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { App } from '../App';
 import { createAppRouter } from '../router';
 import { readyBuild, useFakeLayout } from '../test/fixtures';
-import { COMMUNITY_HEADLINE, COMMUNITY_NAME, COMMUNITY_SHORT, COMMUNITY_SUBLINE } from './community';
+import { COMMUNITY_HEADLINE, COMMUNITY_NAME, COMMUNITY_SUBLINE } from './community';
+import { crestMarkup } from './crest';
 import { parseArt, MARK } from './mark';
 
 vi.mock('../tauri', async (importOriginal) => ({
@@ -145,37 +146,46 @@ describe('Settings → Sharing', () => {
   });
 });
 
-describe('the plain mark beside the menu', () => {
-  const drawerMark = () => document.querySelector('.hc-nav [data-community-mark]');
-  const rowMark = () => screen.queryByRole('img', { name: COMMUNITY_NAME });
+describe('the crest outside Grimoire', () => {
+  const crest = () => document.querySelector('.hc-crest-row [data-community-crest]');
 
-  test.each(['light', 'dark', 'system'])('heads the side menu in %s, with the short name', async (theme) => {
+  test.each(['light', 'dark', 'system'])('sits above the content in %s, with no mark in the menu', async (theme) => {
     localStorage.setItem('hc.themeMode', theme);
     mockBackend();
     renderAt('/settings');
     await screen.findByRole('radio', { name: 'Top' });
-    expect(drawerMark()).not.toBeNull();
-    expect(within(document.querySelector<HTMLElement>('.hc-nav')!).getByText(COMMUNITY_SHORT)).toBeInTheDocument();
+    expect(crest()).not.toBeNull();
+    expect(crest()!.getAttribute('aria-hidden')).toBe('true');
+    expect(document.querySelector('.hc-nav [data-community-mark]')).toBeNull();
+    expect(within(document.querySelector<HTMLElement>('.hc-nav')!).queryByText(/Cow Level/)).toBeNull();
   });
 
-  test('sits at the left end of the top row in Dark, named by its tooltip', async () => {
+  test('stays with the menu on top, and the row has no mark', async () => {
     localStorage.setItem('hc.themeMode', 'dark');
     localStorage.setItem('hc.navPosition', 'top');
     mockBackend();
     renderAt('/');
-    await screen.findByRole('navigation', { name: 'Main menu' });
-    expect(rowMark()).not.toBeNull();
+    const row = await screen.findByRole('navigation', { name: 'Main menu' });
+    expect(crest()).not.toBeNull();
+    expect(row.querySelector('[data-community-mark]')).toBeNull();
+    expect(screen.queryByRole('img', { name: COMMUNITY_NAME })).toBeNull();
   });
 
-  test('is not shown in Grimoire, in either position', async () => {
+  test('is left to the frame in Grimoire (drawn by its stylesheet)', async () => {
     localStorage.setItem('hc.themeMode', 'grimoire');
     mockBackend();
     renderAt('/settings');
     await screen.findByRole('radio', { name: 'Top' });
-    expect(drawerMark()).toBeNull();
-    fireEvent.click(screen.getByRole('radio', { name: 'Top' }));
-    await screen.findByRole('navigation', { name: 'Main menu' });
-    expect(rowMark()).toBeNull();
-    expect(document.querySelector('[data-measure="mark"]')).toBeNull();
+    expect(crest()).toBeNull();
+  });
+
+  test('takes the theme colours in place of the colours in its file', () => {
+    const svg = crestMarkup();
+    expect(svg).toContain('stroke:currentColor');
+    expect(svg).toContain('fill:var(--hc-crest-fill, #111313)');
+    expect(svg).toContain('stroke:var(--hc-crest-line, #566060)');
+    expect(svg).not.toMatch(/(fill|stroke)="#(c8a45c|111313|566060)"/i);
+    expect(svg).not.toContain('<metadata');
+    expect(svg).not.toMatch(/<svg[^>]*\swidth=/);
   });
 });

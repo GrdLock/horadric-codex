@@ -14,7 +14,6 @@ import {
   NavDrawer,
   NavDrawerBody,
   NavDrawerFooter,
-  NavDrawerHeader,
   NavItem,
   Option,
   SearchBox,
@@ -39,8 +38,6 @@ import {
 } from '@tanstack/react-router';
 import { ALL_NAV, MAIN_NAV, SETTINGS_NAV } from '../nav';
 import { THEME_CHOICES, useThemeMode, type ThemeMode } from '../theme';
-import { COMMUNITY_SHORT } from '../community/community';
-import { CommunityMark } from '../community/mark';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { APP_TOASTER } from './toast';
 import { D4dataWatcher } from '../d4data/watch';
@@ -62,6 +59,7 @@ import { UpdateDialog } from '../update/UpdateDialog';
 import { HelpPanel } from '../help/HelpPanel';
 import { TourHost } from '../tour/TourHost';
 import { toggleHelp } from '../help/store';
+import { CommunityCrest, CREST_RATIO } from '../community/crest';
 
 /** The nav value of the "Update available" entry: opens the update dialog (or the release page) instead of navigating. */
 const UPDATE_NAV = '#update';
@@ -70,7 +68,14 @@ const UPDATE_NAV = '#update';
 // header squeezed "Needs re-indexing" onto three lines). Several badges wrap onto new lines instead.
 const useGlobalStyles = makeStaticStyles({
   '.fui-Badge': { whiteSpace: 'nowrap', flexShrink: 0 },
+  // the crest stays centred over the page when the help panel takes the right side (340 px)
+  '.hc-crest-row:has(+ .hc-frame > .hc-help) > .hc-crest': { left: 'calc((100% - 340px) / 2)' },
 });
+
+/** The crest's size outside Grimoire, and where its side lines cross it (y 34 of its 74-unit-high view box). */
+const CREST_WIDTH = 180;
+const CREST_HEIGHT = CREST_WIDTH / CREST_RATIO;
+const CREST_LINE = (CREST_HEIGHT * 44) / 74;
 
 const useStyles = makeStyles({
   // The app's title bar on top, then (menu across the top) the menu row, then the nav rail (menu on the left side)
@@ -91,21 +96,6 @@ const useStyles = makeStyles({
     flexShrink: 0,
     backgroundColor: 'transparent',
   },
-  // the community line heading the menu (Light and Dark): small, in the third text colour
-  community: {
-    display: 'flex',
-    alignItems: 'center',
-    // the mark over the items' icons, the name over their labels
-    gap: '16px',
-    paddingTop: '4px',
-    paddingBottom: '2px',
-    paddingLeft: '7px',
-    fontSize: '11.5px',
-    lineHeight: '16px',
-    color: tokens.colorNeutralForeground3,
-    whiteSpace: 'nowrap',
-  },
-  communityMark: { flexShrink: 0 },
   // Fluent's nav items paint an opaque background; on Mica they should be transparent
   // at rest and use the translucent "subtle" fills, like Windows 11 navigation.
   navItem: {
@@ -150,6 +140,28 @@ const useStyles = makeStyles({
     flex: '1 1 auto',
   },
   // Holds the content layer and, over it, the busy overlay.
+  // Light and Dark: a strip above the content holding the community crest, whose side lines sit on the content's top
+  // edge like Grimoire's crest on its frame. Its own colours: the theme's gold, its card colour as the fill and its
+  // stroke grey for the lines.
+  crestRow: {
+    position: 'relative',
+    zIndex: 2,
+    flexShrink: 0,
+    height: '32px',
+    pointerEvents: 'none',
+  },
+  crest: {
+    position: 'absolute',
+    left: '50%',
+    bottom: `${CREST_LINE - CREST_HEIGHT}px`,
+    width: `${CREST_WIDTH}px`,
+    height: `${CREST_HEIGHT}px`,
+    transform: 'translateX(-50%)',
+    color: tokens.colorBrandForeground1,
+    '--hc-crest-fill': tokens.colorNeutralBackground1,
+    '--hc-crest-line': tokens.colorNeutralStroke1,
+    '& svg': { display: 'block', width: '100%', height: '100%' },
+  },
   contentWrap: {
     flex: '1 1 auto',
     position: 'relative',
@@ -382,16 +394,7 @@ export function Shell() {
               void navigate({ to: String(data.value) });
             }}
           >
-            {/* No logo or name here: the title bar just above shows them. In Light and Dark the community mark and
-                name head the menu instead (Grimoire has the crest on the content frame). */}
-            {mode !== 'grimoire' && (
-              <NavDrawerHeader>
-                <div className={mergeClasses('hc-community', styles.community)}>
-                  <CommunityMark size={19} className={styles.communityMark} />
-                  <span>{COMMUNITY_SHORT}</span>
-                </div>
-              </NavDrawerHeader>
-            )}
+            {/* no logo or name here: the title bar just above shows them */}
             <NavDrawerBody>
               {MAIN_NAV.map(({ path, label, icon: Icon }) => (
                 <NavItem key={path} value={path} icon={<Icon />} className={styles.navItem} data-tour={`nav-${path}`}>
@@ -475,6 +478,12 @@ export function Shell() {
               <Button appearance="subtle" icon={<KeyboardRegular />} onClick={() => setShortcutsOpen(true)} />
             </Tooltip>
           </header>
+          {/* Grimoire draws the crest on its content frame (grimoire.css); the other themes, in this strip */}
+          {mode !== 'grimoire' && (
+            <div className={mergeClasses('hc-crest-row', styles.crestRow)}>
+              <CommunityCrest className={mergeClasses('hc-crest', styles.crest)} />
+            </div>
+          )}
           <div className={mergeClasses('hc-frame', styles.contentWrap, top && styles.contentWrapTop)}>
             <main
               className={mergeClasses(

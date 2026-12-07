@@ -127,8 +127,8 @@ builds are skipped with a line saying so. The last card sums up the method and o
 The app starts in **Dark**. The brush button at the top right, next to the keyboard one, switches the theme (the
 first time the app opens, a small note points at it); **Settings → Appearance** has the same choices. **Use Windows
 setting**, **Light** and **Dark** are the plain Windows look on the window's see-through backdrop, with the
-community's red for buttons and what's selected, and gold links and icons; the community's mark and name head the side
-menu (with the menu on top, the mark alone sits at the row's left end). **Grimoire** is a
+community's red for buttons and what's selected, and gold links and icons; the community's crest sits at the top
+centre of the content, in the theme's gold. **Grimoire** is a
 dark theme in the spirit of the game: charcoal panels in one steel frame on dark stone, one serif typeface (Spectral,
 which ships with the app) with tracked capitals for titles, tabs, buttons and the menu, steel buttons, and red for
 what's selected. Tables and file contents stay in the plain font, and file names keep their case. The community's
@@ -144,8 +144,8 @@ restore, and drag the window's edges to resize. Hovering over maximize doesn't o
 
 The menu sits on the left side by default. **Settings → Appearance → Menu position → Top** puts it in a row across the
 top instead, just under the title bar and above the build picker and the search box, so pages get the full width of
-the window. It works with every theme and changes at once. In a narrow window the row first drops the community mark
-(Light and Dark), then shows Settings as an icon, and only then moves the last sections into a **More** menu. The keyboard shortcuts and the tours work the same
+the window. It works with every theme and changes at once. In a narrow window the row first shows Settings as an
+icon, and only then moves the last sections into a **More** menu. The keyboard shortcuts and the tours work the same
 in both positions.
 
 Next: [Search and read files](search-and-files.md).
