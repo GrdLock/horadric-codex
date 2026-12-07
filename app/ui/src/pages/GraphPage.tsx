@@ -42,6 +42,12 @@ const useStyles = makeStyles({
 export interface GraphSearch {
   build?: string;
   sno?: number;
+  /** Start at this depth (1–3) and direction instead of the defaults. */
+  depth?: number;
+  dir?: 'out' | 'in' | 'both';
+  /** Open "Find a path" (and, with `path`, run it to that file). */
+  find?: boolean;
+  path?: string;
 }
 
 function FilePicker({ buildId, onPick }: { buildId: string; onPick: (sno: number) => void }) {
@@ -165,7 +171,14 @@ export function GraphPage() {
         </Button>
       </div>
       <Suspense fallback={<Spinner size="small" label="Loading the graph…" />}>
-        <GraphView buildId={buildId} rootSno={sno} rootName={name ?? undefined} onOpen={openFile} />
+        <GraphView
+          key={`${sno}|${search.depth ?? ''}|${search.dir ?? ''}|${search.path ?? ''}|${search.find ? 1 : 0}`}
+          buildId={buildId}
+          rootSno={sno}
+          rootName={name ?? undefined}
+          onOpen={openFile}
+          initial={{ depth: search.depth, direction: search.dir, pathOpen: search.find || Boolean(search.path), path: search.path }}
+        />
       </Suspense>
     </div>
   );

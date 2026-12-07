@@ -63,6 +63,11 @@ const graphRoute = createRoute({
     if (typeof search.build === 'string' && search.build) out.build = search.build;
     const sno = Number(search.sno);
     if (search.sno !== undefined && search.sno !== '' && Number.isInteger(sno)) out.sno = sno;
+    const depth = Number(search.depth);
+    if ([1, 2, 3].includes(depth)) out.depth = depth;
+    if (search.dir === 'out' || search.dir === 'in' || search.dir === 'both') out.dir = search.dir;
+    if (search.find === true || search.find === 'true') out.find = true;
+    if (typeof search.path === 'string' && search.path.trim()) out.path = search.path.trim();
     return out;
   },
   component: GraphPage,

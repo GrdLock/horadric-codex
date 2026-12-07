@@ -521,16 +521,19 @@ export function GraphView({
   rootSno,
   rootName,
   onOpen,
+  initial,
 }: {
   buildId: string;
   rootSno: number;
   rootName?: string;
   onOpen: (sno: number) => void;
+  /** Where to start (from the page's link): depth, direction, and an open or run path finder. */
+  initial?: { depth?: number; direction?: GraphDirection; pathOpen?: boolean; path?: string };
 }) {
   const styles = useStyles();
   const { dark } = useThemeMode();
-  const [depth, setDepth] = useState(DEFAULTS.depth);
-  const [direction, setDirection] = useState<GraphDirection>(DEFAULTS.direction);
+  const [depth, setDepth] = useState(initial?.depth ?? DEFAULTS.depth);
+  const [direction, setDirection] = useState<GraphDirection>(initial?.direction ?? DEFAULTS.direction);
   const [hideArt, setHideArt] = useState(DEFAULTS.hideArt);
   const [maxNodes, setMaxNodes] = useState(DEFAULTS.maxNodes);
   const [kinds, setKinds] = useState<RefKind[]>(['sno', 'gbid']);
@@ -543,8 +546,8 @@ export function GraphView({
   const [revision, setRevision] = useState(0);
   const [find, setFind] = useState('');
   const [pinned, setPinned] = useState(0);
-  const [pathOpen, setPathOpen] = useState(false);
-  const [pathTarget, setPathTarget] = useState('');
+  const [pathOpen, setPathOpen] = useState(initial?.pathOpen ?? false);
+  const [pathTarget, setPathTarget] = useState(initial?.path ?? '');
   const [pathBusy, setPathBusy] = useState(false);
   const [path, setPath] = useState<PathView | null>(null);
   const [restored, setRestored] = useState(false);
@@ -1000,6 +1003,16 @@ export function GraphView({
     }
   };
 
+  // a link that names a path target runs it once the graph is drawn
+  const ranInitialPath = useRef(false);
+  useEffect(() => {
+    if (!initial?.path || ranInitialPath.current || !data || !graphRef.current) return;
+    ranInitialPath.current = true;
+    void findPath(initial.path);
+    // only when the first slice arrives
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+
   const unpinAll = () => {
     const graph = graphRef.current;
     if (!graph) return;
@@ -1299,6 +1312,7 @@ export function GraphView({
         <Button
           icon={<ArrowRoutingRegular />}
           appearance={pathOpen ? 'primary' : 'secondary'}
+          data-tour="graph-path-button"
           onClick={() => setPathOpen((o) => !o)}
         >
           Find a path
@@ -1312,7 +1326,7 @@ export function GraphView({
         <Tooltip content="Copy image" relationship="label">
           <Button icon={<CopyRegular />} onClick={() => void copyPicture()} />
         </Tooltip>
-        <AddToNotebook compact appearance="secondary" newTitle={`Notes on ${rootName ?? `SNO ${rootSno}`}`} make={notebookBlocks} />
+        <AddToNotebook compact appearance="secondary" tour="graph-notebook" newTitle={`Notes on ${rootName ?? `SNO ${rootSno}`}`} make={notebookBlocks} />
         <Tooltip content="Save this layout for this file" relationship="label">
           <Button icon={<BookmarkRegular />} aria-label="Save layout" onClick={() => void saveLayout()} />
         </Tooltip>
@@ -1325,6 +1339,7 @@ export function GraphView({
       {pathOpen && (
         <form
           className={styles.pathRow}
+          data-tour="graph-path"
           onSubmit={(e) => {
             e.preventDefault();
             void findPath(pathTarget);
@@ -1362,7 +1377,7 @@ export function GraphView({
       )}
       <div className={styles.body}>
         <div className={mergeClasses(styles.stage, dark ? styles.stageDark : styles.stageLight)}>
-          <div ref={containerRef} className={styles.canvas} />
+          <div ref={containerRef} className={styles.canvas} data-tour="graph-canvas" />
           <div className={styles.overlay}>
             {isFetching && <Spinner size="extra-tiny" />}
             {data && (
@@ -1406,7 +1421,7 @@ export function GraphView({
             ))}
           </Combobox>
           {path && (
-            <div className={styles.section}>
+            <div className={styles.section} data-tour={path.result.outcome === 'found' ? 'graph-path-result' : undefined}>
               <Subtitle2>Path</Subtitle2>
               {path.result.outcome === 'found' ? (
                 <>

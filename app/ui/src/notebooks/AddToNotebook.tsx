@@ -44,6 +44,8 @@ export interface AddToNotebookProps {
   size?: 'small' | 'medium';
   appearance?: 'subtle' | 'secondary' | 'transparent';
   disabled?: boolean;
+  /** The button's `data-tour` value, for the guided tours. */
+  tour?: string;
 }
 
 export function AddToNotebook({
@@ -54,6 +56,7 @@ export function AddToNotebook({
   size = 'medium',
   appearance = 'subtle',
   disabled = false,
+  tour,
 }: AddToNotebookProps) {
   const { data: list = [] } = useNotebookList();
   const add = useAddToNotebook();
@@ -100,6 +103,7 @@ export function AddToNotebook({
       icon={<NotebookAddRegular />}
       disabled={disabled || busy || !app}
       aria-label={compact ? label : undefined}
+      data-tour={tour}
     >
       {compact ? undefined : busy ? 'Adding…' : label}
     </MenuButton>
