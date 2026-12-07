@@ -63,7 +63,6 @@ const useStyles = makeStyles({
   stepIcon: { fontSize: '18px', color: tokens.colorBrandForeground1 },
   stepText: { color: tokens.colorNeutralForeground2 },
   foot: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginTop: '4px' },
-  muted: { color: tokens.colorNeutralForeground3 },
 });
 
 export function StartHere() {
@@ -134,7 +133,6 @@ export function StartHere() {
         <Button appearance="primary" size="small" onClick={() => startTour()}>
           Take the tour
         </Button>
-        <Body1 className={styles.muted}>A minute or so; Esc or a click outside ends it at any step.</Body1>
       </div>
     </Card>
   );
