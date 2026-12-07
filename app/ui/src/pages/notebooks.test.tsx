@@ -6,6 +6,7 @@ import { App } from '../App';
 import { createAppRouter } from '../router';
 import * as nbApi from '../notebooks/api';
 import type { Notebook } from '../notebooks/model';
+import { CREDIT_MARKDOWN } from '../community/credit';
 
 vi.mock('../notebooks/api', () => ({
   notebooksAvailable: () => true,
@@ -99,7 +100,8 @@ describe('notebooks page', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Markdown' }));
     const md = screen.getByLabelText('Markdown').textContent ?? '';
-    expect(md).toBe('# Lantern notes\n\nGlow field\n```json\n{"nGlow": 3}\n```\n\nFirst note about the lantern.\n');
+    // the credit line ends it while Settings → Sharing leaves it on (the default)
+    expect(md).toBe(`# Lantern notes\n\nGlow field\n\`\`\`json\n{"nGlow": 3}\n\`\`\`\n\nFirst note about the lantern.\n\n${CREDIT_MARKDOWN}\n`);
 
     fireEvent.click(screen.getByRole('tab', { name: 'Edit' }));
     fireEvent.click(within(screen.getByRole('region', { name: 'Note 2' })).getByRole('button', { name: 'Remove' }));
