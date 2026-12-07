@@ -16,7 +16,7 @@ import {
   Subtitle2,
   tokens,
 } from '@fluentui/react-components';
-import { CursorClickRegular, DismissRegular } from '@fluentui/react-icons';
+import { CheckmarkCircleRegular, CursorClickRegular, DismissRegular } from '@fluentui/react-icons';
 import { useRouter, useRouterState } from '@tanstack/react-router';
 import { useBuilds } from '../builds';
 import { TermText } from '../help/Term';
@@ -30,6 +30,7 @@ import {
   endTour,
   goToStep,
   moveTour,
+  onPlacePage,
   placeRoute,
   revealRow,
   routeDone,
@@ -191,6 +192,9 @@ function TourCard({ run, tour }: { run: TourRun; tour: Tour }) {
   const [leaving, setLeaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [arrivedAt, setArrivedAt] = useState<string | null>(null);
+  /** A Your turn step that opened a page the next step would leave at once (the map): it stays, says Done, leaves the
+   *  page free to look at, and Next moves on. */
+  const [doneHere, setDoneHere] = useState(false);
   const [cardHeight, setCardHeight] = useState(180);
   // the window's size: the card is placed again when it changes, so shrinking the window never hides it
   const [viewport, setViewport] = useState({ w: window.innerWidth, h: window.innerHeight });
@@ -235,15 +239,23 @@ function TourCard({ run, tour }: { run: TourRun; tour: Tour }) {
     if (!step.place || atPlace(step.place, run, here)) setArrivedAt(locationKey(here));
   }, [here, arrivedAt, skipped, step.place, run]);
 
-  // a Your turn step completes when its route happens
+  // a Your turn step completes when its route happens; when the next step would take the app straight somewhere else,
+  // the page the user just opened stays up until they click Next
   useEffect(() => {
-    if (!isDo || !step.done || arrivedAt === null || paused) return;
-    if (locationKey(here) !== arrivedAt && routeDone(step.done, run, here)) goToStep(run.step + 1);
-  }, [here, arrivedAt, isDo, step.done, run, paused]);
+    if (!isDo || !step.done || arrivedAt === null || paused || doneHere) return;
+    if (locationKey(here) === arrivedAt || !routeDone(step.done, run, here)) return;
+    const next = tour.steps[run.step + 1];
+    // (unless the next step skips itself here: the search opened the file it would have opened)
+    const skips = next?.skipWhen && routeDone(next.skipWhen, run, here);
+    if (next?.place && !skips && !onPlacePage(next.place, run, here)) {
+      setDoneHere(true);
+      setBox(null);
+    } else goToStep(run.step + 1);
+  }, [here, arrivedAt, isDo, step.done, run, paused, doneHere, tour]);
 
   // find what the step points at (waiting for it to load), follow it as the page moves, and step aside for dialogs
   useEffect(() => {
-    if (status === 'skipped' || status === 'unresolved' || free) return;
+    if (status === 'skipped' || status === 'unresolved' || free || doneHere) return;
     let started = Date.now();
     let found = false;
     let scrolled = false;
@@ -291,20 +303,22 @@ function TourCard({ run, tour }: { run: TourRun; tour: Tour }) {
     return () => window.clearInterval(id);
     // restart on Retry
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attempt, status === 'skipped', status === 'unresolved']);
+  }, [attempt, status === 'skipped', status === 'unresolved', doneHere]);
 
   useLayoutEffect(() => {
     if (cardRef.current) setCardHeight(cardRef.current.offsetHeight);
   });
 
   const leave = useCallback(() => (quick ? endTour() : setLeaving(true)), [quick]);
-  const canStep = !isDo && !leaving && (status === 'ready' || status === 'skipped');
+  const canStep = (!isDo || doneHere) && !leaving && (status === 'ready' || status === 'skipped');
 
   // keys: Esc leaves (a walkthrough asks first), arrows step on Look steps; in a walkthrough nothing else reaches the
   // page except inside the card or, on a Your turn step, the ringed element. Captured first, so page shortcuts don't fire.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (paused) return;
+      // done here: the page is the user's to look at, keys included (Esc still leaves)
+      if (doneHere && e.key !== 'Escape') return;
       const node = e.target instanceof Node ? e.target : null;
       const inCard = Boolean(node && cardRef.current?.contains(node));
       const inTarget = Boolean(node && isDo && targetRef.current?.contains(node));
@@ -322,7 +336,7 @@ function TourCard({ run, tour }: { run: TourRun; tour: Tour }) {
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [paused, leaving, leave, canStep, quick, isDo]);
+  }, [paused, leaving, leave, canStep, quick, isDo, doneHere]);
 
   // focus the card while it's up and give focus back afterwards
   useEffect(() => {
@@ -343,6 +357,10 @@ function TourCard({ run, tour }: { run: TourRun; tour: Tour }) {
     focused.current = true;
     (primaryRef.current ?? cardRef.current)?.focus();
   }, [status]);
+  // done here: Next is the button now
+  useEffect(() => {
+    if (doneHere) primaryRef.current?.focus();
+  }, [doneHere]);
   const leavingSeen = useRef(false);
   useEffect(() => {
     if (!leavingSeen.current) {
@@ -373,9 +391,11 @@ function TourCard({ run, tour }: { run: TourRun; tour: Tour }) {
     setAttempt((n) => n + 1);
   };
 
-  // pieces of the catcher: everything except the ringed element on a Your turn step
+  // pieces of the catcher: everything except the ringed element on a Your turn step; none once it's done here
   const hole = isDo && status === 'ready' && box && !leaving ? box : null;
-  const catchers: CSSProperties[] = hole
+  const catchers: CSSProperties[] = doneHere && !leaving
+    ? []
+    : hole
     ? [
         { top: 0, left: 0, right: 0, height: Math.max(0, hole.top) },
         { top: hole.top + hole.height, left: 0, right: 0, bottom: 0 },
@@ -441,11 +461,18 @@ function TourCard({ run, tour }: { run: TourRun; tour: Tour }) {
   } else {
     body = (
       <>
-        {step.todo && (
+        {doneHere ? (
           <Body1 id="tour-todo" block className={styles.todo}>
-            <CursorClickRegular className={styles.todoIcon} aria-hidden />
-            <strong>{step.todo}</strong>
+            <CheckmarkCircleRegular className={styles.todoIcon} aria-hidden />
+            <strong>Done. Look around as long as you like, then click Next.</strong>
           </Body1>
+        ) : (
+          step.todo && (
+            <Body1 id="tour-todo" block className={styles.todo}>
+              <CursorClickRegular className={styles.todoIcon} aria-hidden />
+              <strong>{step.todo}</strong>
+            </Body1>
+          )
         )}
         <Body1 id="tour-text" block>
           <TermText text={step.text} />
@@ -499,7 +526,7 @@ function TourCard({ run, tour }: { run: TourRun; tour: Tour }) {
             {step.action}
           </Button>
         )}
-        {isDo ? (
+        {isDo && !doneHere ? (
           <Button ref={primaryRef} appearance="primary" size="small" disabled={doItPlace(step) === null} onClick={doIt}>
             Do it for me
           </Button>
@@ -546,7 +573,7 @@ function TourCard({ run, tour }: { run: TourRun; tour: Tour }) {
               {step.title}
             </Subtitle2>
           </div>
-          {isDo && !leaving && status === 'ready' && (
+          {isDo && !doneHere && !leaving && status === 'ready' && (
             <Badge appearance="tint" color="brand">
               Your turn
             </Badge>

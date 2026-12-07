@@ -451,6 +451,13 @@ export function atPlace(place: TourPlace, run: TourRun, here: Here): boolean {
   }
 }
 
+/** Is the app on the page a place names, whatever its tab, row or search (a step there only changes the view)? */
+export function onPlacePage(place: TourPlace, run: TourRun, here: Here): boolean {
+  if ('file' in place && !('to' in place)) return entityAt(here)?.sno === run.files[place.file];
+  if (here.pathname !== place.to) return false;
+  return place.to !== '/graph' || Number(here.search.sno) === run.files[place.file];
+}
+
 /** Has a Your turn step's route happened? (A list: any one of them.) */
 export function routeDone(done: TourDone | TourDone[], run: TourRun, here: Here): boolean {
   if (Array.isArray(done)) return done.some((d) => routeDone(d, run, here));

@@ -186,6 +186,19 @@ const TEST_TOUR: Tour = {
 };
 const FILES = { 'Group/Target': 42, 'Group/Other': 43 };
 
+/** A Your turn step that opens a page the next step would leave at once (like the map in the walkthroughs). */
+const AWAY_TOUR: Tour = {
+  id: 'test-away',
+  title: 'Test away',
+  learn: 'A Your turn step whose page the next step leaves.',
+  minutes: 1,
+  needs: ['Group/Target'],
+  steps: [
+    { ...TEST_TOUR.steps[1] },
+    { target: 'one', place: { to: '/' }, title: 'Back home', text: 'Somewhere else.' },
+  ],
+};
+
 /** Like Search's results: a listbox that draws a far-down row only once asked to scroll to it. */
 function SearchStub() {
   const navigate = useNavigate();
@@ -262,7 +275,7 @@ function renderEngine(start = '/') {
 }
 
 describe('walkthrough engine', () => {
-  beforeEach(() => setTours([QUICK_TOUR, TEST_TOUR]));
+  beforeEach(() => setTours([QUICK_TOUR, TEST_TOUR, AWAY_TOUR]));
 
   test('moves to a step’s page, waits for its part, and a Your turn step completes on the real action', async () => {
     const router = renderEngine();
@@ -284,6 +297,46 @@ describe('walkthrough engine', () => {
     fireEvent.click(screen.getByText('Target row'));
     expect(await screen.findByRole('dialog', { name: 'Tour: The file' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/entity/test-build/42');
+  });
+
+  test('a Your turn step that opens a page the next step leaves stays on that page until Next', async () => {
+    const router = renderEngine();
+    startTour(AWAY_TOUR.id, { build: 'test-build', files: FILES });
+    expect(await screen.findByText('Your turn')).toBeInTheDocument();
+    fireEvent.click(await screen.findByText('Target row'));
+
+    // the opened page stays up: the card says Done, nothing covers the page, and the tour waits for Next
+    expect(await screen.findByText(/Done\. Look around as long as you like/)).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/entity/test-build/42');
+    expect(screen.getByRole('dialog', { name: 'Tour: Click the row' })).toBeInTheDocument();
+    expect(screen.queryByText('Your turn')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('tour-backdrop')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Do it for me' })).not.toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 400));
+    expect(router.state.location.pathname).toBe('/entity/test-build/42');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByRole('dialog', { name: 'Tour: Back home' })).toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+  });
+
+  test('a Your turn step whose next step skips itself on the opened page still goes straight on', async () => {
+    const SKIP_TOUR: Tour = {
+      ...AWAY_TOUR,
+      id: 'test-skip',
+      steps: [
+        { ...TEST_TOUR.steps[1] },
+        { target: 'one', place: { to: '/' }, title: 'Skipped', text: 'Not needed.', skipWhen: { file: 'Group/Target' } },
+        { target: 'file-page', place: { file: 'Group/Target' }, title: 'The file', text: 'Its page.' },
+      ],
+    };
+    setTours([QUICK_TOUR, TEST_TOUR, SKIP_TOUR]);
+    const router = renderEngine();
+    startTour(SKIP_TOUR.id, { build: 'test-build', files: FILES });
+    fireEvent.click(await screen.findByText('Target row'));
+    expect(await screen.findByRole('dialog', { name: 'Tour: The file' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/entity/test-build/42');
+    expect(screen.queryByText(/Done\. Look around/)).not.toBeInTheDocument();
   });
 
   test('the card moves back into the window when the window shrinks', async () => {

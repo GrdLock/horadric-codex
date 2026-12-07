@@ -116,7 +116,8 @@ load. The card stays inside the window when you resize it. Two kinds of step:
 - **Look** steps point at something and explain it; **Next** moves on.
 - **Your turn** steps ask you to do it yourself (search, open a row, click a button). The card says in bold exactly
   what to do and the ring marks it; only that part takes clicks. The step completes when you do it, or press
-  **Do it for me**.
+  **Do it for me**. When what you did opens another page (the map, say), the card says **Done** and leaves that page
+  free to look around; **Next** moves on.
 
 Nothing is changed without asking: a step may offer a button such as **Open Add to notebook**, but **Next** works
 without it. A click outside the card does nothing; **Esc**, **×** or **Leave** asks first, and the list then offers
