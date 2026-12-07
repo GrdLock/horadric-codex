@@ -16,7 +16,7 @@ import {
   Subtitle2,
   tokens,
 } from '@fluentui/react-components';
-import { DismissRegular } from '@fluentui/react-icons';
+import { CursorClickRegular, DismissRegular } from '@fluentui/react-icons';
 import { useRouter, useRouterState } from '@tanstack/react-router';
 import { useBuilds } from '../builds';
 import { TermText } from '../help/Term';
@@ -31,6 +31,7 @@ import {
   goToStep,
   moveTour,
   placeRoute,
+  revealRow,
   routeDone,
   tourById,
   tourDone,
@@ -48,8 +49,9 @@ const GAP = 12;
 /** How long a step waits for what it points at before saying so (tests shorten it). */
 export const tourTiming = { waitMs: 6000 };
 const TICK_MS = 150;
-/** App surfaces that open over the page; while one is up the tour steps aside. */
-const SURFACES = '.fui-DialogSurface, [role="menu"], [role="listbox"]';
+/** App surfaces that pop up over the page (dialogs, menus, dropdown lists); while one is up the tour steps aside.
+ *  Not `[role="listbox"]`: Search's results list has that role and is the very thing a step points at. */
+const SURFACES = '.fui-DialogSurface, .fui-MenuPopover, .fui-Listbox';
 
 const useStatic = makeStaticStyles({
   '@media (prefers-reduced-motion: reduce)': { '[data-tour-ring]': { transition: 'none !important' } },
@@ -72,6 +74,8 @@ const useStyles = makeStyles({
     zIndex: 1000002,
     width: `${CARD_WIDTH}px`,
     maxWidth: `calc(100vw - ${GAP * 2}px)`,
+    maxHeight: `calc(100vh - ${GAP * 2}px)`,
+    overflowY: 'auto',
     boxSizing: 'border-box',
     padding: '14px 16px 12px',
     display: 'flex',
@@ -83,6 +87,8 @@ const useStyles = makeStyles({
     ':focus-visible': { outline: `2px solid ${tokens.colorStrokeFocus2}` },
   },
   head: { display: 'flex', alignItems: 'flex-start', gap: '8px' },
+  todo: { display: 'flex', gap: '6px', alignItems: 'flex-start', color: tokens.colorBrandForeground1 },
+  todoIcon: { fontSize: '18px', flexShrink: 0, marginTop: '1px' },
   title: { flex: '1 1 auto', minWidth: 0 },
   muted: { color: tokens.colorNeutralForeground3 },
   why: { color: tokens.colorNeutralForeground2 },
@@ -185,6 +191,13 @@ function TourCard({ run, tour }: { run: TourRun; tour: Tour }) {
   const [attempt, setAttempt] = useState(0);
   const [arrivedAt, setArrivedAt] = useState<string | null>(null);
   const [cardHeight, setCardHeight] = useState(180);
+  // the window's size: the card is placed again when it changes, so shrinking the window never hides it
+  const [viewport, setViewport] = useState({ w: window.innerWidth, h: window.innerHeight });
+  useEffect(() => {
+    const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   const cardRef = useRef<HTMLDivElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
   const targetRef = useRef<HTMLElement | null>(null);
@@ -257,6 +270,8 @@ function TourCard({ run, tour }: { run: TourRun; tour: Tour }) {
         if (appears && document.querySelector(`[data-tour="${CSS.escape(appears)}"]`)) goToStep(run.step + 1);
       } else {
         setBox(null);
+        // a long list draws only the rows near its scroll position: ask it to scroll to the row
+        revealRow(step);
         if (quick) {
           // the quick look skips what isn't on screen
           moveTour(1);
@@ -341,8 +356,8 @@ function TourCard({ run, tour }: { run: TourRun; tour: Tour }) {
   const total = quick ? shown.length : tour.steps.length;
   const last = run.step === tour.steps.length - 1 || (quick && at === shown.length - 1);
   const place = free
-    ? { top: Math.max(GAP, (window.innerHeight - cardHeight) / 2), left: Math.max(GAP, (window.innerWidth - CARD_WIDTH) / 2) }
-    : cardPlace(status === 'ready' ? box : null, cardHeight);
+    ? { top: Math.max(GAP, (viewport.h - cardHeight) / 2), left: Math.max(GAP, (viewport.w - CARD_WIDTH) / 2) }
+    : cardPlace(status === 'ready' ? box : null, cardHeight, viewport.w, viewport.h);
   const recap = step.recap;
   const nextTour = allTours().find((t) => !t.quick && t.id !== tour.id && !tourDone(t.id));
 
@@ -425,6 +440,12 @@ function TourCard({ run, tour }: { run: TourRun; tour: Tour }) {
   } else {
     body = (
       <>
+        {step.todo && (
+          <Body1 id="tour-todo" className={styles.todo}>
+            <CursorClickRegular className={styles.todoIcon} aria-hidden />
+            <strong>{step.todo}</strong>
+          </Body1>
+        )}
         <Body1 id="tour-text">
           <TermText text={step.text} />
         </Body1>
@@ -511,7 +532,7 @@ function TourCard({ run, tour }: { run: TourRun; tour: Tour }) {
         style={place}
         role="dialog"
         aria-label={`Tour: ${step.title}`}
-        aria-describedby="tour-text"
+        aria-describedby={step.todo ? 'tour-todo tour-text' : 'tour-text'}
         tabIndex={-1}
         data-tour-card=""
       >

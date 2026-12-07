@@ -1,5 +1,6 @@
 // Home's Start here card, the tour chooser, the quick look and the walkthrough engine. The quick look runs over the
 // real app; the engine runs an invented tour over a few invented pages. The backend is mocked with invented data.
+import { useEffect, useRef, useState } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { FluentProvider, webLightTheme } from '@fluentui/react-components';
@@ -19,7 +20,17 @@ import * as api from '../api';
 import * as tauri from '../tauri';
 import { BuildsProvider } from '../builds';
 import { readyBuild } from '../test/fixtures';
-import { endTour, openTourChooser, QUICK_TOUR, setTours, startTour, tourSavedStep, type Tour } from './tour';
+import {
+  endTour,
+  openTourChooser,
+  QUICK_TOUR,
+  setTours,
+  startTour,
+  TOUR_REVEAL,
+  tourSavedStep,
+  tourTarget,
+  type Tour,
+} from './tour';
 import { TourHost, tourTiming } from './TourHost';
 
 vi.mock('../api', async (importOriginal) => ({
@@ -164,6 +175,7 @@ const TEST_TOUR: Tour = {
       kind: 'do',
       place: { to: '/search', q: 'target words', match: 'target' },
       title: 'Click the row',
+      todo: 'Click the highlighted row.',
       text: 'Click the target row.',
       done: { file: 'Group/Target' },
     },
@@ -174,20 +186,31 @@ const TEST_TOUR: Tour = {
 };
 const FILES = { 'Group/Target': 42, 'Group/Other': 43 };
 
+/** Like Search's results: a listbox that draws a far-down row only once asked to scroll to it. */
 function SearchStub() {
   const navigate = useNavigate();
+  const ref = useRef<HTMLDivElement>(null);
+  const [revealed, setRevealed] = useState(false);
+  useEffect(() => {
+    const list = ref.current;
+    const onReveal = (e: Event) => setRevealed((e as CustomEvent<string>).detail === 'Group/Target');
+    list?.addEventListener(TOUR_REVEAL, onReveal);
+    return () => list?.removeEventListener(TOUR_REVEAL, onReveal);
+  }, []);
   return (
-    <div data-tour="results">
-      <button
-        type="button"
-        data-tour-row="Group/Target"
-        onClick={() => void navigate({ to: '/entity/$build/$sno', params: { build: 'test-build', sno: '42' } })}
-      >
-        Target row
-      </button>
+    <div ref={ref} data-tour="results" role="listbox" aria-label="Results">
       <button type="button" data-tour-row="Group/Other">
         Other row
       </button>
+      {revealed && (
+        <button
+          type="button"
+          data-tour-row="Group/Target"
+          onClick={() => void navigate({ to: '/entity/$build/$sno', params: { build: 'test-build', sno: '42' } })}
+        >
+          Target row
+        </button>
+      )}
     </div>
   );
 }
@@ -252,6 +275,8 @@ describe('walkthrough engine', () => {
     expect(await screen.findByRole('dialog', { name: 'Tour: Click the row' })).toBeInTheDocument();
     await waitFor(() => expect(router.state.location.pathname).toBe('/search'));
     expect(await screen.findByText('Your turn')).toBeInTheDocument();
+    // the results list is a listbox like Search's, and the card stays up over it, saying what to click
+    expect(screen.getByText('Click the highlighted row.')).toBeInTheDocument();
     // the arrow keys don't skip a Your turn step
     fireEvent.keyDown(window, { key: 'ArrowRight' });
     expect(screen.getByRole('dialog', { name: 'Tour: Click the row' })).toBeInTheDocument();
@@ -259,6 +284,33 @@ describe('walkthrough engine', () => {
     fireEvent.click(screen.getByText('Target row'));
     expect(await screen.findByRole('dialog', { name: 'Tour: The file' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/entity/test-build/42');
+  });
+
+  test('the card moves back into the window when the window shrinks', async () => {
+    renderEngine();
+    startTour(TEST_TOUR.id, { build: 'test-build', files: FILES });
+    const card = await screen.findByRole('dialog', { name: 'Tour: Look one' });
+    const size = { w: window.innerWidth, h: window.innerHeight };
+    try {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 320 });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 240 });
+      fireEvent(window, new Event('resize'));
+      await waitFor(() => expect(parseFloat(card.style.left) + Math.min(340, 320 - 24)).toBeLessThanOrEqual(320 - 12 + 0.5));
+      expect(parseFloat(card.style.top)).toBeLessThan(240);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: size.w });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: size.h });
+    }
+  });
+
+  test('a step can ring one chip inside a part', () => {
+    document.body.innerHTML = `
+      <div data-tour-row="Group/Portal"><div data-tour="gates">
+        <a data-tour-row="Group/Gate">Gate</a><a data-tour-row="Group/Other">Other</a>
+      </div></div>`;
+    expect(tourTarget({ target: 'gates', row: 'Group/Portal', pick: 'Group/Gate' })?.textContent).toBe('Gate');
+    expect(tourTarget({ target: 'gates', row: 'Group/Portal', pick: 'Group/Nowhere' })).toBeNull();
+    document.body.innerHTML = '';
   });
 
   test('Do it for me does the step instead', async () => {

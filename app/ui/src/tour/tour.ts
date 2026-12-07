@@ -32,7 +32,11 @@ export interface TourStep {
   target: string;
   /** Point at the element for this file (`data-tour-row="Group/Name"`) inside the target (or the target inside it). */
   row?: string;
+  /** Then point at this file's chip (`data-tour-row`) inside that, so a Your turn step rings exactly what to click. */
+  pick?: string;
   title: string;
+  /** For `do` steps: the one thing to do, shown first and in bold ("Click … in the highlighted list."). */
+  todo?: string;
   /** Two or three plain sentences. `[[term]]` marks a glossary word. */
   text: string;
   /** One extra line: why a hunter would care. */
@@ -331,7 +335,14 @@ function visible(el: Element | null): el is HTMLElement {
 }
 
 /** The element a step points at, when it is on screen. */
-export function tourTarget(step: Pick<TourStep, 'target' | 'row'>): HTMLElement | null {
+export function tourTarget(step: Pick<TourStep, 'target' | 'row' | 'pick'>): HTMLElement | null {
+  const el = partTarget(step);
+  if (!el || !step.pick) return el;
+  for (const chip of el.querySelectorAll(`[data-tour-row="${CSS.escape(step.pick)}"]`)) if (visible(chip)) return chip as HTMLElement;
+  return null;
+}
+
+function partTarget(step: Pick<TourStep, 'target' | 'row'>): HTMLElement | null {
   const t = `[data-tour="${CSS.escape(step.target)}"]`;
   if (!step.row) {
     for (const el of document.querySelectorAll(t)) if (visible(el)) return el;
@@ -345,6 +356,16 @@ export function tourTarget(step: Pick<TourStep, 'target' | 'row'>): HTMLElement 
   }
   for (const el of document.querySelectorAll(`${t} ${r}`)) if (visible(el)) return el;
   return null;
+}
+
+/** Event sent to a part whose row the step wants but isn't drawn (a long, virtualized list): the part scrolls to it. */
+export const TOUR_REVEAL = 'hc-tour-reveal';
+
+/** Asks the part to bring the step's row into view when the part is there but the row isn't drawn yet. */
+export function revealRow(step: Pick<TourStep, 'target' | 'row'>) {
+  if (!step.row) return;
+  const part = document.querySelector(`[data-tour="${CSS.escape(step.target)}"]`);
+  part?.dispatchEvent(new CustomEvent(TOUR_REVEAL, { detail: step.row }));
 }
 
 /** The quick look's steps whose element is on screen now (others are skipped). */
@@ -461,4 +482,4 @@ export function doItPlace(step: TourStep): TourPlace | 'click' | null {
 }
 
 /** Longest step text, title and why line (a test holds every tour to them). */
-export const STEP_LIMITS = { title: 40, text: 300, why: 140, recapLine: 70 };
+export const STEP_LIMITS = { title: 40, todo: 90, text: 300, why: 140, recapLine: 70 };

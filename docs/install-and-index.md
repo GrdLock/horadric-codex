@@ -100,11 +100,13 @@ tours. Each card says how long it takes and what it teaches, and a tick marks th
   name you'd type to what gates it, on your own index of the picked build. They're spoilers for those secrets, and
   they need the desktop app and a ready build.
 
-In a walkthrough the tour moves between pages for you and waits for each part to load. Two kinds of step:
+In a walkthrough the tour moves between pages for you, scrolls to what it points at and waits for each part to
+load. The card stays inside the window when you resize it. Two kinds of step:
 
 - **Look** steps point at something and explain it; **Next** moves on.
-- **Your turn** steps ask you to do it yourself (search, open a row, click a button). Only the part it points at
-  takes clicks; the step completes when you do it, or press **Do it for me**.
+- **Your turn** steps ask you to do it yourself (search, open a row, click a button). The card says in bold exactly
+  what to do and the ring marks it; only that part takes clicks. The step completes when you do it, or press
+  **Do it for me**.
 
 Nothing is changed without asking: a step may offer a button such as **Open Add to notebook**, but **Next** works
 without it. A click outside the card does nothing; **Esc**, **×** or **Leave** asks first, and the list then offers

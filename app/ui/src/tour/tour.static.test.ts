@@ -51,6 +51,7 @@ describe('tour text', () => {
       for (const [i, s] of t.steps.entries()) {
         const at = `${t.id} step ${i + 1}`;
         if (s.title.length > STEP_LIMITS.title) long.push(`${at} title (${s.title.length})`);
+        if (s.todo && s.todo.length > STEP_LIMITS.todo) long.push(`${at} todo (${s.todo.length})`);
         if (s.text.length > STEP_LIMITS.text) long.push(`${at} text (${s.text.length})`);
         if (s.why && s.why.length > STEP_LIMITS.why) long.push(`${at} why (${s.why.length})`);
         for (const l of s.recap ?? []) if (l.length > STEP_LIMITS.recapLine) long.push(`${at} recap line (${l.length})`);
@@ -69,6 +70,11 @@ describe('tour text', () => {
     }
   });
 
+  test('every Your turn step says the one thing to do, and only those steps do', () => {
+    for (const t of tours)
+      for (const [i, s] of t.steps.entries()) expect(Boolean(s.todo), `${t.id} step ${i + 1}`).toBe(s.kind === 'do');
+  });
+
   test('every file a step opens is in its tour’s needs, so the chooser checks it first', () => {
     for (const t of tours) {
       const needs = new Set(t.needs);
@@ -77,6 +83,7 @@ describe('tour text', () => {
           ...(p && 'file' in p && p.file ? [p.file] : []),
           ...(p && 'path' in p && p.path ? [p.path] : []),
         ]);
+        if (s.pick) files.push(s.pick);
         for (const f of files) expect(needs.has(f), `${t.id}: ${f}`).toBe(true);
       }
     }

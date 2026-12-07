@@ -36,6 +36,7 @@ import {
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { TOUR_REVEAL } from '../tour/tour';
 import {
   cancelFieldQuery,
   fieldQuery,
@@ -453,6 +454,19 @@ export function SearchPage() {
     // Before the first layout (and in tests) assume a typical viewport so rows render immediately.
     initialRect: { width: 800, height: 600 },
   });
+
+  // a guided tour asks for a row this long list hasn't drawn yet: scroll to it
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const onReveal = (e: Event) => {
+      const key = (e as CustomEvent<string>).detail;
+      const i = rows.findIndex((r) => r.category !== 'missing' && `${r.target.group}/${r.target.name}` === key);
+      if (i >= 0) virtualizer.scrollToIndex(i, { align: 'center' });
+    };
+    list.addEventListener(TOUR_REVEAL, onReveal);
+    return () => list.removeEventListener(TOUR_REVEAL, onReveal);
+  }, [rows, virtualizer]);
 
   const openFile = (build: string, sno: number) =>
     void navigate({ to: '/entity/$build/$sno', params: { build, sno: String(sno) } });
