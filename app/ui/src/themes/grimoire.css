@@ -264,15 +264,17 @@
 }
 
 /* The glyph circle, faint, on the panel's right edge and cut off by it, only where wide windows leave empty space
-   beside the content. A background doesn't take an opacity, so a 96 % charcoal layer over it does the fading (4 %). */
+   beside the content. A background doesn't take an opacity, so a 96 % charcoal layer over it does the fading (4 %).
+   Home in two columns sets --hc-glyph-size (HomePage.tsx) so the circle fits the margin beside its columns. */
 @media (min-width: 1700px) {
   [data-theme='grimoire'] .hc-content {
+    --hc-glyph: min(900px, 80vh, var(--hc-glyph-size, 900px));
     background-image:
       linear-gradient(rgba(17, 19, 19, 0.96), rgba(17, 19, 19, 0.96)),
       url('./glyph-circle.svg');
     background-repeat: no-repeat;
-    background-size: 100% 100%, min(900px, 80vh) min(900px, 80vh);
-    background-position: 0 0, right calc(min(900px, 80vh) * -0.38) center;
+    background-size: 100% 100%, var(--hc-glyph) var(--hc-glyph);
+    background-position: 0 0, right calc(var(--hc-glyph) * -0.38) center;
   }
 }
 

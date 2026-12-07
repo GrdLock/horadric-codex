@@ -28,9 +28,12 @@ const useStyles = makeStyles({
   headlineGold: { color: tokens.colorBrandForeground1 },
   sub: { color: tokens.colorNeutralForeground2 },
   actions: { display: 'flex', flexWrap: 'wrap', gap: '8px' },
+  // in Home's right column: the buttons on their own line under the text
+  sideActions: { flexBasis: '100%' },
 });
 
-export function Community() {
+/** `side`: in Home's narrow right column (two columns on a wide window). */
+export function Community({ side = false }: { side?: boolean }) {
   const styles = useStyles();
   const navigate = useNavigate();
   const grimoire = useThemeMode().mode === 'grimoire';
@@ -49,7 +52,7 @@ export function Community() {
           <Body1Strong className={grimoire ? styles.headlineGold : undefined}>{COMMUNITY_HEADLINE}</Body1Strong>
           <Body1 className={styles.sub}>{COMMUNITY_SUBLINE}</Body1>
         </div>
-        <div className={styles.actions}>
+        <div className={mergeClasses(styles.actions, side && styles.sideActions)}>
           {/* Grimoire draws every button in steel; Light and Dark lead with the red one */}
           <Button appearance={grimoire ? 'secondary' : 'primary'} onClick={() => void openCommunity().catch(() => undefined)}>
             Join the Discord

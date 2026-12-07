@@ -2,7 +2,7 @@
 // (remembered in localStorage); the Start here button in Home's toolbar brings it back, with the leads and the
 // community card.
 import { useSyncExternalStore } from 'react';
-import { Body1, Button, Card, makeStyles, Subtitle2, Text, tokens } from '@fluentui/react-components';
+import { Body1, Button, Card, makeStyles, mergeClasses, Subtitle2, Text, tokens } from '@fluentui/react-components';
 import {
   ArrowSwapRegular,
   BranchForkRegular,
@@ -64,9 +64,12 @@ const useStyles = makeStyles({
   stepIcon: { fontSize: '18px', color: tokens.colorBrandForeground1 },
   stepText: { color: tokens.colorNeutralForeground2 },
   foot: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginTop: '4px' },
+  // in Home's right column: the four ways two by two
+  sideSteps: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
 });
 
-export function StartHere() {
+/** `side`: in Home's narrow right column (two columns on a wide window). */
+export function StartHere({ side = false }: { side?: boolean }) {
   const styles = useStyles();
   const navigate = useNavigate();
   const steps = [
@@ -94,7 +97,7 @@ export function StartHere() {
     {
       icon: MapRegular,
       title: 'Go digging',
-      text: 'Detective finds things placed but waiting on a condition, text nothing sends, files nothing uses and more. The leads below are a start.',
+      text: 'Detective finds things placed but waiting on a condition, text nothing sends, files nothing uses and more. The leads on this page are a start.',
       action: 'Open Detective',
       go: () => void navigate({ to: '/detective' }),
     },
@@ -116,7 +119,7 @@ export function StartHere() {
         />
       </div>
       <Body1 className={styles.intro}>New here? Four ways in. Every screen also has a ? button that explains it.</Body1>
-      <ol className={styles.steps}>
+      <ol className={mergeClasses(styles.steps, side && styles.sideSteps)}>
         {steps.map((s) => (
           <li key={s.title} className={styles.step}>
             <Text weight="semibold" className={styles.stepTitle}>

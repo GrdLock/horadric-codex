@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import {
   Body1,
   Button,
   Caption1,
   Card,
   CardHeader,
+  makeStaticStyles,
   makeStyles,
+  mergeClasses,
   MessageBar,
   MessageBarActions,
   MessageBarBody,
@@ -33,7 +35,7 @@ import { getAppInfo, inTauri } from '../tauri';
 import { useBuilds } from '../builds';
 import { BuildCard } from './home/BuildCard';
 import { AddBuildDialog } from './home/AddBuildDialog';
-import { ChangesSince } from './home/ChangesSince';
+import { ChangesSince, changesShown } from './home/ChangesSince';
 import { Leads } from './home/Leads';
 import { setHomeHidden, StartHere, useHomeHidden } from './home/StartHere';
 import { Community } from './home/Community';
@@ -44,6 +46,13 @@ import { copyName, useD4dataCheck } from '../d4data/check';
 import { FromGameDialog } from '../fromgame/FromGameDialog';
 import { progressText as fromGameProgress } from '../fromgame/api';
 import { useFromGameJob } from '../fromgame/watch';
+
+/** Home's widths: the left column's cap (today's single column), the right column's range, the gap between. */
+const LEFT_MAX = 1200;
+const RIGHT_MIN = 520;
+const RIGHT_MAX = 700;
+const COLUMN_GAP = 40;
+const PAIR_MAX = LEFT_MAX + COLUMN_GAP + RIGHT_MAX;
 
 const useStyles = makeStyles({
   toolbar: { display: 'flex', gap: '8px', marginBottom: '16px', alignItems: 'center', flexWrap: 'wrap' },
@@ -77,7 +86,86 @@ const useStyles = makeStyles({
   groupName: { flex: '1 1 auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   dot: { width: '9px', height: '9px', borderRadius: '50%', flexShrink: 0 },
   lists: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '24px' },
+  // Two columns (a wide content area): the header and both columns in one box of at most 1,940 px, centred; the left
+  // column takes up to 1,200 px before the right one grows past 520 px (to 700 at the cap)
+  pair: { maxWidth: `${PAIR_MAX}px`, marginLeft: 'auto', marginRight: 'auto' },
+  columns: {
+    display: 'grid',
+    gridTemplateColumns: `minmax(0, ${LEFT_MAX}px) minmax(${RIGHT_MIN}px, 1fr)`,
+    columnGap: `${COLUMN_GAP}px`,
+    alignItems: 'start',
+  },
+  column: { minWidth: 0 },
+  // Pinned and Recent side by side while each has about 240 px; one of them alone takes the whole width
+  sideLists: { gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' },
 });
+
+// The right column's sections keep their own looks; only the space between them is set here: none above the first
+// (both columns start level), 24 px between the others. `div.` outranks the sections' own one-class margins.
+const useColumnStyles = makeStaticStyles({
+  'div.hc-home-side > *': { marginTop: '24px', marginBottom: 0 },
+  'div.hc-home-side > :first-child': { marginTop: 0 },
+});
+
+/** Two columns from this content width (px, inside the page padding): about a 1,190 px left column and the right at 520. */
+export const TWO_COLUMNS_FROM = 1750;
+
+/** Whether Home uses two columns: room for both, builds on the left, and something to show on the right. */
+export function homeColumns(width: number, opts: { builds: number; rightSections: number }): 1 | 2 {
+  return width >= TWO_COLUMNS_FROM && opts.builds > 0 && opts.rightSections > 0 ? 2 : 1;
+}
+
+/** The width of Home's content area (inside the page padding), followed as the window, menu or help panel changes it. */
+function useWidth() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setWidth(el.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
+
+/** The share of Grimoire's glyph circle left showing at the panel's edge (grimoire.css cuts off 38 %). */
+const GLYPH_SHOWN = 0.62;
+const GLYPH_CLEARANCE = 16;
+/** Below this the circle would be a smudge, so it is left out. */
+const GLYPH_MIN = 160;
+export const GLYPH_SIZE_VAR = '--hc-glyph-size';
+
+/**
+ * Grimoire's glyph circle sits on the content panel's right edge. In two columns the right column reaches into that
+ * space, so the circle is sized to the margin beside the centred pair (set on the root, read by grimoire.css) and
+ * goes back to its usual size when Home leaves two columns or closes.
+ */
+function useGlyphFit(ref: RefObject<HTMLDivElement | null>, width: number, twoColumns: boolean) {
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const el = ref.current;
+    const panel = el?.closest<HTMLElement>('.hc-content');
+    if (!twoColumns || !el || !panel) {
+      root.style.removeProperty(GLYPH_SIZE_VAR);
+      return;
+    }
+    const box = panel.getBoundingClientRect();
+    const pairRight = el.getBoundingClientRect().right - (width - Math.min(width, PAIR_MAX)) / 2;
+    const margin = box.left + panel.clientLeft + panel.clientWidth - pairRight;
+    const fit = (margin - GLYPH_CLEARANCE) / GLYPH_SHOWN;
+    const size = fit >= GLYPH_MIN ? fit : 0;
+    root.style.setProperty(GLYPH_SIZE_VAR, `${Math.round(size)}px`);
+  }, [ref, width, twoColumns]);
+  useEffect(
+    () => () => {
+      document.documentElement.style.removeProperty(GLYPH_SIZE_VAR);
+    },
+    [],
+  );
+}
 
 const GROUPS_SHOWN = 36;
 
@@ -163,6 +251,8 @@ export function HomePage() {
   const startHereHidden = useHomeHidden('startHere');
   const leadsHidden = useHomeHidden('leads');
   const communityHidden = useHomeHidden('community');
+  useColumnStyles();
+  const [measureRef, width] = useWidth();
   const [appDataDir, setAppDataDir] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [addFolder, setAddFolder] = useState<string | null>(null);
@@ -211,7 +301,18 @@ export function HomePage() {
     };
   }, []);
 
-  return (
+  const listsShown = pinned.some((e) => known.has(e.build)) || recent.some((e) => known.has(e.build));
+  const showStartHere = builds.length > 0 && !startHereHidden;
+  const showCommunity = builds.length > 0 && !communityHidden;
+  const showChanges = !!selected && changesShown(selected, builds);
+  const columns = homeColumns(width, {
+    builds: builds.length,
+    rightSections: [listsShown, showChanges, showCommunity, showStartHere].filter(Boolean).length,
+  });
+  const side = columns === 2;
+  useGlyphFit(measureRef, width, side);
+
+  const header = (
     <>
       <PageHeader
         title="Home"
@@ -308,7 +409,10 @@ export function HomePage() {
           ))}
         </div>
       )}
-      {builds.length > 0 && !startHereHidden && <StartHere />}
+    </>
+  );
+  const buildsBlock = (
+    <>
       <div className={styles.grid}>
         {builds.map((build) => (
           <BuildCard
@@ -346,43 +450,80 @@ export function HomePage() {
           Indexes and caches are stored in <span className={styles.path}>{appDataDir ?? '%LOCALAPPDATA%\\HoradricCodex'}</span>.
         </Caption1>
       </div>
-      {builds.length > 0 && !communityHidden && <Community />}
-      {selected?.state === 'ready' && inTauri() && !leadsHidden && <Leads build={selected} />}
-      {selected && <ChangesSince build={selected} />}
-      {(pinned.some((e) => known.has(e.build)) || recent.some((e) => known.has(e.build))) && (
-        <section className={styles.section}>
-          <div className={styles.lists}>
-            {pinned.some((e) => known.has(e.build)) && (
-              <div>
-                <div className={styles.sectionHead}>
-                  <Subtitle2>Pinned</Subtitle2>
-                </div>
-                <EntityList
-                  items={pinned.filter((e) => known.has(e.build))}
-                  onPick={openRef}
-                  buildLabel={mixed ? labelOf : undefined}
-                />
-              </div>
-            )}
-            {recent.some((e) => known.has(e.build)) && (
-              <div>
-                <div className={styles.sectionHead}>
-                  <Subtitle2>Recent</Subtitle2>
-                  <Button size="small" appearance="subtle" onClick={clearRecent}>
-                    Clear
-                  </Button>
-                </div>
-                <EntityList
-                  items={recent.filter((e) => known.has(e.build)).slice(0, 15)}
-                  onPick={openRef}
-                  buildLabel={mixed ? labelOf : undefined}
-                />
-              </div>
-            )}
+    </>
+  );
+  const leads = selected?.state === 'ready' && inTauri() && !leadsHidden && <Leads build={selected} />;
+  const changes = showChanges && <ChangesSince build={selected} />;
+  const groups = selected && <GroupCounts buildId={selected.id} label={selected.label} />;
+  const community = showCommunity && <Community side={side} />;
+  const startHere = showStartHere && <StartHere side={side} />;
+  const lists = listsShown && (
+    <section className={styles.section}>
+      <div className={mergeClasses(styles.lists, side && styles.sideLists)}>
+        {pinned.some((e) => known.has(e.build)) && (
+          <div>
+            <div className={styles.sectionHead}>
+              <Subtitle2>Pinned</Subtitle2>
+            </div>
+            <EntityList
+              items={pinned.filter((e) => known.has(e.build))}
+              onPick={openRef}
+              buildLabel={mixed ? labelOf : undefined}
+            />
           </div>
-        </section>
+        )}
+        {recent.some((e) => known.has(e.build)) && (
+          <div>
+            <div className={styles.sectionHead}>
+              <Subtitle2>Recent</Subtitle2>
+              <Button size="small" appearance="subtle" onClick={clearRecent}>
+                Clear
+              </Button>
+            </div>
+            <EntityList
+              items={recent.filter((e) => known.has(e.build)).slice(0, 15)}
+              onPick={openRef}
+              buildLabel={mixed ? labelOf : undefined}
+            />
+          </div>
+        )}
+      </div>
+    </section>
+  );
+
+  return (
+    // the measured box: the content area's full width inside the page padding
+    <div ref={measureRef} data-home-columns={columns}>
+      {side ? (
+        <div className={styles.pair}>
+          {header}
+          {/* two containers, so focus and reading order follow the screen: left top to bottom, then right */}
+          <div className={styles.columns}>
+            <div className={styles.column} data-home-column="main">
+              {buildsBlock}
+              {leads}
+              {groups}
+            </div>
+            <div className={mergeClasses('hc-home-side', styles.column)} data-home-column="side">
+              {lists}
+              {changes}
+              {community}
+              {startHere}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          {header}
+          {startHere}
+          {buildsBlock}
+          {community}
+          {leads}
+          {changes}
+          {lists}
+          {groups}
+        </>
       )}
-      {selected && <GroupCounts buildId={selected.id} label={selected.label} />}
       <AddBuildDialog
         open={adding}
         initialFolder={addFolder}
@@ -408,6 +549,6 @@ export function HomePage() {
         }}
         onAddBuild={(folder) => addBuild(folder)}
       />
-    </>
+    </div>
   );
 }

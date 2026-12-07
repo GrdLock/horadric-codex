@@ -53,6 +53,11 @@ const useStyles = makeStyles({
   chg: { color: tokens.colorBrandForeground1 },
 });
 
+/** Whether Changes since has something to show for `build`: it is searchable and another searchable build exists. */
+export function changesShown(build: BuildRow, builds: BuildRow[]): boolean {
+  return isSearchable(build) && builds.some((b) => isSearchable(b) && b.id !== build.id);
+}
+
 export function ChangesSince({ build }: { build: BuildRow }) {
   const styles = useStyles();
   const navigate = useNavigate();
