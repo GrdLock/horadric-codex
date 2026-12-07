@@ -7,6 +7,8 @@
 import splashVideo from '../../../assets/logo/splash.webm';
 import splashPoster from '../../../assets/logo/splash-poster.webp';
 import { showWindow as revealWindow } from './tauri';
+import { SPLASH_LINE } from './community/community';
+import { markMarkup } from './community/mark';
 
 const MIN_MS = 1800;
 const MAX_MS = 20_000;
@@ -55,6 +57,12 @@ export function mountSplash() {
     video.setAttribute('aria-hidden', 'true');
     root.appendChild(video);
   }
+  // the community line under the artwork: the mark, then the line in small gold capitals
+  const line = document.createElement('div');
+  line.className = 'hc-splash-line';
+  line.innerHTML = markMarkup(28, 'hc-splash-mark');
+  line.append(SPLASH_LINE);
+  root.appendChild(line);
   status = document.createElement('div');
   status.className = 'hc-splash-status';
   root.appendChild(status);

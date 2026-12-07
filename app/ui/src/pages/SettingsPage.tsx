@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Body1, Button, Caption1, Field, Link, makeStyles, Radio, RadioGroup, Subtitle2, tokens } from '@fluentui/react-components';
+import { Body1, Body1Strong, Button, Caption1, Field, Link, makeStyles, Radio, RadioGroup, Subtitle2, tokens } from '@fluentui/react-components';
 import { SparkleRegular } from '@fluentui/react-icons';
 import { PageHeader } from './PageHeader';
 import { EnumEditor } from './settings/EnumEditor';
@@ -14,6 +14,8 @@ import { getAppInfo, inTauri, openCommunity, type AppInfo } from '../tauri';
 import { WhatsNewDialog } from '../whatsnew/WhatsNew';
 import { notesUpTo } from '../whatsnew/notes';
 import logoUrl from '../../../../assets/logo/logo.webp';
+import { COMMUNITY_HEADLINE } from '../community/community';
+import { CommunityMark } from '../community/mark';
 
 const useStyles = makeStyles({
   section: {
@@ -51,6 +53,16 @@ const useStyles = makeStyles({
     flexShrink: 0,
     borderRadius: tokens.borderRadiusLarge,
   },
+  community: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '12px',
+    paddingTop: '12px',
+    borderTop: `1px solid ${tokens.colorNeutralStroke2}`,
+  },
+  communityMark: { flexShrink: 0, color: tokens.colorBrandForeground1 },
+  communityText: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '2px' },
+  headline: { color: tokens.colorBrandForeground1 },
 });
 
 export function SettingsPage() {
@@ -161,10 +173,13 @@ export function SettingsPage() {
           folder. Its only network requests are the daily checks for a new version and a new d4data commit (Updates,
           above), installing an update when you ask, and Get or Update d4data.
         </Body1>
-        <Body1>
-          Thanks to the <strong>D4 - Not Finding A Cow Level</strong> Discord community.{' '}
-          <Link onClick={() => void openCommunity().catch(() => undefined)}>Join on Discord</Link>
-        </Body1>
+        <div className={styles.community} aria-label="Community">
+          <CommunityMark size={42} className={styles.communityMark} />
+          <div className={styles.communityText}>
+            <Body1Strong className={styles.headline}>{COMMUNITY_HEADLINE}</Body1Strong>
+            <Link onClick={() => void openCommunity().catch(() => undefined)}>Join on Discord</Link>
+          </div>
+        </div>
         <Caption1 className={styles.muted}>
           Fan-made tool. Not affiliated with, endorsed or sponsored by Blizzard Entertainment. Diablo, Diablo IV and the
           Diablo IV logo are trademarks of Blizzard Entertainment, Inc. Game data is read from your own files and is
