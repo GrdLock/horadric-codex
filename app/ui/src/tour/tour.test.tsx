@@ -1,18 +1,40 @@
-// Home's Start here card and the guided tour: the card hides and comes back, the tour steps through the frame and
-// ends on Esc, the × button, End tour or a click outside its card. The backend is mocked with invented data.
+// Home's Start here card, the tour chooser, the quick look and the walkthrough engine. The quick look runs over the
+// real app; the engine runs an invented tour over a few invented pages. The backend is mocked with invented data.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { createMemoryHistory } from '@tanstack/react-router';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { FluentProvider, webLightTheme } from '@fluentui/react-components';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+  useNavigate,
+} from '@tanstack/react-router';
 import { App } from '../App';
 import { createAppRouter } from '../router';
 import * as api from '../api';
+import * as tauri from '../tauri';
+import { BuildsProvider } from '../builds';
 import { readyBuild } from '../test/fixtures';
-import { endTour } from './tour';
+import { endTour, openTourChooser, QUICK_TOUR, setTours, startTour, tourSavedStep, type Tour } from './tour';
+import { TourHost, tourTiming } from './TourHost';
 
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
   listBuilds: vi.fn(),
   groupCounts: vi.fn(),
+  resolveEntity: vi.fn(),
+  entityHeader: vi.fn(),
+  onIndexEvent: vi.fn(async () => () => undefined),
+  onSnapshotEvent: vi.fn(async () => () => undefined),
+}));
+
+vi.mock('../tauri', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../tauri')>()),
+  inTauri: vi.fn(() => false),
 }));
 
 // jsdom has no layout: give every element a box, so the tour counts its targets as on screen
@@ -25,6 +47,8 @@ afterAll(() => {
   Element.prototype.getBoundingClientRect = realRect;
 });
 
+const realTours = [...(await import('./tour')).allTours()];
+
 beforeEach(() => {
   vi.mocked(api.listBuilds).mockResolvedValue([readyBuild]);
   vi.mocked(api.groupCounts).mockResolvedValue([]);
@@ -35,12 +59,22 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   vi.clearAllMocks();
+  setTours(realTours);
+  tourTiming.waitMs = 6000;
 });
 
 async function openHome() {
   const router = createAppRouter(createMemoryHistory({ initialEntries: ['/'] }));
   render(<App router={router} />);
   return screen.findByRole('button', { name: 'Take the tour' });
+}
+
+/** Take the tour → the chooser → the quick look. */
+async function startQuickLook() {
+  fireEvent.click(screen.getByRole('button', { name: 'Take the tour' }));
+  const chooser = await screen.findByRole('dialog', { name: 'Take a tour' });
+  fireEvent.click(within(chooser).getByRole('button', { name: `Start ${QUICK_TOUR.title}`, hidden: true }));
+  return screen.findByRole('dialog', { name: 'Tour: Pick a build' });
 }
 
 describe('start here', () => {
@@ -56,10 +90,22 @@ describe('start here', () => {
   });
 });
 
-describe('guided tour', () => {
+describe('tour chooser', () => {
+  test('offers the quick look and the walkthroughs, which need the desktop app here', async () => {
+    await openHome();
+    fireEvent.click(screen.getByRole('button', { name: 'Take the tour' }));
+    const chooser = await screen.findByRole('dialog', { name: 'Take a tour' });
+    expect(within(chooser).getByText(/Spoiler/)).toBeInTheDocument();
+    const cards = within(chooser).getAllByRole('group', { hidden: true });
+    expect(cards).toHaveLength(realTours.length);
+    expect(within(chooser).getAllByText('Walkthroughs need the desktop app.')).toHaveLength(realTours.length - 1);
+  });
+});
+
+describe('quick look', () => {
   test('steps forward and back through the parts on screen', async () => {
-    fireEvent.click(await openHome());
-    expect(await screen.findByRole('dialog', { name: 'Tour: Pick a build' })).toBeInTheDocument();
+    await openHome();
+    await startQuickLook();
     // build, search, six sections and the ? button (the leads need the desktop app)
     expect(screen.getByText('Step 1 of 9')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
@@ -72,33 +118,210 @@ describe('guided tour', () => {
   });
 
   test('the last step says Done and ends the tour', async () => {
-    fireEvent.click(await openHome());
-    await screen.findByRole('dialog', { name: 'Tour: Pick a build' });
-    for (let i = 0; i < 8; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await openHome();
+    await startQuickLook();
+    for (let i = 0; i < 8; i++) fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     expect(await screen.findByRole('dialog', { name: 'Tour: Help on every screen' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Tour:/ })).not.toBeInTheDocument());
   });
 
   test('Esc, the × button, End tour and a click outside each end it', async () => {
-    const start = await openHome();
+    await openHome();
     const gone = () => waitFor(() => expect(screen.queryByRole('dialog', { name: /^Tour:/ })).not.toBeInTheDocument());
 
-    fireEvent.click(start);
-    await screen.findByRole('dialog', { name: 'Tour: Pick a build' });
+    await startQuickLook();
     fireEvent.keyDown(window, { key: 'Escape' });
     await gone();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Take the tour' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Close the tour' }));
+    await startQuickLook();
+    fireEvent.click(screen.getByRole('button', { name: 'Close the tour' }));
     await gone();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Take the tour' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'End tour' }));
+    await startQuickLook();
+    fireEvent.click(screen.getByRole('button', { name: 'End tour' }));
     await gone();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Take the tour' }));
-    fireEvent.mouseDown(await screen.findByTestId('tour-backdrop'));
+    await startQuickLook();
+    fireEvent.mouseDown(screen.getByTestId('tour-backdrop'));
     await gone();
+  });
+});
+
+// ---- the engine, over an invented tour and invented pages ----
+
+const TEST_TOUR: Tour = {
+  id: 'test-walk',
+  title: 'Test walk',
+  learn: 'An invented walkthrough over invented pages.',
+  minutes: 1,
+  needs: ['Group/Target', 'Group/Other'],
+  steps: [
+    { target: 'one', title: 'Look one', text: 'The first part.' },
+    {
+      target: 'results',
+      row: 'Group/Target',
+      kind: 'do',
+      place: { to: '/search', q: 'target words', match: 'target' },
+      title: 'Click the row',
+      text: 'Click the target row.',
+      done: { file: 'Group/Target' },
+    },
+    { target: 'file-page', place: { file: 'Group/Target' }, title: 'The file', text: 'Its page.' },
+    { target: 'never', place: { to: '/' }, title: 'Missing part', text: 'It never comes.', expect: 'a part that never comes' },
+    { target: '', title: 'Recap', text: 'All done.', recap: ['First line.', 'Second line.'] },
+  ],
+};
+const FILES = { 'Group/Target': 42, 'Group/Other': 43 };
+
+function SearchStub() {
+  const navigate = useNavigate();
+  return (
+    <div data-tour="results">
+      <button
+        type="button"
+        data-tour-row="Group/Target"
+        onClick={() => void navigate({ to: '/entity/$build/$sno', params: { build: 'test-build', sno: '42' } })}
+      >
+        Target row
+      </button>
+      <button type="button" data-tour-row="Group/Other">
+        Other row
+      </button>
+    </div>
+  );
+}
+
+function renderEngine(start = '/') {
+  const root = createRootRoute({
+    component: () => (
+      <>
+        <Outlet />
+        <TourHost />
+      </>
+    ),
+  });
+  const home = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    component: () => (
+      <button type="button" data-tour="one">
+        One
+      </button>
+    ),
+  });
+  const search = createRoute({
+    getParentRoute: () => root,
+    path: '/search',
+    validateSearch: (s: Record<string, unknown>) => ({ q: typeof s.q === 'string' ? s.q : undefined }),
+    component: SearchStub,
+  });
+  const entity = createRoute({
+    getParentRoute: () => root,
+    path: '/entity/$build/$sno',
+    validateSearch: (s: Record<string, unknown>) => ({ tab: typeof s.tab === 'string' ? s.tab : undefined }),
+    component: () => <div data-tour="file-page">A file page</div>,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([home, search, entity]),
+    history: createMemoryHistory({ initialEntries: [start] }),
+  });
+  render(
+    <FluentProvider theme={webLightTheme}>
+      <QueryClientProvider client={new QueryClient()}>
+        <BuildsProvider>
+          <RouterProvider router={router} />
+        </BuildsProvider>
+      </QueryClientProvider>
+    </FluentProvider>,
+  );
+  return router;
+}
+
+describe('walkthrough engine', () => {
+  beforeEach(() => setTours([QUICK_TOUR, TEST_TOUR]));
+
+  test('moves to a step’s page, waits for its part, and a Your turn step completes on the real action', async () => {
+    const router = renderEngine();
+    startTour(TEST_TOUR.id, { build: 'test-build', files: FILES });
+    expect(await screen.findByRole('dialog', { name: 'Tour: Look one' })).toBeInTheDocument();
+    expect(screen.getByText('Test walk · Step 1 of 5')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+    // the tour goes to the search page itself and waits for the row
+    expect(await screen.findByRole('dialog', { name: 'Tour: Click the row' })).toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.pathname).toBe('/search'));
+    expect(await screen.findByText('Your turn')).toBeInTheDocument();
+    // the arrow keys don't skip a Your turn step
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(screen.getByRole('dialog', { name: 'Tour: Click the row' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Target row'));
+    expect(await screen.findByRole('dialog', { name: 'Tour: The file' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/entity/test-build/42');
+  });
+
+  test('Do it for me does the step instead', async () => {
+    const router = renderEngine();
+    startTour(TEST_TOUR.id, { from: 1, build: 'test-build', files: FILES });
+    fireEvent.click(await screen.findByRole('button', { name: 'Do it for me' }));
+    expect(await screen.findByRole('dialog', { name: 'Tour: The file' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/entity/test-build/42');
+  });
+
+  test('a click outside does nothing, and Esc or × ask before leaving; the place is kept', async () => {
+    renderEngine();
+    startTour(TEST_TOUR.id, { build: 'test-build', files: FILES });
+    await screen.findByRole('dialog', { name: 'Tour: Look one' });
+    fireEvent.mouseDown(screen.getByTestId('tour-backdrop'));
+    expect(screen.getByRole('dialog', { name: 'Tour: Look one' })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(await screen.findByText(/Leave the walkthrough\?/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Stay' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    await screen.findByRole('dialog', { name: 'Tour: Click the row' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Leave the walkthrough' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Leave' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Tour:/ })).not.toBeInTheDocument());
+    expect(tourSavedStep(TEST_TOUR.id)).toBe(1);
+  });
+
+  test('a part that never appears is said, with Retry, Skip this step and End; the last card recaps', async () => {
+    tourTiming.waitMs = 200;
+    renderEngine();
+    startTour(TEST_TOUR.id, { from: 3, build: 'test-build', files: FILES });
+    expect(await screen.findByText(/expected a part that never comes/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'End' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Skip this step' }));
+    expect(await screen.findByRole('dialog', { name: 'Tour: Recap' })).toBeInTheDocument();
+    expect(screen.getByText('Second line.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Tour:/ })).not.toBeInTheDocument());
+    expect(JSON.parse(localStorage.getItem('hc.tours') ?? '{}').done).toContain(TEST_TOUR.id);
+  });
+
+  test('the chooser disables a walkthrough whose files the build lacks, and offers to carry on', async () => {
+    vi.mocked(tauri.inTauri).mockReturnValue(true);
+    vi.mocked(api.resolveEntity).mockImplementation(async (_b, key) => (key === 'Group/Target' ? 42 : null));
+    vi.mocked(api.entityHeader).mockResolvedValue({ status: 'ok' } as api.EntityHeader);
+    renderEngine();
+    openTourChooser();
+    const chooser = await screen.findByRole('dialog', { name: 'Take a tour' });
+    expect(await within(chooser).findByText(/lacks a file it opens: Group\/Other is not in this build/)).toBeInTheDocument();
+    expect(within(chooser).getByRole('button', { name: `Start ${TEST_TOUR.title}`, hidden: true })).toBeDisabled();
+    cleanup();
+
+    vi.mocked(api.resolveEntity).mockImplementation(async (_b, key) => FILES[key as keyof typeof FILES] ?? null);
+    localStorage.setItem('hc.tours', JSON.stringify({ done: [], at: { [TEST_TOUR.id]: 2 } }));
+    renderEngine();
+    openTourChooser();
+    const again = await screen.findByRole('dialog', { name: 'Take a tour' });
+    const carry = await within(again).findByRole('button', { name: 'Carry on from step 3', hidden: true });
+    await waitFor(() => expect(carry).toBeEnabled());
+    fireEvent.click(carry);
+    expect(await screen.findByRole('dialog', { name: 'Tour: The file' })).toBeInTheDocument();
   });
 });

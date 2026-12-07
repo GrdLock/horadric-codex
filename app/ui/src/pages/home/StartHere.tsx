@@ -11,7 +11,7 @@ import {
   SparkleRegular,
 } from '@fluentui/react-icons';
 import { useNavigate } from '@tanstack/react-router';
-import { startTour } from '../../tour/tour';
+import { openTourChooser } from '../../tour/tour';
 
 /** The parts of Home a user can hide; each is remembered under `hc.<part>`. */
 export type HomePart = 'startHere' | 'leads';
@@ -130,7 +130,7 @@ export function StartHere() {
         ))}
       </ol>
       <div className={styles.foot}>
-        <Button appearance="primary" size="small" onClick={() => startTour()}>
+        <Button appearance="primary" size="small" onClick={openTourChooser}>
           Take the tour
         </Button>
       </div>

@@ -81,12 +81,37 @@ index when you update the build. **Remove snapshot…** deletes it.
 Once a build is ready, Home shows two things for getting started:
 
 - **Start here**: four ways in (look something up, follow the links, see what a patch changed, go digging), each
-  with a button. **Take the tour** points at the parts of the window one by one; **Esc**, **×**, **End tour** or a
-  click anywhere outside its card ends it. **×** on the card hides it; the **Start here** button above the builds
-  brings it back.
+  with a button, and **Take the tour** (see [Tours](#tours)). **×** on the card hides it; the **Start here** button
+  above the builds brings it back.
 - **Leads to follow**: a few counts worked out from your own index of the picked build: text nothing sends, links into
   encrypted files, files nothing uses, variables nothing reads, and placed things that can't be met yet. Each
   **Show them** opens the [Detective](detective.md) tool that lists them. They're counted one after another in the
   background the first time Home opens in a session (the last can take several seconds on a full build).
+
+### Tours
+
+**Take the tour** on Home, or **Take a tour** at the foot of any help panel (the **?** button), opens the list of
+tours. Each card says how long it takes and what it teaches, and a tick marks the ones you've finished.
+
+- **A quick look around** (about 2 minutes) points at the parts of the window one by one: the build switcher, the
+  search box, each section and the **?** button. **Next**, **Back** or the arrow keys step through it; **Esc**,
+  **×**, **End tour** or a click anywhere outside its card ends it.
+- **Three walkthroughs** (about 5 minutes each) follow a real hunt for one of the game's well-known secrets, from a
+  name you'd type to what gates it, on your own index of the picked build. They're spoilers for those secrets, and
+  they need the desktop app and a ready build.
+
+In a walkthrough the tour moves between pages for you and waits for each part to load. Two kinds of step:
+
+- **Look** steps point at something and explain it; **Next** moves on.
+- **Your turn** steps ask you to do it yourself (search, open a row, click a button). Only the part it points at
+  takes clicks; the step completes when you do it, or press **Do it for me**.
+
+Nothing is changed without asking: a step may offer a button such as **Open Add to notebook**, but **Next** works
+without it. A click outside the card does nothing; **Esc**, **×** or **Leave** asks first, and the list then offers
+**Carry on from step N** next time. If a part doesn't appear, the card says what it expected and offers **Retry**,
+**Skip this step** or **End**. Before a walkthrough starts, its files are looked up in the picked build: when one is
+missing or encrypted (an older build, say), its card is greyed out and says which. Steps that need two indexed
+builds are skipped with a line saying so. The last card sums up the method and offers the next walkthrough or
+**Leads to follow**.
 
 Next: [Search and read files](search-and-files.md).

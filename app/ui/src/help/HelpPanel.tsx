@@ -2,7 +2,8 @@
 // Data screens also have a Technical tab: where the data comes from, how it's linked and decided, and its limits.
 import { useEffect, useRef } from 'react';
 import { Body1, Button, makeStaticStyles, makeStyles, Subtitle1, Subtitle2, Tab, TabList, tokens } from '@fluentui/react-components';
-import { DismissRegular, LightbulbRegular } from '@fluentui/react-icons';
+import { DismissRegular, LightbulbRegular, SparkleRegular } from '@fluentui/react-icons';
+import { openTourChooser } from '../tour/tour';
 import { closeHelp, helpTab, setHelpTab, useHelpState, type HelpTab } from './store';
 import { resolveTech, resolveTopic } from './topics';
 import { TechText, TermText } from './Term';
@@ -179,6 +180,11 @@ export function HelpPanel() {
       ) : (
         <Body1 className={styles.muted}>This screen has no explanation yet.</Body1>
       )}
+      <div>
+        <Button size="small" appearance="subtle" icon={<SparkleRegular />} onClick={openTourChooser}>
+          Take a tour
+        </Button>
+      </div>
     </aside>
   );
 }
