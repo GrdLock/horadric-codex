@@ -93,7 +93,10 @@ describe('menu position', () => {
     expect(await screen.findByRole('radio', { name: 'Left side' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'Top' })).not.toBeChecked();
     expect(topRow()).toBeNull();
-    expect(document.querySelector('.hc-nav')).not.toBeNull();
+    const drawer = document.querySelector<HTMLElement>('.hc-nav');
+    expect(drawer).not.toBeNull();
+    // the app's name is in the title bar, not repeated at the top of the drawer
+    expect(within(drawer!).queryByText('Horadric Codex')).toBeNull();
   });
 
   test('a stored value it does not know means the left side', async () => {

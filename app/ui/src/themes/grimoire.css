@@ -61,17 +61,6 @@
   box-shadow: 1px 0 0 #000;
 }
 
-/* The wordmark beside the logo. */
-[data-theme='grimoire'] .hc-nav .fui-NavDrawerHeader .fui-Text {
-  font-family: var(--hc-serif);
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: #d9c08a;
-  white-space: nowrap;
-}
-
 /* Items are as wide as their icon and label, so the selected plate hugs them instead of filling the rail. */
 [data-theme='grimoire'] .hc-nav .fui-NavItem {
   width: fit-content;

@@ -14,11 +14,9 @@ import {
   NavDrawer,
   NavDrawerBody,
   NavDrawerFooter,
-  NavDrawerHeader,
   NavItem,
   Option,
   SearchBox,
-  Subtitle2,
   Toaster,
   tokens,
   Tooltip,
@@ -64,7 +62,6 @@ import { toggleHelp } from '../help/store';
 
 /** The nav value of the "Update available" entry: opens the update dialog (or the release page) instead of navigating. */
 const UPDATE_NAV = '#update';
-import markUrl from '../../../src-tauri/icons/64x64.png';
 
 // A badge is a one-line pill with a fixed height: its text must never wrap inside it (a narrow table column or card
 // header squeezed "Needs re-indexing" onto three lines). Several badges wrap onto new lines instead.
@@ -98,18 +95,6 @@ const useStyles = makeStyles({
     ':hover': { backgroundColor: tokens.colorSubtleBackgroundHover },
     ':active': { backgroundColor: tokens.colorSubtleBackgroundPressed },
     '&[aria-current="page"]': { backgroundColor: tokens.colorSubtleBackgroundSelected },
-  },
-  brand: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '10px',
-    paddingTop: '6px',
-    paddingBottom: '6px',
-  },
-  brandLogo: {
-    width: '28px',
-    height: '28px',
-    borderRadius: '6px',
   },
   main: {
     flex: '1 1 auto',
@@ -379,12 +364,7 @@ export function Shell() {
               void navigate({ to: String(data.value) });
             }}
           >
-            <NavDrawerHeader>
-              <div className={styles.brand}>
-                <img src={markUrl} alt="" className={styles.brandLogo} />
-                <Subtitle2>Horadric Codex</Subtitle2>
-              </div>
-            </NavDrawerHeader>
+            {/* no logo or name here: the title bar just above shows them */}
             <NavDrawerBody>
               {MAIN_NAV.map(({ path, label, icon: Icon }) => (
                 <NavItem key={path} value={path} icon={<Icon />} className={styles.navItem} data-tour={`nav-${path}`}>
