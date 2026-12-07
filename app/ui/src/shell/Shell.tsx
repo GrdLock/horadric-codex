@@ -47,6 +47,8 @@ import { CaptureOffer } from '../textures/Captures';
 import { WhatsNewOnStart } from '../whatsnew/WhatsNew';
 import { ThemeHint } from './ThemeHint';
 import { TitleBar } from './TitleBar';
+import { TopNav } from './TopNav';
+import { useNavPosition } from './navPosition';
 import { QuitGuard } from './QuitGuard';
 import { FromGameWatcher } from '../fromgame/watch';
 import { isSearchable, useBuilds } from '../builds';
@@ -71,7 +73,8 @@ const useGlobalStyles = makeStaticStyles({
 });
 
 const useStyles = makeStyles({
-  // The app's title bar on top, then the nav rail and the main column side by side.
+  // The app's title bar on top, then (menu across the top) the menu row, then the nav rail (menu on the left side)
+  // and the main column side by side.
   root: {
     display: 'flex',
     flexDirection: 'column',
@@ -120,6 +123,10 @@ const useStyles = makeStyles({
     gap: '12px',
     padding: '10px 16px 10px 4px',
   },
+  // With the menu across the top nothing sits to the left of the top bar, so it gets the same margin as the right.
+  topbarTop: {
+    paddingLeft: '12px',
+  },
   history: {
     display: 'flex',
     gap: '2px',
@@ -163,6 +170,14 @@ const useStyles = makeStyles({
     borderLeftStyle: 'solid',
     borderRightStyle: 'none',
     borderBottomStyle: 'none',
+  },
+  // Full width under the menu row: no rounded corner or left edge where the drawer used to meet it.
+  contentWrapTop: {
+    borderTopLeftRadius: 0,
+  },
+  contentTop: {
+    borderTopLeftRadius: 0,
+    borderLeftStyle: 'none',
   },
   layerLight: {
     backgroundColor: 'rgba(255, 255, 255, 0.5)',
@@ -283,6 +298,7 @@ export function Shell() {
   const { builds, selected, select } = useBuilds();
   const searchable = builds.filter(isSearchable);
   const { canBack, canForward } = useHistorySteps(router);
+  const top = useNavPosition() === 'top';
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -344,56 +360,59 @@ export function Shell() {
   return (
     <div className={mergeClasses('hc-shell', styles.root)}>
       <TitleBar />
+      {top && <TopNav />}
       <div className={styles.body}>
-        <NavDrawer
-          open
-          type="inline"
-          className={mergeClasses('hc-nav', styles.nav)}
-          selectedValue={pathname}
-          onNavItemSelect={(_, data) => {
-            if (data.value === UPDATE_NAV) {
-              if (update?.newer && update.latest) {
-                if (update.installable) openUpdateDialog();
-                else void openRelease(update.latest.tag);
+        {!top && (
+          <NavDrawer
+            open
+            type="inline"
+            className={mergeClasses('hc-nav', styles.nav)}
+            selectedValue={pathname}
+            onNavItemSelect={(_, data) => {
+              if (data.value === UPDATE_NAV) {
+                if (update?.newer && update.latest) {
+                  if (update.installable) openUpdateDialog();
+                  else void openRelease(update.latest.tag);
+                }
+                return;
               }
-              return;
-            }
-            void navigate({ to: String(data.value) });
-          }}
-        >
-          <NavDrawerHeader>
-            <div className={styles.brand}>
-              <img src={markUrl} alt="" className={styles.brandLogo} />
-              <Subtitle2>Horadric Codex</Subtitle2>
-            </div>
-          </NavDrawerHeader>
-          <NavDrawerBody>
-            {MAIN_NAV.map(({ path, label, icon: Icon }) => (
-              <NavItem key={path} value={path} icon={<Icon />} className={styles.navItem} data-tour={`nav-${path}`}>
-                {label}
-              </NavItem>
-            ))}
-          </NavDrawerBody>
-          <NavDrawerFooter>
-            {update?.newer && update.latest && (
-              <Tooltip
-                content={`Version ${update.latest.version} is out (you have ${update.current}). ${update.installable ? 'Download and install it.' : 'Opens the release page on GitHub.'}`}
-                relationship="description"
-                positioning="after"
-              >
-                <NavItem value={UPDATE_NAV} icon={<ArrowDownloadRegular />} className={styles.navItem}>
-                  Update available
+              void navigate({ to: String(data.value) });
+            }}
+          >
+            <NavDrawerHeader>
+              <div className={styles.brand}>
+                <img src={markUrl} alt="" className={styles.brandLogo} />
+                <Subtitle2>Horadric Codex</Subtitle2>
+              </div>
+            </NavDrawerHeader>
+            <NavDrawerBody>
+              {MAIN_NAV.map(({ path, label, icon: Icon }) => (
+                <NavItem key={path} value={path} icon={<Icon />} className={styles.navItem} data-tour={`nav-${path}`}>
+                  {label}
                 </NavItem>
-              </Tooltip>
+              ))}
+            </NavDrawerBody>
+            <NavDrawerFooter>
+              {update?.newer && update.latest && (
+                <Tooltip
+                  content={`Version ${update.latest.version} is out (you have ${update.current}). ${update.installable ? 'Download and install it.' : 'Opens the release page on GitHub.'}`}
+                  relationship="description"
+                  positioning="after"
+                >
+                  <NavItem value={UPDATE_NAV} icon={<ArrowDownloadRegular />} className={styles.navItem}>
+                    Update available
+                  </NavItem>
+                </Tooltip>
             )}
             <NavItem value={SETTINGS_NAV.path} icon={<SETTINGS_NAV.icon />} className={styles.navItem}>
               {SETTINGS_NAV.label}
             </NavItem>
           </NavDrawerFooter>
         </NavDrawer>
+        )}
 
         <div className={styles.main}>
-          <header className={mergeClasses('hc-topbar', styles.topbar)}>
+          <header className={mergeClasses('hc-topbar', styles.topbar, top && styles.topbarTop)}>
             <div className={styles.history}>
               <Tooltip content="Back (Alt+←)" relationship="label" positioning="below">
                 <Button
@@ -449,9 +468,14 @@ export function Shell() {
               <Button appearance="subtle" icon={<KeyboardRegular />} onClick={() => setShortcutsOpen(true)} />
             </Tooltip>
           </header>
-          <div className={mergeClasses('hc-frame', styles.contentWrap)}>
+          <div className={mergeClasses('hc-frame', styles.contentWrap, top && styles.contentWrapTop)}>
             <main
-              className={mergeClasses('hc-content', styles.content, dark ? styles.layerDark : styles.layerLight)}
+              className={mergeClasses(
+                'hc-content',
+                styles.content,
+                dark ? styles.layerDark : styles.layerLight,
+                top && styles.contentTop,
+              )}
               inert={busy}
             >
               <Outlet />

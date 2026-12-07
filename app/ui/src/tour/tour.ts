@@ -346,6 +346,8 @@ function partTarget(step: Pick<TourStep, 'target' | 'row'>): HTMLElement | null 
   const t = `[data-tour="${CSS.escape(step.target)}"]`;
   if (!step.row) {
     for (const el of document.querySelectorAll(t)) if (visible(el)) return el;
+    // a part folded into another one (a section in the top menu's More list): that one stands in for it
+    for (const el of document.querySelectorAll(`[data-tour-also~="${CSS.escape(step.target)}"]`)) if (visible(el)) return el;
     return null;
   }
   const r = `[data-tour-row="${CSS.escape(step.row)}"]`;

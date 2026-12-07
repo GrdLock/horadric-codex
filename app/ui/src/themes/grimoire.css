@@ -9,6 +9,7 @@
    the [data-theme] attribute plus a class to win without !important. Class hooks the markup provides:
    - hc-shell / hc-nav / hc-topbar / hc-frame / hc-content: the shell parts (Shell.tsx); hc-titlebar (+ -title,
      -inactive) and hc-winbtn (+ hc-winbtn-close): the window's own title bar (TitleBar.tsx);
+     hc-topnav (+ -wordmark, -item, -icon, -end, -more, -chevron): the menu row across the top (TopNav.tsx);
    - hc-btn-<appearance> (+ hc-btn-small, hc-btn-checked) and hc-badge-<color>: added by App.tsx through Fluent's
      custom style hooks, since Fluent doesn't expose a button's appearance or a badge's colour as a class;
    - hc-data: data areas (the JSON tree, file chips) that keep Segoe at Fluent's own sizes;
@@ -156,10 +157,63 @@
   background-image: linear-gradient(180deg, #5c100c, #4a0d0a);
 }
 
-[data-theme='grimoire'] .hc-topbar {
+[data-theme='grimoire'] .hc-topbar,
+[data-theme='grimoire'] .hc-topnav {
   background-image: linear-gradient(180deg, #1c1f1f, #0e1010);
   border-bottom: 1px solid #3a4040;
   box-shadow: 0 1px 0 #000;
+}
+
+/* The menu across the top (shell/TopNav.tsx, Menu position → Top): the wordmark as in the drawer's header, the
+   sections in serif capitals without icons, and the current one on the same red plate as the drawer's, sized to its
+   label. Settings and Update keep a small icon. */
+[data-theme='grimoire'] .hc-topnav .hc-topnav-wordmark {
+  font-family: var(--hc-serif);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #d9c08a;
+}
+
+[data-theme='grimoire'] .hc-topnav .hc-topnav-item {
+  padding: 5px 13px;
+  font-family: var(--hc-serif);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #b8b3a8;
+  background-color: transparent;
+  border-radius: 0;
+}
+
+[data-theme='grimoire'] .hc-topnav .hc-topnav-item .hc-topnav-icon {
+  display: none;
+}
+
+[data-theme='grimoire'] .hc-topnav .hc-topnav-end {
+  padding: 5px 10px;
+  font-size: 13px;
+}
+
+[data-theme='grimoire'] .hc-topnav .hc-topnav-end .hc-topnav-icon {
+  display: inline-flex;
+  font-size: 16px;
+}
+
+[data-theme='grimoire'] .hc-topnav .hc-topnav-item:hover,
+[data-theme='grimoire'] .hc-topnav .hc-topnav-item:active {
+  color: #efe9dd;
+  background-color: transparent;
+}
+
+[data-theme='grimoire'] .hc-topnav .hc-topnav-item:is([aria-current='page'], [data-current]) {
+  color: var(--hc-red-text);
+  background-color: #5c100c;
+  background-image: var(--hc-red-plate);
+  border-color: var(--hc-red-edge);
+  box-shadow: 0 0 0 1px #000, inset 0 0 8px rgba(0, 0, 0, 0.45);
 }
 
 /* The one heavy frame, on the panel that holds the content (it doesn't scroll, so the frame stays put and nothing
