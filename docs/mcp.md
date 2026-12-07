@@ -10,7 +10,7 @@ It serves the read-only commands (builds, search, get, refs, graph, path, placem
 history, near, values, triggers, variables, server text, calendar, emotes, dormant interactables, versions, unusual, near this spot, area history, name links, dangling, orphans, hash, enums, map coverage, GameBalance rows, server messages, pin matching, texture captures and their comparisons, cipher bench runs,
 your watch lists and tripwires) as tools to any assistant that can start a local MCP server (the "stdio" kind).
 
-- Each tool runs the command of the same name, so the answers match the CLI.
+- Each tool runs the matching `hcodex` command, so the answers match the CLI.
 - Results leave out empty fields, and a long one comes in pages the assistant can step through.
 - `hcodex` itself indexes, writes and sends nothing; the answers it gives go to your assistant's service like
   anything else you share with it.

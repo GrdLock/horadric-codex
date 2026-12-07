@@ -27,6 +27,7 @@ The first installer build downloads Tauri's NSIS tools from Tauri's GitHub relea
 npm run ui:build; npm run ui:test
 cargo fmt --all --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test --workspace
 npm run guard; pwsh scripts/guard.tests.ps1
+npm audit --omit=dev --audit-level=high; cargo audit
 ```
 
 On a clean checkout, run `npm run ui:build` before the cargo commands: the Tauri crate embeds the built UI.
@@ -48,10 +49,10 @@ On a clean checkout, run `npm run ui:build` before the cargo commands: the Tauri
 ## Keeping game data out of this repository
 
 Nothing derived from game files may be committed: exports, d4data helper files, indexes, text, textures,
-screenshots of game content.
+screenshots of game content. (The README screenshots in `assets/screenshots/` are the one approved exception.)
 
 - `scripts/guard.ps1` runs as a pre-commit hook (turned on by `npm install`) and in CI.
-- It blocks exported files, indexes, raw game formats, images outside `assets/`, files over 1 MB, and any text that
-  carries exported values.
+- It blocks exported files, indexes, raw game formats, images outside `assets/` and `app/src-tauri/icons/`, files over
+  1 MB (lock files and icons aside), update-signing keys, and any text that carries exported values.
 - Tests use invented fixtures in `fixtures/synthetic/`, marked `__synthetic__`. Samples made from real files belong
   in the git-ignored `fixtures/local/`.

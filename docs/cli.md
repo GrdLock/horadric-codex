@@ -39,6 +39,8 @@ hcodex cond Some_Condition --text --build "3.3.0 live"    # also: quest, entranc
 hcodex enums                                              # enum names in use; enum-set to rename one
 hcodex hash Alpha_Row                                     # the ×33 hash used for GBIDs and labels
 hcodex row PopupRift --build "3.3.0 live"                 # GameBalance rows by part of a name
+hcodex fields "Recipe.bRecipeIsHidden = 1" --build "3.3.0 live"   # files whose field matches (--list Quest: a group's fields)
+hcodex history Quest/QST_Example                          # one file across every indexed build
 ```
 
 ## Compare
@@ -52,7 +54,7 @@ hcodex compare "3.2.4 live" "3.3.0 live" --global-markers           # entrances 
 hcodex watch "New seasons" "^S1[0-9]_"                              # save a watch list (no arguments: list them)
 hcodex compare "3.2.4 live" "3.3.0 live" --watch "New seasons"      # matching files by what happened to them
 hcodex compare "3.2.4 live" "3.3.0 live" --report new-dangling      # also unreferenced, newly-referenced,
-                                                                    # refs-changed
+                                                                    # refs-changed, unlocked, newly-encrypted
 hcodex diff QST_Example --build "3.3.0 live" --vs "3.2.4 live"
 ```
 
@@ -88,6 +90,8 @@ These read your Diablo IV install, read-only, and only print.
 ```powershell
 hcodex casc installs                                      # Diablo IV installs found on this PC
 hcodex map worlds --build "3.3.0 live"                    # worlds made of tiles, largest first
+hcodex map coverage --build "3.3.0 live"                  # which worlds the map can draw, and how
+hcodex map dungeon World/Example --build "3.3.0 live"     # a generated world's tiles, sets and entrances
 hcodex map find "some town" --build "3.3.0 live"          # worlds, zones, areas and scenes by name
 hcodex map place LevelArea/Example --build "3.3.0 live"   # the tiles and markers where a place is
 hcodex map area --world Some_World --center -400,-240 --tiles 3 --build "3.3.0 live"

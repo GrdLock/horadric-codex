@@ -31,7 +31,7 @@ first-time size again.
 
 ## Updating
 
-When a newer version is out, **Update available** appears above **Settings**.
+When a newer version is out, **Update available** appears next to **Settings** in the menu.
 
 - In the installed app it offers **Download**, then **Install and restart**: the installer is checked against the
   release's signature before it runs, and it replaces the installed version in place.
@@ -39,7 +39,8 @@ When a newer version is out, **Update available** appears above **Settings**.
 - For the portable zip (or a release without a signed installer) it opens the release page; unzip the new zip over
   the old folder.
 
-The check can be turned off in **Settings → Updates**.
+After an update, **What's new** lists the changes once; **Settings → About** opens it again. **Settings → Updates**
+turns the check off, and **Check now** checks at once.
 
 ## Index a build
 
@@ -48,21 +49,25 @@ The check can be turned off in **Settings → Updates**.
    - A renamed copy such as `json_3.2.4` has to be picked itself.
 2. The dialog shows what it found: the game version, the sections and the helper files. Give the build a name you'll
    recognise, such as "3.3.0 live" or "3.3.0 PTR".
-3. Start indexing. A progress bar and a live log show what's happening, and you can keep using the app. The first
+3. Start indexing. A progress bar and a live log show what's happening. For your first build the progress covers the
+   page (**Run in background** hides it); after that, you can keep using the app. The first
    index of a full export takes around 10 minutes (see [Sizes and timings](getting-data.md#sizes-and-timings)).
 
-You can cancel at any time and resume later.
+You can cancel at any time and resume later. Closing the app while indexing (or another long job) runs asks first:
+**Keep running**, or **Stop and quit**; indexing, snapshots and compares pick up where they stopped next time.
 
-**When the export updates**, add the same folder again: only files whose size or date changed are read again, so
+**When the export updates**, choose **Update** on the build's card (or add the same folder again): only files whose size or date changed are read again, so
 it's much faster.
+
+**When a build's folder has moved** (or was deleted), add the new folder under the build's name: the dialog offers to
+point the build at it, and its index is rebuilt from there.
 
 **To rename a build**, choose **Rename…** in its **⋯** menu. Only the name changes: its compares, map cache and saved
 layouts stay with it, and nothing is indexed again. Notebook entries added earlier keep the name they were added
 under.
 
 **After an app update that changes the index**, a build's card says **Needs re-indexing**. Choose **Re-index**; it
-reads every file again, like a first index. While no other build is ready the app shows the progress over the whole
-window; otherwise it shows on the build's card and you can keep using the other builds.
+reads every file again, like a first index. While no other build is ready the app shows the progress over the page; otherwise it shows on the build's card and you can keep using the other builds.
 
 **Decimal numbers.** The option **Index decimal numbers so they can be searched** makes the index larger. Turn it on
 if you want to find files by values like `0.35`.
@@ -92,7 +97,8 @@ Once a build is ready, Home shows three things for getting started:
 - **Leads to follow**: a few counts worked out from your own index of the picked build: text nothing sends, links into
   encrypted files, files nothing uses, variables nothing reads, and placed things that can't be met yet. Each
   **Show them** opens the [Detective](detective.md) tool that lists them. They're counted one after another in the
-  background the first time Home opens in a session (the last can take several seconds on a full build).
+  background the first time Home opens in a session (the last can take several seconds on a full build). **×**
+  hides them.
 
 On a wide window (Home's content about 1,750 pixels across or more) Home uses two columns under Start here: your
 builds, the leads, the file counts and Community on the left; pinned and recent files and what changed on the right.

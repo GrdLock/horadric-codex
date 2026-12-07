@@ -83,13 +83,13 @@ More in [Getting the data](docs/getting-data.md).
 Download the latest `…_x64-setup.exe` (or the portable zip) from the
 [Releases](https://github.com/GrdLock/horadric-codex/releases) page. The installer isn't code-signed, so if
 SmartScreen says "Windows protected your PC", choose **More info**, then **Run anyway**. When a newer version is
-out, **Update available** appears above **Settings** and can download and install it. More in
+out, **Update available** appears next to **Settings** and can download and install it. More in
 [Install the app](docs/install-and-index.md#install).
 
 ### 3. Index a build
 
 On **Home**, choose **Add build…**, pick the `json` folder, give the build a name and start indexing. The first
-index of a full export takes around 10 minutes, and you can keep using the app meanwhile. More in
+index of a full export takes around 10 minutes; **Run in background** lets you keep using the app meanwhile. More in
 [Index a build](docs/install-and-index.md#index-a-build).
 
 Then type in the search box (Ctrl+K) and open a file: [Search and read files](docs/search-and-files.md).
@@ -103,7 +103,7 @@ Then type in the search box (Ctrl+K) and open a file: [Search and read files](do
 | [Search and read files](docs/search-and-files.md) | Search, file tabs, plain-English logic, shortcuts |
 | [The graph](docs/graph.md) | Reference graphs and paths |
 | [Compare two builds](docs/compare.md) | Verdicts, Patterns, Markers, Reports |
-| [Play detective](docs/detective.md) | Six tools for clues across a build |
+| [Play detective](docs/detective.md) | Thirteen tools for clues across a build |
 | [The map and textures](docs/map-and-textures.md) | 2D and 3D maps, textures, accuracy |
 | [Notebooks](docs/notebooks.md) | Write up and share findings |
 | [Tips for dataminers](docs/dataminer-notes.md) | References, hashes, placements, noise rules |

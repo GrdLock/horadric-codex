@@ -16,8 +16,9 @@ and position (`window.json`), and logs.
 
 There are two exceptions:
 
-- files you save yourself (PNG, SVG and Markdown exports) go where you pick;
-- the window's own browser data (your theme and your pinned and recent files), which WebView2 keeps in
+- files you save yourself (PNG, SVG, Markdown, CSV, text and JSON exports), d4data clones and **Build from your
+  install** output go where you pick (see below);
+- the window's own browser data (your theme, pinned and recent files, saved searches and other view settings), which WebView2 keeps in
   `%LOCALAPPDATA%\io.github.grdlock.horadriccodex`.
 
 ## Removing it

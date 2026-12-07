@@ -48,7 +48,8 @@ own. Your changes are kept in the app data folder, and compares redo their field
 ## Map coordinates
 
 Map coordinates are the game's world coordinates, the same ones placements and global markers show. A tile is 96
-units on a side.
+units on a side. The 2D map is turned 45° like the in-game map; turn off **Game orientation (45°)** (or change
+**Settings → Map → 2D orientation**) to see the raw axes.
 
 ## Inferred names are opinions
 

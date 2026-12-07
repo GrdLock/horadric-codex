@@ -13,9 +13,9 @@ you picked last.
 | [Install the app and index a build](install-and-index.md) | Install, update, index a build, keep a compressed copy, first steps on Home |
 | [Search and read files](search-and-files.md) | Search, the file tabs, logic in plain English, keyboard shortcuts |
 | [The graph](graph.md) | Reference graphs, paths between files, saving layouts |
-| [Compare two builds](compare.md) | Verdicts, Patterns, Markers, Reports, comparing several builds |
-| [Play detective](detective.md) | Nearby IDs, values, triggers, dangling references, unreferenced files, map coverage, cipher bench |
-| [The map and textures](map-and-textures.md) | 2D and 3D maps, layers, what needs an install, accuracy, textures |
+| [Compare two builds](compare.md) | Verdicts, Patterns, Markers, Reports, comparing several builds, area history |
+| [Play detective](detective.md) | Tripwires, variables, server text, calendar, emotes, dormant interactables, nearby IDs, values, triggers, dangling references, unreferenced files, map coverage, cipher bench |
+| [The map and textures](map-and-textures.md) | 2D and 3D maps, layers, what's near a spot, your pins, what needs an install, accuracy, textures, symbols, captures |
 | [Notebooks](notebooks.md) | Collect findings and share them as Markdown |
 | [Tips for dataminers](dataminer-notes.md) | Keys, references, hashes, placements, noise rules, coordinates |
 | [Privacy and safety](privacy.md) | What the app reads and writes, removing it, network requests |

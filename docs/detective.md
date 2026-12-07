@@ -191,8 +191,8 @@ Below it are four steps. Each folds away and shows a one-line summary when close
    - **Running key**: each number is combined with the letters of a text, starting at any position.
    - **Letter swap**: A = 1, phone keys, a 5×5 or 6×6 square, a keyword alphabet, shifts and Atbash.
    - **List lookup**: one part picks a list (your own, the build's text, or files linked to files), the other an item.
-   - **Numbers**: read as character codes, hex, dates, times, coordinates, file ids, colours, gaps or sums.
-   - **Map walk**: each code is a direction and a distance from its place; the bench checks where the walks end.
+   - **Read as numbers**: character codes, hex, dates, times, coordinates, file ids, colours, gaps or sums.
+   - **Map reading**: each code is a direction and a distance from its place; the bench checks where the walks end.
    - **Reorder first** and **Build your own** add steps before the method (sort, columns, rails, add, multiply,
      digit sums...). A method you build can be saved and shows up with the cards.
 3. **The text to read.** Game text from the build (books and lore, conversations, quests, items, places, other).

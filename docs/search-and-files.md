@@ -12,9 +12,19 @@ Pick your build in the switcher at the top, then type in the search box (Ctrl+K 
 - an SNO ID (the number every game file has) or a `Group/Name` such as `Quest/QST_Example`
 - a number that appears in a file
 
-Results are grouped by kind (Files, Display names, Text, GBIDs & hashes, Numbers), and the chips at the top filter
+Results come grouped by kind: Internal names, In-game names, Text, SNO ids, GBIDs & rows, Server messages, Missing
+SNOs (ids the build has no file for), Hashes & numbers and Field matches. The chips at the top, and **Groups**, filter
 them. In-game names come before parts of file names, and art and audio files (textures, materials, meshes, sounds)
-come last among those, so a word like "cow" shows the cows before the hundreds of cow textures. Move with the arrow keys or J/K and press Enter to open one.
+come last among those, so a word like "cow" shows the cows before the hundreds of cow textures. Move with the arrow
+keys or J/K and press Enter to open one.
+
+The Search page adds more:
+
+- **Look in** picks which kinds to search, and **Builds** searches several builds at once.
+- A **field query** such as `Recipe.bRecipeIsHidden = 1` finds files by a field's value; **Field query builder**
+  helps write one from a group's fields. **Changed since** another build keeps only files whose value changed.
+- **Sort by** relevance, name, group or SNO id, and **Export** copies or saves the results as CSV or Markdown.
+- The star saves a search; **Saved searches** and **Recent searches** run one again.
 
 ## Read a file
 
@@ -31,12 +41,13 @@ Opening a file shows its group, SNO ID and display name, and a set of tabs:
 | **Placements** | Where it's placed in the world: marker sets, global markers, world coordinates and conditions. |
 | **Versions** | Marker sets and actors: markers that stand on the same spot but show under different conditions, side by side (see below). |
 | **Unusual** | What sets the file apart: rare fields, rare words and lists sized unlike its closest siblings (see below). |
+| **Model** | Actors and appearances: the 3D model (an actor shows its appearance). Needs the game install, like the [3D map](map-and-textures.md). |
 | **History** | The file in every indexed build, oldest first, and what changed at each step. Marker sets and scenes start with their [area history](compare.md#area-history). |
 | **Raw** | The JSON exactly as exported. |
 | **Graph** | A reference graph starting from this file (see [The graph](graph.md)). |
 
 A link to a GameBalance row or a marker opens on Fields at that row or marker instead. The Logic tab appears only on
-files that have logic, and Versions only on marker sets and actors. Alt+← and Alt+→
+files that have logic, Versions only on marker sets and actors, and Model only on actors and appearances. Alt+← and Alt+→
 (or the mouse side buttons) go back and forward, and **P** pins the file to Home.
 
 ### Versions
@@ -95,5 +106,6 @@ Press **?** in the app for the full list. The most useful:
 | Ctrl+1 … Ctrl+9 | Switch section |
 | Alt+← / Alt+→ | Back / forward |
 | J / K or ↑ / ↓, Enter | Move through results and open one |
-| A, F, O, I, S, C, L, R, G | On a file: Summary, Fields, References, Referenced by, Strings, Logic, Placements, Raw, Graph |
+| A, F, O, I, S, C, L, H, M, R, G | On a file: Summary, Fields, References, Referenced by, Strings, Logic, Placements, History, Model, Raw, Graph |
 | P | Pin the open file |
+| F1 | Open or close the help panel |

@@ -50,7 +50,7 @@ export function UpdateSettings() {
       />
       <Caption1 className={styles.muted}>
         One request to GitHub's list of Horadric Codex releases, sent when the app starts if a day has passed. Nothing
-        about you or your data is sent. When a newer version is out, Update available appears above Settings. Click it to
+        about you or your data is sent. When a newer version is out, Update available appears next to Settings. Click it to
         download the new version (its signature is checked first) and install it; nothing is downloaded or installed
         until you do. The portable copy opens the release page instead.
       </Caption1>

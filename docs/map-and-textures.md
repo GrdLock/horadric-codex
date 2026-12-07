@@ -13,7 +13,8 @@ its internal name, or an SNO id) and pick it from the list.
 - A place that spans several worlds lists the others under **Also in**.
 
 Below that is the list of worlds. Pick one to see all of it in 2D: every tile, with its minimap, and every global
-marker. Click a spot to open the tiles around it (1 × 1 up to 7 × 7). Dungeon rooms and arenas that aren't part of
+marker. Under **Show**, **Game orientation (45°)** turns it like the in-game map (off shows the raw x and y axes)
+and **Territory outlines** draws its regions. Click a spot to open the tiles around it (1 × 1 up to 7 × 7). Dungeon rooms and arenas that aren't part of
 an open world open on their own under **Scenes**.
 
 You can also get here from a file:
@@ -25,7 +26,7 @@ You can also get here from a file:
 ## 2D and 3D
 
 An area shows everything placed in it, in two views. Switch between them at the top right; **Settings → Map**
-chooses which one opens first.
+chooses which one opens first, the 2D orientation, the 3D texture quality and how far 3D draws.
 
 - **2D** draws the markers over the minimap, coloured by the tile layer or zone marker set they come from. Hover a
   marker to see its name and the prefab chain that placed it. Click one to open its actor or marker set.
@@ -106,7 +107,9 @@ Open-world areas and fixed scenes are drawn from the client files as placed.
 
 Dungeons are best effort: the server assembles their layouts and picks their quest, theme and variant layers when a
 run starts, and those rules aren't in the client data. The map shows each dungeon's tiles, layers and entrances, but
-not necessarily the arrangement or props you'll see in a given run.
+not necessarily the arrangement or props you'll see in a given run. A world the server builds has no tiles of its
+own, so it opens a **Dungeon view** instead: one tile per scene, a guess at how they join from their exits, and its
+layer sets and entrances, each with the evidence for it.
 
 ## Textures
 
