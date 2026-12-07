@@ -45,6 +45,7 @@ import { APP_TOASTER } from './toast';
 import { D4dataWatcher } from '../d4data/watch';
 import { CaptureOffer } from '../textures/Captures';
 import { WhatsNewOnStart } from '../whatsnew/WhatsNew';
+import { ThemeHint } from './ThemeHint';
 import { QuitGuard } from './QuitGuard';
 import { FromGameWatcher } from '../fromgame/watch';
 import { isSearchable, useBuilds } from '../builds';
@@ -456,6 +457,7 @@ export function Shell() {
       <FromGameWatcher />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <WhatsNewOnStart />
+      <ThemeHint />
       <QuitGuard />
       <UpdateDialog />
       <Toaster toasterId={APP_TOASTER} position="bottom-end" pauseOnHover />

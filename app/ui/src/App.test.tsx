@@ -4,6 +4,7 @@ import { createMemoryHistory } from '@tanstack/react-router';
 import { App } from './App';
 import { createAppRouter } from './router';
 import { ALL_NAV } from './nav';
+import { THEME_HINT_KEY, themeHintTiming } from './shell/ThemeHint';
 
 function renderAt(path: string) {
   const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
@@ -49,9 +50,41 @@ describe('app shell', () => {
     await screen.findByRole('heading', { level: 1, name: 'Home' });
     fireEvent.keyDown(window, { key: '9', ctrlKey: true });
     expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
-    fireEvent.click(screen.getByLabelText('Dark'));
+    // the app starts in Dark until a theme is picked
     expect(screen.getByLabelText('Dark')).toBeChecked();
-    expect(localStorage.getItem('hc.themeMode')).toBe('dark');
+    expect(localStorage.getItem('hc.themeMode')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Light'));
+    expect(screen.getByLabelText('Light')).toBeChecked();
+    expect(localStorage.getItem('hc.themeMode')).toBe('light');
+  });
+
+  test('a small tip points at the theme button once, for someone who never picked a theme', async () => {
+    themeHintTiming.settleMs = 0;
+    localStorage.removeItem(THEME_HINT_KEY);
+    renderAt('/');
+    const tip = await screen.findByText(/You can change the theme here/);
+    expect(localStorage.getItem(THEME_HINT_KEY)).toBe('1');
+    // it never takes focus
+    expect(tip.contains(document.activeElement)).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
+    await waitFor(() => expect(screen.queryByText(/You can change the theme here/)).toBeNull());
+
+    cleanup();
+    renderAt('/');
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    await new Promise((r) => setTimeout(r, 600));
+    expect(screen.queryByText(/You can change the theme here/)).toBeNull();
+  });
+
+  test('no theme tip for someone who already picked a theme', async () => {
+    themeHintTiming.settleMs = 0;
+    localStorage.removeItem(THEME_HINT_KEY);
+    localStorage.setItem('hc.themeMode', 'light');
+    renderAt('/');
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    await new Promise((r) => setTimeout(r, 600));
+    expect(screen.queryByText(/You can change the theme here/)).toBeNull();
+    expect(localStorage.getItem(THEME_HINT_KEY)).toBe('1');
   });
 
   test('the brush button switches to Grimoire and back to the plain look', async () => {

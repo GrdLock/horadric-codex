@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { configure } from '@testing-library/react';
+import { beforeEach } from 'vitest';
 
 // findBy*/waitFor give up after 1 s by default. Role queries over Fluent trees are slow in jsdom, and with every test
 // file running in parallel a few of them missed that window now and then; 5 s still fails a real miss quickly
@@ -31,3 +32,8 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
     disconnect() {}
   };
 }
+
+// The one-time theme tip (shell/ThemeHint.tsx) would pop up over every app test; its own test turns it back on.
+beforeEach(() => {
+  localStorage.setItem('hc.themeHintSeen', '1');
+});
