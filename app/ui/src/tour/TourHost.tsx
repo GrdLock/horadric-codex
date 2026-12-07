@@ -87,6 +87,7 @@ const useStyles = makeStyles({
     ':focus-visible': { outline: `2px solid ${tokens.colorStrokeFocus2}` },
   },
   head: { display: 'flex', alignItems: 'flex-start', gap: '8px' },
+  body: { display: 'flex', flexDirection: 'column', gap: '6px' },
   todo: { display: 'flex', gap: '6px', alignItems: 'flex-start', color: tokens.colorBrandForeground1 },
   todoIcon: { fontSize: '18px', flexShrink: 0, marginTop: '1px' },
   title: { flex: '1 1 auto', minWidth: 0 },
@@ -441,12 +442,12 @@ function TourCard({ run, tour }: { run: TourRun; tour: Tour }) {
     body = (
       <>
         {step.todo && (
-          <Body1 id="tour-todo" className={styles.todo}>
+          <Body1 id="tour-todo" block className={styles.todo}>
             <CursorClickRegular className={styles.todoIcon} aria-hidden />
             <strong>{step.todo}</strong>
           </Body1>
         )}
-        <Body1 id="tour-text">
+        <Body1 id="tour-text" block>
           <TermText text={step.text} />
         </Body1>
         {recap && (
@@ -459,7 +460,7 @@ function TourCard({ run, tour }: { run: TourRun; tour: Tour }) {
           </ul>
         )}
         {step.why && (
-          <Caption1 className={styles.why}>
+          <Caption1 block className={styles.why}>
             <strong>Why this matters: </strong>
             <TermText text={step.why} />
           </Caption1>
@@ -558,7 +559,9 @@ function TourCard({ run, tour }: { run: TourRun; tour: Tour }) {
             onClick={leave}
           />
         </div>
-        <div aria-live="polite">{body}</div>
+        <div aria-live="polite" className={styles.body}>
+          {body}
+        </div>
         <div className={styles.actions}>{actions}</div>
       </div>
     </Portal>

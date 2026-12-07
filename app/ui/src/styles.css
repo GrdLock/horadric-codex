@@ -17,6 +17,43 @@ body {
   overflow: hidden;
 }
 
+/* Scrollbars in the app's look: a slim rounded thumb in the theme's neutral colour (the Fluent variables, set by the
+   FluentProvider; fallbacks outside it), wider and darker on hover, no arrows and no track, so Mica shows through.
+   Chromium uses these only while no element sets scrollbar-width or scrollbar-color, so don't set those. */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+  background: transparent;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+}
+
+::-webkit-scrollbar-thumb {
+  min-height: 32px;
+  min-width: 32px;
+  border: 4px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+  background-color: color-mix(in srgb, var(--colorNeutralForeground3, #8a8a8a) 55%, transparent);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  border-width: 3px;
+  background-color: var(--colorNeutralForeground3, #8a8a8a);
+}
+
+::-webkit-scrollbar-thumb:active {
+  border-width: 3px;
+  background-color: var(--colorNeutralForeground2, #616161);
+}
+
 /* The opening splash (see splash.ts): a solid black window with the SplashLogo animation. */
 .hc-splash {
   position: fixed;
