@@ -26,8 +26,9 @@ export function openCommunity(): Promise<void> {
   return invoke('open_community');
 }
 
-/** Makes the window frame and Mica follow the chosen theme (`system` follows Windows). */
-export async function setWindowTheme(mode: 'system' | 'light' | 'dark'): Promise<void> {
+/** Makes the window frame and Mica follow the chosen theme (`system` follows Windows; `grimoire` is dark with its own
+ *  title bar colours). */
+export async function setWindowTheme(mode: 'system' | 'light' | 'dark' | 'grimoire'): Promise<void> {
   if (!inTauri()) return;
   await invoke('set_window_theme', { mode });
 }

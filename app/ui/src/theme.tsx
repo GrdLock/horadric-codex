@@ -133,14 +133,22 @@ export function themeFor(mode: ThemeMode, dark: boolean): Theme {
   return dark ? darkTheme : lightTheme;
 }
 
-function readStoredMode(): ThemeMode {
+/** The theme the app starts in until the user picks one. */
+export const DEFAULT_THEME_MODE: ThemeMode = 'dark';
+
+/** The theme the user picked, or null when they never have. */
+export function storedThemeMode(): ThemeMode | null {
   try {
     const value = localStorage.getItem(STORAGE_KEY);
     if (THEME_CHOICES.some((c) => c.mode === value)) return value as ThemeMode;
   } catch {
-    // Storage can be unavailable; fall back to following Windows.
+    // Storage can be unavailable; the default applies.
   }
-  return 'system';
+  return null;
+}
+
+function readStoredMode(): ThemeMode {
+  return storedThemeMode() ?? DEFAULT_THEME_MODE;
 }
 
 function systemPrefersDark(): boolean {
@@ -168,9 +176,9 @@ export function ThemeModeProvider({ children }: { children: ReactNode }) {
     return () => query.removeEventListener('change', onChange);
   }, []);
 
-  // Keep the native frame and Mica in step with the chosen mode (Grimoire has a dark frame).
+  // Keep the native frame and Mica in step with the chosen mode (Grimoire has a dark frame in its own colours).
   useEffect(() => {
-    void setWindowTheme(mode === 'grimoire' ? 'dark' : mode).catch(() => undefined);
+    void setWindowTheme(mode).catch(() => undefined);
   }, [mode]);
 
   // The Grimoire stylesheet (themes/grimoire.css) is scoped to <html data-theme="grimoire">, which also covers
