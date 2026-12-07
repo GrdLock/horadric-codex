@@ -2,6 +2,7 @@
 // Kept apart from GraphView (WebGL) so they can be tested.
 import type { GraphDirection, PathResult, RefKind } from '../api';
 import { nameOf } from '../names';
+import { svgCredit } from '../community/credit';
 
 export interface SearchItem {
   key: string;
@@ -63,6 +64,8 @@ export interface SvgScene {
   title: string;
   nodes: SvgNode[];
   edges: SvgEdge[];
+  /** The credit for the bottom-left corner (Settings → Sharing), in this colour; left out when absent. */
+  credit?: { color: string };
 }
 
 /** A node for `separate`: position in layout units, radius in pixels. */
@@ -215,7 +218,9 @@ export function buildSvg(scene: SvgScene): string {
     if (!n.label || !inside(n.x, n.y, 0)) continue;
     out.push(`<text x="${n2(n.x + n.r + 5)}" y="${n2(n.y + 4)}">${escapeXml(n.label)}</text>`);
   }
-  out.push('</g>', '</svg>');
+  out.push('</g>');
+  if (scene.credit) out.push(svgCredit(height, scene.credit.color, scene.font));
+  out.push('</svg>');
   return out.join('\n');
 }
 

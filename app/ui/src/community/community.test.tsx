@@ -132,3 +132,15 @@ describe('Home: the community card', () => {
     expect(screen.queryByRole('region', { name: 'Community' })).toBeNull();
   });
 });
+
+describe('Settings → Sharing', () => {
+  test('the credit switch is on by default and turns the credit off', async () => {
+    mockBackend();
+    renderAt('/settings');
+    const toggle = await screen.findByRole('switch', { name: 'Add a credit line to posts and exported images' });
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(localStorage.getItem('hc.shareCredit')).toBe('off');
+  });
+});

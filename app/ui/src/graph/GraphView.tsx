@@ -68,6 +68,7 @@ import {
 import { formatCount } from '../format';
 import { GHOST_COLOR, groupColor, STATUS_TEXT } from '../groups';
 import { useThemeMode } from '../theme';
+import { creditColor, readShareCredit, stampCredit } from '../community/credit';
 import { useBusyTask } from '../busy/Busy';
 import { useUndoToast } from '../shell/undo';
 import { DEFAULT_CURVE, EdgeCurveProgram, NodeOrbProgram, type CurveData, type OrbData } from './programs';
@@ -1138,6 +1139,7 @@ export function GraphView({
       title: `${rootName ?? `SNO ${rootSno}`} graph`,
       nodes,
       edges,
+      credit: readShareCredit() ? { color: creditColor(dark) } : undefined,
     });
   };
 
@@ -1152,11 +1154,12 @@ export function GraphView({
     }
   };
 
-  const exportBlob = async () => {
+  /** The picture as shown, at twice the pixels; `credit` adds the corner credit when Settings → Sharing has it on. */
+  const exportBlob = async (credit = false) => {
     const renderer = rendererRef.current;
     if (!renderer) return null;
     const { width, height } = renderer.getDimensions();
-    return toBlob(renderer as unknown as Sigma, {
+    const blob = await toBlob(renderer as unknown as Sigma, {
       format: 'png',
       backgroundColor: dark ? BACKDROP.dark : BACKDROP.light,
       width: width * 2,
@@ -1169,11 +1172,12 @@ export function GraphView({
         zoomToSizeRatioFunction: (ratio: number) => Math.sqrt(ratio) / 2,
       },
     });
+    return credit && readShareCredit() ? stampCredit(blob, { dark, scale: 2, font: "'Segoe UI', sans-serif" }) : blob;
   };
 
   const savePicture = async () => {
     try {
-      const blob = await exportBlob();
+      const blob = await exportBlob(true);
       if (!blob) return;
       const path = await savePng(new Uint8Array(await blob.arrayBuffer()), `${rootName ?? `sno-${rootSno}`} graph.png`);
       if (path) setNotice(`Saved ${path}`);
@@ -1184,7 +1188,7 @@ export function GraphView({
 
   const copyPicture = async () => {
     try {
-      const blob = await exportBlob();
+      const blob = await exportBlob(true);
       if (!blob) return;
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
       setNotice('Copied the graph image.');

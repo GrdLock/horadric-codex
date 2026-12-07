@@ -44,6 +44,7 @@ import {
 } from '@fluentui/react-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
+import { useShareCredit } from '../community/credit';
 import { PageHeader } from './PageHeader';
 import { APP_TOASTER } from '../shell/toast';
 import { useUndoToast } from '../shell/undo';
@@ -198,6 +199,7 @@ export function NotebooksPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [view, setView] = useState<View>('edit');
   const [postLength, setPostLength] = useState(readPostLength);
+  const credit = useShareCredit();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const pending = useRef<Notebook | null>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -366,7 +368,7 @@ export function NotebooksPage() {
     if (!draft) return;
     await flush();
     try {
-      const done = await notebookExport(draft.id, notebookMarkdown(draft, 'folder'), `${draft.title.trim() || 'notebook'}.md`);
+      const done = await notebookExport(draft.id, notebookMarkdown(draft, 'folder', credit), `${draft.title.trim() || 'notebook'}.md`);
       if (done) {
         toast(
           'Saved the notebook',
@@ -384,10 +386,10 @@ export function NotebooksPage() {
     }
   };
 
-  const markdown = useMemo(() => (draft ? notebookMarkdown(draft, 'note') : ''), [draft]);
+  const markdown = useMemo(() => (draft ? notebookMarkdown(draft, 'note', credit) : ''), [draft, credit]);
   const posts = useMemo(
-    () => (draft && view === 'posts' ? splitPosts(notebookParts(draft, 'note'), postLength) : []),
-    [draft, view, postLength],
+    () => (draft && view === 'posts' ? splitPosts(notebookParts(draft, 'note', credit), postLength) : []),
+    [draft, view, postLength, credit],
   );
 
   const setLength = (value: string) => {

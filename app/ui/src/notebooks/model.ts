@@ -2,6 +2,7 @@
 // CommonMark, which reads well on Discord, GitHub and forums alike. Stored by the app in its data folder.
 
 import { nameOf } from '../names';
+import { CREDIT_MARKDOWN } from '../community/credit';
 
 export interface BlockSource {
   build: string;
@@ -199,13 +200,17 @@ export function blockMarkdown(block: Block, images: ImageMode = 'note'): string 
   }
 }
 
-/** The whole notebook: the title as a heading, then each block. */
-export function notebookParts(nb: Notebook, images: ImageMode = 'note'): string[] {
-  return [`# ${nb.title.trim() || 'Untitled'}`, ...nb.blocks.map((b) => blockMarkdown(b, images)).filter((t) => t.length > 0)];
+/** The whole notebook: the title as a heading, then each block, then (with `credit`) the credit line in italics. */
+export function notebookParts(nb: Notebook, images: ImageMode = 'note', credit = false): string[] {
+  return [
+    `# ${nb.title.trim() || 'Untitled'}`,
+    ...nb.blocks.map((b) => blockMarkdown(b, images)).filter((t) => t.length > 0),
+    ...(credit ? [CREDIT_MARKDOWN] : []),
+  ];
 }
 
-export function notebookMarkdown(nb: Notebook, images: ImageMode = 'note'): string {
-  return `${notebookParts(nb, images).join('\n\n')}\n`;
+export function notebookMarkdown(nb: Notebook, images: ImageMode = 'note', credit = false): string {
+  return `${notebookParts(nb, images, credit).join('\n\n')}\n`;
 }
 
 const FENCE = /^(`{3,})(.*)$/;

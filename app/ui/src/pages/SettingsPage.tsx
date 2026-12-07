@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Body1, Body1Strong, Button, Caption1, Field, Link, makeStyles, Radio, RadioGroup, Subtitle2, tokens } from '@fluentui/react-components';
+import { Body1, Body1Strong, Button, Caption1, Field, Link, makeStyles, Radio, RadioGroup, Subtitle2, Switch, tokens } from '@fluentui/react-components';
 import { SparkleRegular } from '@fluentui/react-icons';
 import { PageHeader } from './PageHeader';
 import { EnumEditor } from './settings/EnumEditor';
@@ -14,7 +14,8 @@ import { getAppInfo, inTauri, openCommunity, type AppInfo } from '../tauri';
 import { WhatsNewDialog } from '../whatsnew/WhatsNew';
 import { notesUpTo } from '../whatsnew/notes';
 import logoUrl from '../../../../assets/logo/logo.webp';
-import { COMMUNITY_HEADLINE } from '../community/community';
+import { COMMUNITY_HEADLINE, CREDIT_LINE } from '../community/community';
+import { setShareCredit, useShareCredit } from '../community/credit';
 import { CommunityMark } from '../community/mark';
 
 const useStyles = makeStyles({
@@ -69,6 +70,7 @@ export function SettingsPage() {
   const styles = useStyles();
   const { mode, setMode } = useThemeMode();
   const navPosition = useNavPosition();
+  const shareCredit = useShareCredit();
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
 
@@ -108,6 +110,19 @@ export function SettingsPage() {
             ))}
           </RadioGroup>
         </Field>
+      </section>
+
+      <section className={styles.section}>
+        <Subtitle2 as="h2">Sharing</Subtitle2>
+        <Switch
+          checked={shareCredit}
+          onChange={(_, data) => setShareCredit(data.checked)}
+          label="Add a credit line to posts and exported images"
+        />
+        <Caption1 className={styles.muted}>
+          “{CREDIT_LINE}” as the last line of a notebook copied as Markdown, saved as .md or split into posts, and small
+          in the corner of graph pictures (saved as PNG or SVG, or copied).
+        </Caption1>
       </section>
 
       <section className={styles.section}>
