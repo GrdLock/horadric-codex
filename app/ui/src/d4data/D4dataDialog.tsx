@@ -1,4 +1,4 @@
-// "Get d4data" and "Update d4data": the app's only network action. Every run is confirmed here first; the clone goes
+// "Get d4data" and "Update d4data". Every run is confirmed here first; the clone goes
 // into a new or empty folder the user picks, and updates are offered only for clones the app made.
 import { useEffect, useState } from 'react';
 import {

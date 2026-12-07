@@ -1,10 +1,11 @@
-//! Getting and updating a d4data clone (the app's only network action; see `codex_core::d4data`). One git job at a
-//! time; progress and the result arrive as `d4data` events.
+//! Getting and updating a d4data clone (see `codex_core::d4data`), run when the user confirms. One git job at a
+//! time; progress and the result arrive as `d4data` events. Also the daily new-commit check (`git ls-remote`, only
+//! while the app has made a d4data clone; off in Settings → Updates), which reports and never updates.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use codex_core::d4data::{self, CloneStatus, CloneTarget, GitInfo, Outcome, Progress};
 use codex_core::{install, paths, registry};
@@ -14,6 +15,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use super::{CmdResult, anyhow_err, blocking, builds_dir, err};
 
 pub const D4DATA_EVENT: &str = "d4data";
+const DAY: u64 = 24 * 60 * 60;
 
 #[derive(Default)]
 pub struct GitJob {
@@ -187,6 +189,104 @@ pub async fn d4data_clone(app: AppHandle, folder: String) -> CmdResult<String> {
         },
     )?;
     Ok(target.folder)
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO)
+        .as_secs()
+}
+
+/// The new-commit check's answer.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct D4dataCheck {
+    enabled: bool,
+    /// Seconds since 1970 of the last successful check (an update counts).
+    checked_at: Option<u64>,
+    /// The remote's latest commit then, short hash.
+    latest: Option<String>,
+    /// Clones of DiabloTools/d4data the app made (the check asks the remote only when there is one).
+    clones: usize,
+    /// Those whose commit isn't the latest.
+    behind: Vec<CloneStatus>,
+    /// The remote was asked in this call.
+    fresh: bool,
+    /// Why this check didn't get through; the last answer is still given.
+    error: Option<String>,
+}
+
+/// Is there a newer d4data commit than the clones the app made? Asks the remote (`git ls-remote`, nothing
+/// downloaded) when the check is on and a day has passed, or with `force` ("Check now"), and only while the app has
+/// made a d4data clone; otherwise answers from the last result. Never changes a clone.
+#[tauri::command]
+pub async fn d4data_check(force: bool) -> CmdResult<D4dataCheck> {
+    blocking(move || {
+        let home = home()?;
+        let mut state = d4data::load_check(&home);
+        let git = d4data::find_git().map(|g| PathBuf::from(g.path));
+        let tracked = match git.as_deref() {
+            Some(g) if !d4data::clones(&home).is_empty() => d4data::tracked(g, &home, d4data::REMOTE),
+            _ => Vec::new(),
+        };
+        let due = state.checked_at.is_none_or(|t| now().saturating_sub(t) >= DAY);
+        let mut error = None;
+        let mut fresh = false;
+        if force || (state.enabled && due) {
+            match git.as_deref() {
+                None if force => error = Some("Git for Windows isn't installed (or isn't on PATH).".to_owned()),
+                Some(_) if force && tracked.is_empty() => {
+                    error = Some("There's no d4data copy made by this app to check; Get d4data makes one.".to_owned())
+                }
+                Some(g) if !tracked.is_empty() => match d4data::remote_head(g, &home, d4data::REMOTE) {
+                    Ok(head) => {
+                        d4data::note_remote_head(&home, &head).map_err(anyhow_err)?;
+                        state = d4data::load_check(&home);
+                        fresh = true;
+                        let behind = d4data::behind(&tracked, &head).len();
+                        log::info!(
+                            target: "d4data",
+                            "checked d4data for a new commit: {}",
+                            if behind == 0 { "up to date".to_owned() } else { format!("{behind} of {} behind", tracked.len()) }
+                        );
+                    }
+                    Err(e) => {
+                        log::info!(target: "d4data", "d4data check failed: {e}");
+                        error = Some(e.to_string());
+                    }
+                },
+                _ => {}
+            }
+        }
+        let behind = state
+            .remote_head
+            .as_deref()
+            .map(|h| d4data::behind(&tracked, h))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|t| t.status)
+            .collect();
+        Ok(D4dataCheck {
+            enabled: state.enabled,
+            checked_at: state.checked_at,
+            latest: state.remote_head.as_deref().map(|h| h.chars().take(7).collect()),
+            clones: tracked.len(),
+            behind,
+            fresh,
+            error,
+        })
+    })
+    .await
+}
+
+/// Turns the daily new-commit check on or off.
+#[tauri::command]
+pub fn d4data_check_set_enabled(enabled: bool) -> CmdResult<()> {
+    let home = home()?;
+    let mut state = d4data::load_check(&home);
+    state.enabled = enabled;
+    d4data::save_check(&home, &state).map_err(anyhow_err)
 }
 
 /// Starts updating a clone the app made (after the user confirmed it).

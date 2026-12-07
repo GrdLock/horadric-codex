@@ -1,10 +1,14 @@
 //! Getting and updating a copy of the community d4data repository (DiabloTools/d4data) with Git for Windows.
 //!
-//! This is the app's only network action, and it runs only when the user asks for it. The app writes a clone only
-//! into a folder the user picks for that purpose (new or empty) and records it in `<home>/d4data-clones.json`;
-//! updates are refused for any clone it didn't make, for clones with local edits, and a clone never goes inside a
-//! build's export folder or a game install. Updating mirrors the usual manual steps: fetch the latest commit only,
-//! check it out, then drop the old commit's objects to free the disk space.
+//! Clones and updates run only when the user asks for them. The app writes a clone only into a folder the user picks
+//! for that purpose (new or empty) and records it in `<home>/d4data-clones.json`; updates are refused for any clone it
+//! didn't make, for clones with local edits, and a clone never goes inside a build's export folder or a game install.
+//! Updating mirrors the usual manual steps: fetch the latest commit only, check it out, then drop the old commit's
+//! objects to free the disk space.
+//!
+//! The new-commit check (at most daily, on by default, off in Settings → Updates) asks the remote for its latest
+//! commit with `git ls-remote` (nothing is downloaded) and compares it with the clones the app made from that remote;
+//! it runs only while there is such a clone, and never changes one: the user updates from the result.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -24,6 +28,9 @@ pub const CLONE_BYTES: u64 = 21 * GIB;
 pub const NEEDED_BYTES: u64 = 24 * GIB;
 const GIB: u64 = 1 << 30;
 const REGISTRY_FILE: &str = "d4data-clones.json";
+const CHECK_FILE: &str = "d4data-check.json";
+/// How long the new-commit check waits for the remote.
+const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -382,6 +389,177 @@ fn forget(home: &Path, folder: &Path) -> Result<()> {
     write_registry(home, &reg)
 }
 
+// ---------- the new-commit check ----------
+
+/// What the new-commit check remembers: whether to check, when it last did, and the remote's latest commit then.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckState {
+    pub enabled: bool,
+    /// Seconds since 1970 of the last successful check (an update counts: it fetched the latest commit).
+    pub checked_at: Option<u64>,
+    /// The remote's latest commit (full hash) at that time.
+    pub remote_head: Option<String>,
+}
+
+impl Default for CheckState {
+    fn default() -> Self {
+        CheckState {
+            enabled: true,
+            checked_at: None,
+            remote_head: None,
+        }
+    }
+}
+
+pub fn load_check(home: &Path) -> CheckState {
+    std::fs::read(home.join(CHECK_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_check(home: &Path, state: &CheckState) -> Result<()> {
+    std::fs::create_dir_all(home)?;
+    crate::util::write_atomic(&home.join(CHECK_FILE), &serde_json::to_vec_pretty(state)?)
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Records the remote's latest commit as seen just now (by a check, a clone or an update).
+pub fn note_remote_head(home: &Path, head: &str) -> Result<()> {
+    let _lock = crate::util::lock_file(&home.join(CHECK_FILE));
+    let mut state = load_check(home);
+    state.remote_head = Some(head.to_owned());
+    state.checked_at = Some(now_secs());
+    save_check(home, &state)
+}
+
+/// Are two remote URLs the same repository? Every spelling of DiabloTools/d4data counts as one.
+pub fn same_remote(a: &str, b: &str) -> bool {
+    let norm = |u: &str| {
+        let u = u.trim().trim_end_matches('/').to_lowercase();
+        u.strip_suffix(".git").unwrap_or(&u).to_owned()
+    };
+    (is_d4data_remote(a) && is_d4data_remote(b)) || norm(a) == norm(b)
+}
+
+/// The remote's latest commit on `BRANCH` (full hash), from `git ls-remote`: one small request, nothing downloaded.
+/// Runs in `home` (not inside any repository, so no repository's config is read), with no credential helper, and
+/// gives up after 30 s.
+pub fn remote_head(git: &Path, home: &Path, remote: &str) -> Result<String> {
+    std::fs::create_dir_all(home)?;
+    let mut cmd = command(git);
+    cmd.current_dir(home)
+        .env("GIT_CEILING_DIRECTORIES", home)
+        .args([
+            "-c",
+            "credential.helper=",
+            "ls-remote",
+            "--heads",
+            remote,
+            BRANCH,
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().context("couldn't start git")?;
+    let mut stdout = child.stdout.take().context("no output from git")?;
+    let mut stderr = child.stderr.take().context("no output from git")?;
+    let out = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = stdout.read_to_string(&mut s);
+        s
+    });
+    let err = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = stderr.read_to_string(&mut s);
+        s
+    });
+    let deadline = std::time::Instant::now() + CHECK_TIMEOUT;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if std::time::Instant::now() >= deadline {
+            kill_tree(&mut child);
+            bail!(
+                "the remote didn't answer within {} s",
+                CHECK_TIMEOUT.as_secs()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let out = out.join().unwrap_or_default();
+    if !status.success() {
+        let msg = err.join().unwrap_or_default();
+        let msg = msg.trim();
+        bail!(
+            "git ls-remote failed{}",
+            if msg.is_empty() {
+                String::new()
+            } else {
+                format!(": {msg}")
+            }
+        );
+    }
+    parse_ls_remote(&out).with_context(|| format!("the remote has no {BRANCH} branch"))
+}
+
+/// The hash on the `refs/heads/<BRANCH>` line of `git ls-remote` output.
+fn parse_ls_remote(out: &str) -> Option<String> {
+    let want = format!("refs/heads/{BRANCH}");
+    out.lines().find_map(|l| {
+        let (hash, name) = l.split_once('\t')?;
+        let hash = hash.trim();
+        (name.trim() == want && hash.len() >= 40 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| hash.to_lowercase())
+    })
+}
+
+/// A clone the app made from `remote`, with its commit.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackedClone {
+    pub status: CloneStatus,
+    /// Its commit, full hash.
+    pub head: String,
+}
+
+/// The clones this app made whose `origin` is `remote`, with their commits. Git runs only in those folders (each is
+/// checked against the list of clones the app made first); a folder someone else made is never looked at.
+pub fn tracked(git: &Path, home: &Path, remote: &str) -> Vec<TrackedClone> {
+    // quick_status plus two cheap git reads: `git status` would walk every file of a 21 GB clone
+    clones(home)
+        .iter()
+        .map(|c| quick_status(home, Path::new(c)))
+        .filter(|s| s.made_by_app && s.is_repo)
+        .filter_map(|mut s| {
+            let dir = PathBuf::from(&s.folder);
+            s.remote = git_text(git, &dir, &["remote", "get-url", "origin"]);
+            s.is_d4data = s.remote.as_deref().is_some_and(is_d4data_remote);
+            if !s.remote.as_deref().is_some_and(|r| same_remote(r, remote)) {
+                return None;
+            }
+            let head = git_text(git, &dir, &["rev-parse", "HEAD"])?.to_lowercase();
+            Some(TrackedClone { status: s, head })
+        })
+        .collect()
+}
+
+/// The tracked clones whose commit isn't the remote's latest.
+pub fn behind(tracked: &[TrackedClone], remote_head: &str) -> Vec<TrackedClone> {
+    let remote_head = remote_head.to_lowercase();
+    tracked
+        .iter()
+        .filter(|t| t.head != remote_head)
+        .cloned()
+        .collect()
+}
+
 // ---------- checks ----------
 
 /// Is the remote URL DiabloTools/d4data (https or ssh, with or without `.git`)?
@@ -633,6 +811,7 @@ pub fn clone(
         return Err(e);
     }
     let status = status(Some(git), home, target);
+    note_head_after_fetch(git, home, target, &status);
     log::info!(
         target: "d4data",
         "cloned d4data {} into {}",
@@ -644,6 +823,19 @@ pub fn clone(
         up_to_date: false,
         before: None,
     })
+}
+
+/// After a clone or update of DiabloTools/d4data, its commit is the remote's latest: the new-commit check can count
+/// that as a check (so a copy just updated isn't reported behind against an older answer).
+fn note_head_after_fetch(git: &Path, home: &Path, folder: &Path, status: &CloneStatus) {
+    if !status.is_d4data {
+        return;
+    }
+    if let Some(head) = git_text(git, folder, &["rev-parse", "HEAD"])
+        && let Err(e) = note_remote_head(home, &head.to_lowercase())
+    {
+        log::warn!(target: "d4data", "couldn't note the latest d4data commit: {e}");
+    }
 }
 
 /// Brings a clone the app made up to the latest commit: fetch it alone, check it out, drop the old objects.
@@ -689,8 +881,10 @@ pub fn update(
     let new = git_text(git, folder, &["rev-parse", "FETCH_HEAD"]);
     if new.is_some() && new == old {
         log::info!(target: "d4data", "d4data in {} is up to date", folder.display());
+        let now = status(Some(git), home, folder);
+        note_head_after_fetch(git, home, folder, &now);
         return Ok(Outcome {
-            status: status(Some(git), home, folder),
+            status: now,
             up_to_date: true,
             before: before.head.map(|h| h.hash),
         });
@@ -732,6 +926,7 @@ pub fn update(
         on_progress,
     )?;
     let after = status(Some(git), home, folder);
+    note_head_after_fetch(git, home, folder, &after);
     log::info!(
         target: "d4data",
         "updated d4data in {} to {}",
@@ -895,6 +1090,45 @@ mod tests {
         assert!(made.status.success());
         let err = clone_target(&root.join("repo-link").join("new"), &[]).unwrap_err();
         assert!(err.to_string().contains("a git repository"), "{err}");
+    }
+
+    #[test]
+    fn reads_ls_remote_and_compares_remotes() {
+        let h = "0123456789abcdef0123456789abcdef01234567";
+        let out = format!(
+            "{h}\trefs/heads/master\nffffffffffffffffffffffffffffffffffffffff\trefs/heads/other\n"
+        );
+        assert_eq!(parse_ls_remote(&out).as_deref(), Some(h));
+        assert_eq!(parse_ls_remote("nonsense\trefs/heads/master\n"), None);
+        assert_eq!(parse_ls_remote(""), None);
+        assert!(same_remote(REMOTE, "git@github.com:DiabloTools/d4data"));
+        assert!(same_remote("file:///C:/x/src", "file:///c:/x/src/"));
+        assert!(!same_remote(
+            REMOTE,
+            "https://github.com/someone/d4data.git"
+        ));
+        assert!(!same_remote("file:///C:/x/src", REMOTE));
+    }
+
+    #[test]
+    fn check_state_round_trip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        assert_eq!(load_check(home), CheckState::default());
+        assert!(load_check(home).enabled);
+        note_remote_head(home, "abc").unwrap();
+        let s = load_check(home);
+        assert_eq!(s.remote_head.as_deref(), Some("abc"));
+        assert!(s.enabled && s.checked_at.is_some());
+        save_check(
+            home,
+            &CheckState {
+                enabled: false,
+                ..s.clone()
+            },
+        )
+        .unwrap();
+        assert!(!load_check(home).enabled);
     }
 
     #[test]

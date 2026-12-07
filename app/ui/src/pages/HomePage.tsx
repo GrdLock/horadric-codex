@@ -39,6 +39,7 @@ import { setHomeHidden, StartHere, useHomeHidden } from './home/StartHere';
 import { d4dataClones, insideClone, progressText } from '../d4data/api';
 import { D4dataDialog, type D4dataMode } from '../d4data/D4dataDialog';
 import { useD4dataJob } from '../d4data/watch';
+import { copyName, useD4dataCheck } from '../d4data/check';
 import { FromGameDialog } from '../fromgame/FromGameDialog';
 import { progressText as fromGameProgress } from '../fromgame/api';
 import { useFromGameJob } from '../fromgame/watch';
@@ -165,6 +166,9 @@ export function HomePage() {
   const [addFolder, setAddFolder] = useState<string | null>(null);
   const [d4data, setD4data] = useState<D4dataMode | null>(null);
   const job = useD4dataJob();
+  const d4dataCheck = useD4dataCheck();
+  // copies behind the latest d4data commit, except the one updating now
+  const behind = (d4dataCheck.data?.behind ?? []).filter((c) => !job || !insideClone(c.folder, job.folder));
   const [fromGame, setFromGame] = useState(false);
   const extractJob = useFromGameJob();
   const { data: clones = [] } = useQuery({ queryKey: ['d4dataClones'], queryFn: d4dataClones, enabled: inTauri() });
@@ -231,7 +235,7 @@ export function HomePage() {
           )}
         </div>
       )}
-      {(job || extractJob || unindexed.length > 0 || tripped > 0) && (
+      {(job || extractJob || unindexed.length > 0 || behind.length > 0 || tripped > 0) && (
         <div className={styles.notices}>
           {tripped > 0 && trips && (
             <MessageBar intent="warning">
@@ -275,6 +279,18 @@ export function HomePage() {
               </MessageBarActions>
             </MessageBar>
           )}
+          {behind.map((c) => (
+            <MessageBar key={`behind-${c.folder}`} intent="info">
+              <MessageBarBody>
+                d4data has a new commit: {copyName(c)} is behind.
+              </MessageBarBody>
+              <MessageBarActions>
+                <Button size="small" onClick={() => setD4data({ kind: 'update', folder: c.folder })}>
+                  Update…
+                </Button>
+              </MessageBarActions>
+            </MessageBar>
+          ))}
           {unindexed.map((c) => (
             <MessageBar key={c.folder} intent="success">
               <MessageBarBody>
@@ -321,8 +337,9 @@ export function HomePage() {
       <div className={styles.readOnly}>
         <ShieldCheckmarkRegular className={styles.readOnlyIcon} aria-hidden />
         <Caption1>
-          Read-only: your JSON folders and game install are never changed. The app's only network requests are a daily
-          check for new versions (Settings → Updates, can be turned off) and getting or updating d4data when you ask.
+          Read-only: your JSON folders and game install are never changed. The app's only network requests are daily
+          checks for a new version and a new d4data commit (Settings → Updates, each can be turned off) and getting or
+          updating either when you ask.
           Indexes and caches are stored in <span className={styles.path}>{appDataDir ?? '%LOCALAPPDATA%\\HoradricCodex'}</span>.
         </Caption1>
       </div>

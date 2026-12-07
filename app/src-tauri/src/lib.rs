@@ -2854,6 +2854,8 @@ pub fn run() {
             getdata::d4data_cancel,
             getdata::d4data_clone,
             getdata::d4data_update,
+            getdata::d4data_check,
+            getdata::d4data_check_set_enabled,
             fromgame::fromgame_disclaimer,
             fromgame::fromgame_accept,
             fromgame::fromgame_open_eula,

@@ -104,7 +104,7 @@ export const CORE_TOPICS: Record<string, HelpTopic> = {
     can: [
       'Pick a light or dark theme.',
       'Rename [[enum]] values, change what Compare treats as [[noise]], and choose the game [[install]] each build uses.',
-      'Remove what removed builds left behind, and turn the daily update check off or on.',
+      'Remove what removed builds left behind, and turn the daily checks for a new version or d4data commit off or on.',
     ],
     tells: [
       'Which install the Map and Textures read for each build.',

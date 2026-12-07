@@ -31,7 +31,7 @@ To remove everything, uninstall the app and delete both folders.
 
 ## Network requests
 
-It makes **three kinds of network request** and nothing else: no telemetry, no accounts.
+It makes **four kinds of network request** and nothing else: no telemetry, no accounts.
 
 **The update check.** Once a day at most, when the app starts, one request to GitHub's list of this project's
 releases (`api.github.com/repos/GrdLock/horadric-codex/releases`), made with Windows' own `curl.exe`.
@@ -49,6 +49,13 @@ releases (`api.github.com/repos/GrdLock/horadric-codex/releases`), made with Win
 - nothing is downloaded or installed in the background.
 
 The portable zip, and releases without a signed installer, open the release page in your browser instead.
+
+**The d4data check.** Once a day at most, when the app starts, and only while you have a d4data clone the app
+made: Git for Windows asks `github.com/DiabloTools/d4data` for its latest commit (`git ls-remote`). Nothing is
+downloaded and no clone is changed; a clone that's behind gets **Update…** on Home.
+
+- Turn it off in **Settings → Updates** (the last result is kept in
+  `%LOCALAPPDATA%\HoradricCodex\d4data-check.json`).
 
 **Get d4data… and Update d4data…** run Git for Windows against `github.com/DiabloTools/d4data`, only after you
 confirm.

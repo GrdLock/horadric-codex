@@ -1,4 +1,4 @@
-// Getting and updating a d4data clone with Git for Windows: the app's only network action, run only when the user
+// Getting and updating a d4data clone with Git for Windows, run only when the user
 // confirms it. Outside the Tauri window nothing here works.
 import { invoke } from '@tauri-apps/api/core';
 import { inTauri } from '../tauri';

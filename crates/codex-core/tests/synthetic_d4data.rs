@@ -45,6 +45,16 @@ fn commit_version(src: &Path, version: &str) {
     );
 }
 
+fn rev(dir: &Path, what: &str) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["rev-parse", what])
+        .output()
+        .expect("git runs");
+    String::from_utf8_lossy(&out.stdout).trim().to_lowercase()
+}
+
 fn file_url(path: &Path) -> String {
     format!("file:///{}", path.display().to_string().replace('\\', "/"))
 }
@@ -116,6 +126,18 @@ fn clone_update_and_refusals() {
     let same = d4data::update(&git_path, &home, &target, &go, &mut |_| {}).unwrap();
     assert!(same.up_to_date);
 
+    // the new-commit check: the remote's latest commit, and the app's clones of that remote
+    let remote = file_url(&src);
+    let latest = d4data::remote_head(&git_path, &home, &remote).unwrap();
+    assert_eq!(latest, rev(&src, "HEAD"));
+    let tracked = d4data::tracked(&git_path, &home, &remote);
+    assert_eq!(tracked.len(), 1);
+    assert_eq!(PathBuf::from(&tracked[0].status.folder), target);
+    assert!(d4data::behind(&tracked, &latest).is_empty());
+    // clones of another remote aren't counted, and a remote that isn't there is an error, not a hang
+    assert!(d4data::tracked(&git_path, &home, d4data::REMOTE).is_empty());
+    assert!(d4data::remote_head(&git_path, &home, &file_url(&tmp.path().join("nowhere"))).is_err());
+
     // the clone's own hooks and fsmonitor never run: a checkout hook and an fsmonitor command in the clone's config
     // would leave markers behind
     let hook_marker = tmp.path().join("hook-ran.txt");
@@ -131,8 +153,12 @@ fn clone_update_and_refusals() {
         ],
     );
 
-    // a new commit upstream
+    // a new commit upstream: the check sees the clone is behind, without changing it
     commit_version(&src, "9.9.9.2");
+    let latest = d4data::remote_head(&git_path, &home, &remote).unwrap();
+    let behind = d4data::behind(&d4data::tracked(&git_path, &home, &remote), &latest);
+    assert_eq!(behind.len(), 1);
+    assert_eq!(behind[0].status.version.as_deref(), Some("9.9.9.1"));
     let newer = d4data::update(&git_path, &home, &target, &go, &mut |_| {}).unwrap();
     assert!(!newer.up_to_date);
     assert_eq!(newer.status.version.as_deref(), Some("9.9.9.2"));
@@ -184,6 +210,12 @@ fn clone_update_and_refusals() {
     );
     let s = d4data::status(Some(&git_path), &home, &theirs);
     assert!(!s.made_by_app && s.is_repo);
+    // the new-commit check never counts it either, though its origin is the same remote
+    assert!(
+        d4data::tracked(&git_path, &home, &remote)
+            .iter()
+            .all(|t| Path::new(&t.status.folder) != theirs)
+    );
     assert!(s.remote.is_none() && s.local_edits.is_none());
     let err = d4data::update(&git_path, &home, &theirs, &go, &mut |_| {}).unwrap_err();
     assert!(

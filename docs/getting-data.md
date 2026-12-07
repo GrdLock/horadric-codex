@@ -49,6 +49,18 @@ This downloads only the latest version into a `d4data` folder.
 - **A clone you made yourself:** run `git pull` in that folder. The app's **Update d4data…** only changes clones the
   app made itself.
 
+### Knowing when there's a new commit
+
+While you have a clone the app made, the app checks once a day, when it starts, whether d4data has a newer commit:
+Git asks `github.com/DiabloTools/d4data` for its latest commit and compares it with each of those clones. Nothing is
+downloaded and nothing is changed.
+
+- A clone that's behind gets a notice on Home with **Update…**, which opens **Update d4data** (it asks before it
+  downloads). A toast says so too when you're on another page.
+- Clones you made yourself and JSON you built from your install are never checked or changed.
+- **Settings → Updates** turns the check off or on, and **Check d4data now** checks at once. Updating a clone counts
+  as a check.
+
 ## Build from your install
 
 For a patch d4data hasn't published yet, or a PTR, the app can build the same JSON from your own Diablo IV install.

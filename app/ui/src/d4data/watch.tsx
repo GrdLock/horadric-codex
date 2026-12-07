@@ -1,11 +1,13 @@
 // Following d4data jobs outside the dialog: the running job for the Home page, and a toast with the result when the
-// dialog isn't open (the job keeps going while the user is on another page).
+// dialog isn't open (the job keeps going while the user is on another page). Also the daily new-commit check: asked
+// once per app start, with a toast when a check made then finds a copy behind (Home has the Update button).
 import { useEffect, useState } from 'react';
 import { Link, Toast, ToastBody, ToastTitle, useToastController } from '@fluentui/react-components';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { APP_TOASTER } from '../shell/toast';
 import { d4dataJob, onD4dataEvent, type JobState } from './api';
+import { copyName, D4DATA_CHECK_KEY, useD4dataCheck } from './check';
 import { d4dataDialogOpen } from './D4dataDialog';
 
 /** The d4data job that's running now, if any. */
@@ -37,6 +39,22 @@ export function D4dataWatcher() {
   const client = useQueryClient();
   const navigate = useNavigate();
   const { dispatchToast } = useToastController(APP_TOASTER);
+  const check = useD4dataCheck();
+  const fresh = check.data?.fresh ? check.data : null;
+  useEffect(() => {
+    if (!fresh || fresh.behind.length === 0) return;
+    const first = fresh.behind[0];
+    dispatchToast(
+      <Toast>
+        <ToastTitle action={<Link onClick={() => void navigate({ to: '/' })}>Home</Link>}>d4data has a new commit</ToastTitle>
+        <ToastBody>
+          {fresh.behind.length === 1 ? copyName(first) : `${fresh.behind.length} of your d4data copies`} can be updated
+          from Home.
+        </ToastBody>
+      </Toast>,
+      { intent: 'info', timeout: 15_000 },
+    );
+  }, [fresh, navigate, dispatchToast]);
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
@@ -44,6 +62,7 @@ export function D4dataWatcher() {
       if (e.type === 'progress') return;
       void client.invalidateQueries({ queryKey: ['d4dataClones'] });
       void client.invalidateQueries({ queryKey: ['d4dataStatus'] });
+      void client.invalidateQueries({ queryKey: D4DATA_CHECK_KEY });
       if (d4dataDialogOpen()) return;
       const open = <Link onClick={() => void navigate({ to: '/' })}>Home</Link>;
       if (e.type === 'done') {
