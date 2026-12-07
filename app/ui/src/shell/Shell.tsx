@@ -46,6 +46,7 @@ import { D4dataWatcher } from '../d4data/watch';
 import { CaptureOffer } from '../textures/Captures';
 import { WhatsNewOnStart } from '../whatsnew/WhatsNew';
 import { ThemeHint } from './ThemeHint';
+import { TitleBar } from './TitleBar';
 import { QuitGuard } from './QuitGuard';
 import { FromGameWatcher } from '../fromgame/watch';
 import { isSearchable, useBuilds } from '../builds';
@@ -70,10 +71,17 @@ const useGlobalStyles = makeStaticStyles({
 });
 
 const useStyles = makeStyles({
+  // The app's title bar on top, then the nav rail and the main column side by side.
   root: {
     display: 'flex',
+    flexDirection: 'column',
     height: '100vh',
     overflow: 'hidden',
+  },
+  body: {
+    flex: '1 1 auto',
+    display: 'flex',
+    minHeight: 0,
   },
   nav: {
     width: '232px',
@@ -335,119 +343,122 @@ export function Shell() {
 
   return (
     <div className={mergeClasses('hc-shell', styles.root)}>
-      <NavDrawer
-        open
-        type="inline"
-        className={mergeClasses('hc-nav', styles.nav)}
-        selectedValue={pathname}
-        onNavItemSelect={(_, data) => {
-          if (data.value === UPDATE_NAV) {
-            if (update?.newer && update.latest) {
-              if (update.installable) openUpdateDialog();
-              else void openRelease(update.latest.tag);
+      <TitleBar />
+      <div className={styles.body}>
+        <NavDrawer
+          open
+          type="inline"
+          className={mergeClasses('hc-nav', styles.nav)}
+          selectedValue={pathname}
+          onNavItemSelect={(_, data) => {
+            if (data.value === UPDATE_NAV) {
+              if (update?.newer && update.latest) {
+                if (update.installable) openUpdateDialog();
+                else void openRelease(update.latest.tag);
+              }
+              return;
             }
-            return;
-          }
-          void navigate({ to: String(data.value) });
-        }}
-      >
-        <NavDrawerHeader>
-          <div className={styles.brand}>
-            <img src={markUrl} alt="" className={styles.brandLogo} />
-            <Subtitle2>Horadric Codex</Subtitle2>
-          </div>
-        </NavDrawerHeader>
-        <NavDrawerBody>
-          {MAIN_NAV.map(({ path, label, icon: Icon }) => (
-            <NavItem key={path} value={path} icon={<Icon />} className={styles.navItem} data-tour={`nav-${path}`}>
-              {label}
-            </NavItem>
-          ))}
-        </NavDrawerBody>
-        <NavDrawerFooter>
-          {update?.newer && update.latest && (
-            <Tooltip
-              content={`Version ${update.latest.version} is out (you have ${update.current}). ${update.installable ? 'Download and install it.' : 'Opens the release page on GitHub.'}`}
-              relationship="description"
-              positioning="after"
-            >
-              <NavItem value={UPDATE_NAV} icon={<ArrowDownloadRegular />} className={styles.navItem}>
-                Update available
+            void navigate({ to: String(data.value) });
+          }}
+        >
+          <NavDrawerHeader>
+            <div className={styles.brand}>
+              <img src={markUrl} alt="" className={styles.brandLogo} />
+              <Subtitle2>Horadric Codex</Subtitle2>
+            </div>
+          </NavDrawerHeader>
+          <NavDrawerBody>
+            {MAIN_NAV.map(({ path, label, icon: Icon }) => (
+              <NavItem key={path} value={path} icon={<Icon />} className={styles.navItem} data-tour={`nav-${path}`}>
+                {label}
               </NavItem>
-            </Tooltip>
-          )}
-          <NavItem value={SETTINGS_NAV.path} icon={<SETTINGS_NAV.icon />} className={styles.navItem}>
-            {SETTINGS_NAV.label}
-          </NavItem>
-        </NavDrawerFooter>
-      </NavDrawer>
-
-      <div className={styles.main}>
-        <header className={mergeClasses('hc-topbar', styles.topbar)}>
-          <div className={styles.history}>
-            <Tooltip content="Back (Alt+←)" relationship="label">
-              <Button
-                appearance="subtle"
-                icon={<ArrowLeftRegular />}
-                disabledFocusable={!canBack}
-                onClick={() => canBack && router.history.back()}
-              />
-            </Tooltip>
-            <Tooltip content="Forward (Alt+→)" relationship="label">
-              <Button
-                appearance="subtle"
-                icon={<ArrowRightRegular />}
-                disabledFocusable={!canForward}
-                onClick={() => canForward && router.history.forward()}
-              />
-            </Tooltip>
-          </div>
-          <Dropdown
-            className={styles.builds}
-            aria-label="Build"
-            data-tour="build"
-            placeholder={searchable.length > 0 ? 'Choose a build' : 'No builds indexed yet'}
-            disabled={searchable.length === 0}
-            value={selected?.label ?? ''}
-            selectedOptions={selected ? [selected.id] : []}
-            onOptionSelect={(_, data) => {
-              if (data.optionValue) select(data.optionValue);
-            }}
-          >
-            {searchable.map((build) => (
-              <Option key={build.id} value={build.id} text={build.label}>
-                {build.label}
-                {build.version && <Caption1 className={styles.version}>{build.version}</Caption1>}
-              </Option>
             ))}
-          </Dropdown>
-          <SearchBox
-            ref={searchRef}
-            className={styles.search}
-            aria-label="Search"
-            data-tour="search"
-            placeholder="Search names, text, IDs and numbers (Ctrl+K)"
-            value={query}
-            onChange={(_, data) => setQuery(data.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') submitSearch();
-            }}
-          />
-          <div className={styles.spacer} />
-          <ThemePicker />
-          <Tooltip content="Keyboard shortcuts (?)" relationship="label">
-            <Button appearance="subtle" icon={<KeyboardRegular />} onClick={() => setShortcutsOpen(true)} />
-          </Tooltip>
-        </header>
-        <div className={mergeClasses('hc-frame', styles.contentWrap)}>
-          <main
-            className={mergeClasses('hc-content', styles.content, dark ? styles.layerDark : styles.layerLight)}
-            inert={busy}
-          >
-            <Outlet />
-          </main>
-          <HelpPanel />
-          <BusyHost onShownChange={onBusyShown} />
+          </NavDrawerBody>
+          <NavDrawerFooter>
+            {update?.newer && update.latest && (
+              <Tooltip
+                content={`Version ${update.latest.version} is out (you have ${update.current}). ${update.installable ? 'Download and install it.' : 'Opens the release page on GitHub.'}`}
+                relationship="description"
+                positioning="after"
+              >
+                <NavItem value={UPDATE_NAV} icon={<ArrowDownloadRegular />} className={styles.navItem}>
+                  Update available
+                </NavItem>
+              </Tooltip>
+            )}
+            <NavItem value={SETTINGS_NAV.path} icon={<SETTINGS_NAV.icon />} className={styles.navItem}>
+              {SETTINGS_NAV.label}
+            </NavItem>
+          </NavDrawerFooter>
+        </NavDrawer>
+
+        <div className={styles.main}>
+          <header className={mergeClasses('hc-topbar', styles.topbar)}>
+            <div className={styles.history}>
+              <Tooltip content="Back (Alt+←)" relationship="label">
+                <Button
+                  appearance="subtle"
+                  icon={<ArrowLeftRegular />}
+                  disabledFocusable={!canBack}
+                  onClick={() => canBack && router.history.back()}
+                />
+              </Tooltip>
+              <Tooltip content="Forward (Alt+→)" relationship="label">
+                <Button
+                  appearance="subtle"
+                  icon={<ArrowRightRegular />}
+                  disabledFocusable={!canForward}
+                  onClick={() => canForward && router.history.forward()}
+                />
+              </Tooltip>
+            </div>
+            <Dropdown
+              className={styles.builds}
+              aria-label="Build"
+              data-tour="build"
+              placeholder={searchable.length > 0 ? 'Choose a build' : 'No builds indexed yet'}
+              disabled={searchable.length === 0}
+              value={selected?.label ?? ''}
+              selectedOptions={selected ? [selected.id] : []}
+              onOptionSelect={(_, data) => {
+                if (data.optionValue) select(data.optionValue);
+              }}
+            >
+              {searchable.map((build) => (
+                <Option key={build.id} value={build.id} text={build.label}>
+                  {build.label}
+                  {build.version && <Caption1 className={styles.version}>{build.version}</Caption1>}
+                </Option>
+              ))}
+            </Dropdown>
+            <SearchBox
+              ref={searchRef}
+              className={styles.search}
+              aria-label="Search"
+              data-tour="search"
+              placeholder="Search names, text, IDs and numbers (Ctrl+K)"
+              value={query}
+              onChange={(_, data) => setQuery(data.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') submitSearch();
+              }}
+            />
+            <div className={styles.spacer} />
+            <ThemePicker />
+            <Tooltip content="Keyboard shortcuts (?)" relationship="label">
+              <Button appearance="subtle" icon={<KeyboardRegular />} onClick={() => setShortcutsOpen(true)} />
+            </Tooltip>
+          </header>
+          <div className={mergeClasses('hc-frame', styles.contentWrap)}>
+            <main
+              className={mergeClasses('hc-content', styles.content, dark ? styles.layerDark : styles.layerLight)}
+              inert={busy}
+            >
+              <Outlet />
+            </main>
+            <HelpPanel />
+            <BusyHost onShownChange={onBusyShown} />
+          </div>
         </div>
       </div>
 

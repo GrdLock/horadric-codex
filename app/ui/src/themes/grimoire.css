@@ -7,7 +7,8 @@
 
    Fluent's styles are single atomic classes (0,1,0, or 0,2,0 with a pseudo-class), so every rule here starts with
    the [data-theme] attribute plus a class to win without !important. Class hooks the markup provides:
-   - hc-shell / hc-nav / hc-topbar / hc-frame / hc-content: the shell parts (Shell.tsx);
+   - hc-shell / hc-nav / hc-topbar / hc-frame / hc-content: the shell parts (Shell.tsx); hc-titlebar (+ -title,
+     -inactive) and hc-winbtn (+ hc-winbtn-close): the window's own title bar (TitleBar.tsx);
    - hc-btn-<appearance> (+ hc-btn-small, hc-btn-checked) and hc-badge-<color>: added by App.tsx through Fluent's
      custom style hooks, since Fluent doesn't expose a button's appearance or a badge's colour as a class;
    - hc-data: data areas (the JSON tree, file chips) that keep Segoe at Fluent's own sizes;
@@ -112,6 +113,47 @@
 [data-theme='grimoire'] .hc-nav .fui-NavItem::before,
 [data-theme='grimoire'] .hc-nav .fui-NavItem::after {
   display: none;
+}
+
+/* The window's title bar (shell/TitleBar.tsx): near-black, a gold wordmark, steel caption buttons and a red close. */
+[data-theme='grimoire'] .hc-titlebar {
+  color: #b8b3a8;
+  background-image: linear-gradient(180deg, #131515, #0b0c0c);
+  box-shadow: inset 0 -1px 0 #000;
+}
+
+[data-theme='grimoire'] .hc-titlebar-title {
+  font-family: var(--hc-serif);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #d9c08a;
+}
+
+[data-theme='grimoire'] .hc-titlebar-inactive .hc-titlebar-title {
+  color: #a5a197;
+}
+
+[data-theme='grimoire'] .hc-winbtn:hover {
+  color: #efe9dd;
+  background-image: var(--hc-steel-plate);
+  box-shadow: inset 0 0 0 1px var(--hc-steel);
+}
+
+[data-theme='grimoire'] .hc-winbtn:hover:active {
+  background-image: linear-gradient(180deg, #151818, #1f2323);
+}
+
+[data-theme='grimoire'] .hc-winbtn-close:hover {
+  color: var(--hc-red-text);
+  background-color: #5c100c;
+  background-image: var(--hc-red-plate);
+  box-shadow: inset 0 0 0 1px var(--hc-red-edge);
+}
+
+[data-theme='grimoire'] .hc-winbtn-close:hover:active {
+  background-image: linear-gradient(180deg, #5c100c, #4a0d0a);
 }
 
 [data-theme='grimoire'] .hc-topbar {
