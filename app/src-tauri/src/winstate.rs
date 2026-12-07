@@ -19,6 +19,8 @@ const MIN: (f64, f64) = (960.0, 600.0);
 const PREFERRED: (f64, f64) = (1400.0, 900.0);
 /// The share of the work area a first window takes on a large screen.
 const SHARE: (f64, f64) = (0.8, 0.85);
+/// The widest a first window gets (logical pixels), so an ultrawide monitor doesn't get a window most of its width.
+const MAX_WIDTH: f64 = 1920.0;
 /// How much of a saved window must still be on a monitor (physical pixels) to be put back there.
 const VISIBLE: (i64, i64) = (200, 40);
 
@@ -88,8 +90,8 @@ pub fn fit(saved: Rect, screens: &[Screen]) -> Option<Rect> {
     })
 }
 
-/// The first window on a screen: a share of the work area (at least the preferred size), centred; maximized when the
-/// work area is too small for the preferred size. The bounds are what un-maximizing goes back to.
+/// The first window on a screen: a share of the work area (at least the preferred size, at most `MAX_WIDTH` across),
+/// centred; maximized when the work area is too small for the preferred size. The bounds are what un-maximizing goes back to.
 pub fn default_for(s: Screen) -> Saved {
     let w = s.work;
     let (lw, lh) = (w.width as f64 / s.scale, w.height as f64 / s.scale);
@@ -98,7 +100,7 @@ pub fn default_for(s: Screen) -> Saved {
         (lw * 0.9, lh * 0.9)
     } else {
         (
-            (lw * SHARE.0).max(PREFERRED.0),
+            (lw * SHARE.0).clamp(PREFERRED.0, MAX_WIDTH),
             (lh * SHARE.1).max(PREFERRED.1),
         )
     };
@@ -244,10 +246,33 @@ mod tests {
 
     #[test]
     fn first_window_takes_a_share_or_is_maximized_on_small_screens() {
+        // 80 % of 2560 is 2048, capped at 1920 across
         let big = default_for(QHD);
         assert!(!big.maximized);
-        assert_eq!((big.rect.width, big.rect.height), (2048, 1183));
-        assert_eq!(big.rect.x, (2560 - 2048) / 2);
+        assert_eq!((big.rect.width, big.rect.height), (1920, 1183));
+        assert_eq!(big.rect.x, (2560 - 1920) / 2);
+
+        // an ultrawide gets the same 1920, centred; at 150 % the cap is in logical pixels
+        let wide = default_for(Screen {
+            work: Rect {
+                x: 0,
+                y: 0,
+                width: 3440,
+                height: 1392,
+            },
+            scale: 1.0,
+        });
+        assert_eq!((wide.rect.x, wide.rect.width), ((3440 - 1920) / 2, 1920));
+        let uhd = default_for(Screen {
+            work: Rect {
+                x: 0,
+                y: 0,
+                width: 3840,
+                height: 2088,
+            },
+            scale: 1.5,
+        });
+        assert_eq!(uhd.rect.width, 2880);
 
         // 1920×1032 fits the preferred size: 80 % across, at least 900 high
         let fhd = default_for(FHD);

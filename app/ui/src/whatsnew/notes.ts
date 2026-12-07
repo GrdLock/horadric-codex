@@ -39,7 +39,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       'Graph → Name links: dashed links between files tied only by their names (a world and its layer marker sets, a file and its string list, a conversation and its voice lines), each saying why; also listed under Referenced by.',
     ],
     improved: [
-      'The window opens larger (most of the screen, or maximized on a small one) and comes back where you left it: size, position and maximized.',
+      'The window opens larger (most of the screen up to 1920 pixels across, or maximized on a small one) and comes back where you left it: size, position and maximized.',
       'Search puts in-game names before parts of file names, and art and audio files last, so a short word finds the things it names before their textures.',
       'Dormant interactables opens faster, and the first graph of a build no longer waits for its name links (they are prepared in the background once the build is picked).',
       'Map coverage and the Dungeon view open much faster: a slow lookup over every reference now starts from the worlds.',
