@@ -49,8 +49,8 @@ shows leftover level-design shapes.
 
 ## What's near this?
 
-Pick a marker or model on the map and press **What's near this?** in the panel, or press the ripple button next to a
-position on a file's **Placements** tab. It lists everything placed within a radius (15 m to start, up to 60 m),
+Pick a marker or model on the map and press **What's near this?** in the panel (a selected global marker's card has
+the button too), or press the ripple button next to a position on a file's **Placements** tab. It lists everything placed within a radius (15 m to start, up to 60 m),
 nearest first:
 
 - what it is, how far away across, and how far above or below;

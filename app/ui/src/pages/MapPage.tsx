@@ -1080,6 +1080,15 @@ export function MapPage() {
       onClose={() => pickGlobal(null)}
       stack={overviewQuery.data ? stackAt(overviewQuery.data.markers, global) : undefined}
       onPick={pickGlobal}
+      onNear={
+        pinWorld !== undefined
+          ? () =>
+              setNear({
+                query: { world: pinWorld, at: [global.p[0], global.p[1], global.p[2]] },
+                title: `global marker #${global.index ?? '?'}`,
+              })
+          : undefined
+      }
       zone={
         spec && globalZone && on[globalZone] !== undefined
           ? { on: on[globalZone], set: (v) => setOn([globalZone], v) }

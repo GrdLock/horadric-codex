@@ -1,7 +1,7 @@
 // The side-panel card of a global marker picked on the map: its number, actor, marker set, destination and
 // the conditions that gate it, each with a button to its file.
 import { Badge, Button, Caption1, makeStyles, Subtitle2, Switch, tokens } from '@fluentui/react-components';
-import { DismissRegular, DocumentRegular, MapRegular } from '@fluentui/react-icons';
+import { DismissRegular, DocumentRegular, LocationRippleRegular, MapRegular } from '@fluentui/react-icons';
 import type { OverviewMarker } from './api';
 import { CONDITION_ROLE_TEXT } from './globals';
 
@@ -27,6 +27,8 @@ export interface MarkerCardProps {
   /** Every global marker on the same spot (it included), to switch between them. */
   stack?: OverviewMarker[];
   onPick?: (m: OverviewMarker) => void;
+  /** What's near this?: everything placed around it. */
+  onNear?: () => void;
 }
 
 function Row({ label, name, sno, onOpen }: { label: string; name: string | null | undefined; sno: number | null; onOpen: (sno: number) => void }) {
@@ -41,11 +43,11 @@ function Row({ label, name, sno, onOpen }: { label: string; name: string | null 
   );
 }
 
-export function MarkerCard({ marker: m, onOpen, onClose, zone, onShowArea, stack, onPick }: MarkerCardProps) {
+export function MarkerCard({ marker: m, onOpen, onClose, zone, onShowArea, stack, onPick, onNear }: MarkerCardProps) {
   const styles = useStyles();
   const conditions = m.conditions ?? [];
   return (
-    <section className={styles.card} aria-label="Selected global marker">
+    <section className={styles.card} aria-label="Selected global marker" data-tour="marker-card">
       <div className={styles.head}>
         <Subtitle2 as="h2" className={styles.grow}>
           Global marker #{m.index ?? '?'}
@@ -88,11 +90,18 @@ export function MarkerCard({ marker: m, onOpen, onClose, zone, onShowArea, stack
           onChange={(_, d) => zone.set(d.checked)}
         />
       )}
-      {onShowArea && (
+      {(onShowArea || onNear) && (
         <div className={styles.buttons}>
-          <Button size="small" icon={<MapRegular />} onClick={onShowArea}>
-            Open the tiles around it
-          </Button>
+          {onShowArea && (
+            <Button size="small" icon={<MapRegular />} onClick={onShowArea}>
+              Open the tiles around it
+            </Button>
+          )}
+          {onNear && (
+            <Button size="small" icon={<LocationRippleRegular />} onClick={onNear} data-tour="marker-near">
+              What’s near this?
+            </Button>
+          )}
         </div>
       )}
     </section>
