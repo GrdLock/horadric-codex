@@ -340,11 +340,14 @@ export function WatchThis({
   seed,
   size = 'medium',
   label,
+  tour,
 }: {
   buildId: string;
   seed: TripwireSeed;
   size?: 'small' | 'medium';
   label?: string;
+  /** The button's `data-tour` value, for the guided tours. */
+  tour?: string;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -354,6 +357,7 @@ export function WatchThis({
           size={size}
           appearance="subtle"
           icon={<EyeRegular />}
+          data-tour={tour}
           onClick={(e) => {
             e.stopPropagation();
             setOpen(true);

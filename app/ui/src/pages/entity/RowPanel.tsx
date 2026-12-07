@@ -187,13 +187,20 @@ export function RowPanel({
   onClear: () => void;
 }) {
   const styles = useStyles();
+  // the row's first list (KeyedDungeonTypes: its dungeons), so Watch this opens ready to save; same query as RowFields
+  const fields = useQuery({
+    queryKey: ['rowFields', buildId, sno, pointer],
+    queryFn: () => jsonChildren(buildId, sno, pointer ?? [], { limit: 200, clean: true }),
+    enabled: pointer !== null,
+  });
+  const list = fields.data?.nodes.find((n) => n.kind === 'array' && n.key !== 'tHeader')?.key;
   return (
     <section className={styles.panel} aria-label={`Row ${row}`}>
       <div className={styles.head}>
         <Caption1 className={styles.muted}>Row</Caption1>
         <span className={styles.title}>{row}</span>
         <span className={styles.grow} />
-        <WatchThis buildId={buildId} size="small" seed={{ kind: 'rowList', file: String(sno), row }} />
+        <WatchThis buildId={buildId} size="small" tour="row-watch" seed={{ kind: 'rowList', file: String(sno), row, ...(list ? { field: list } : {}) }} />
         <Tooltip content="Close the row" relationship="label">
           <Button size="small" appearance="subtle" icon={<DismissRegular />} onClick={onClear} />
         </Tooltip>
