@@ -7,7 +7,7 @@ export const CORE_TOPICS: Record<string, HelpTopic> = {
     title: 'Home',
     looking: [
       'Your [[build|builds]]: each card is one version of the game data that the app has indexed.',
-      'Below them: what changed since another build, your pinned and recent files, and how many files each [[group]] has.',
+      'With them: what changed since another build, your pinned and recent files, and how many files each [[group]] has.',
       'Start here: four ways in, plus tours. Leads to follow: counts that open Detective. Community: its Discord.',
     ],
     can: [
