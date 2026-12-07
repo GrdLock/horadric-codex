@@ -1,7 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window: core window queries and the folder picker. Showing the window and its theme go through the app's own commands. No file-system, shell or HTTP access from the page.",
+  "description": "The main window: core window queries, the app's own title bar (drag, double-click to maximize, minimize, maximize and close) and the folder picker. Showing the window and its theme go through the app's own commands. No file-system, shell or HTTP access from the page.",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "dialog:allow-open"
+  ]
 }

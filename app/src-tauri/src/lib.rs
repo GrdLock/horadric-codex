@@ -2623,7 +2623,7 @@ fn show_window(window: WebviewWindow) -> CmdResult<()> {
 }
 
 /// Sets the window's light/dark theme (`system` follows Windows) and the matching Mica tint. `grimoire` is dark,
-/// with the title bar in the theme's own colours.
+/// with the window border in the theme's steel (the title bar is the page's own, so it follows the theme there).
 #[tauri::command]
 fn set_window_theme(window: WebviewWindow, mode: String) -> CmdResult<()> {
     let theme = match mode.as_str() {
@@ -2633,34 +2633,18 @@ fn set_window_theme(window: WebviewWindow, mode: String) -> CmdResult<()> {
     };
     window.set_theme(theme).map_err(err)?;
     refresh_mica(&window);
-    tint_title_bar(&window, (mode == "grimoire").then_some(GRIMOIRE_TITLE_BAR));
+    // #3a4040 as a Windows COLORREF (0x00BBGGRR)
+    tint_border(&window, (mode == "grimoire").then_some(0x0040_403a));
     Ok(())
 }
 
-/// Grimoire's title bar colours as Windows COLORREFs (0x00BBGGRR): border #3a4040, caption #111313, title #d9c08a.
-const GRIMOIRE_TITLE_BAR: TitleBarColours = TitleBarColours {
-    border: 0x0040_403a,
-    caption: 0x0013_1311,
-    text: 0x008a_c0d9,
-};
-
-#[derive(Clone, Copy)]
-struct TitleBarColours {
-    border: u32,
-    caption: u32,
-    text: u32,
-}
-
-/// Colours the native title bar (caption, title text and window border) through DWM, Windows 11's own attributes;
-/// `None` puts the system colours back. The minimise, maximise and close buttons stay Windows' own (light glyphs on
-/// a dark caption). Older Windows ignores the attributes, which is fine.
+/// Colours the window's 1 px border through DWM (Windows 11); `None` puts the system colour back. Older Windows
+/// ignores the attribute, which is fine.
 #[cfg(windows)]
 #[allow(unsafe_code)]
-fn tint_title_bar(window: &WebviewWindow, colours: Option<TitleBarColours>) {
+fn tint_border(window: &WebviewWindow, colour: Option<u32>) {
     use std::ffi::c_void;
     const DWMWA_BORDER_COLOR: u32 = 34;
-    const DWMWA_CAPTION_COLOR: u32 = 35;
-    const DWMWA_TEXT_COLOR: u32 = 36;
     const DWMWA_COLOR_DEFAULT: u32 = 0xFFFF_FFFF;
     #[link(name = "dwmapi")]
     unsafe extern "system" {
@@ -2674,26 +2658,17 @@ fn tint_title_bar(window: &WebviewWindow, colours: Option<TitleBarColours>) {
     let Ok(hwnd) = window.hwnd() else {
         return;
     };
-    let c = colours.unwrap_or(TitleBarColours {
-        border: DWMWA_COLOR_DEFAULT,
-        caption: DWMWA_COLOR_DEFAULT,
-        text: DWMWA_COLOR_DEFAULT,
-    });
-    for (attribute, value) in [
-        (DWMWA_BORDER_COLOR, c.border),
-        (DWMWA_CAPTION_COLOR, c.caption),
-        (DWMWA_TEXT_COLOR, c.text),
-    ] {
-        // SAFETY: `hwnd` is this window's live handle; `value` is a u32 that outlives the call, and its size is passed.
-        let hr = unsafe { DwmSetWindowAttribute(hwnd.0, attribute, (&raw const value).cast(), 4) };
-        if hr < 0 {
-            log::warn!("can't set the title bar colour (attribute {attribute}): {hr:#x}");
-        }
+    let value = colour.unwrap_or(DWMWA_COLOR_DEFAULT);
+    // SAFETY: `hwnd` is this window's live handle; `value` is a u32 that outlives the call, and its size is passed.
+    let hr =
+        unsafe { DwmSetWindowAttribute(hwnd.0, DWMWA_BORDER_COLOR, (&raw const value).cast(), 4) };
+    if hr < 0 {
+        log::warn!("can't set the window border colour: {hr:#x}");
     }
 }
 
 #[cfg(not(windows))]
-fn tint_title_bar(_window: &WebviewWindow, _colours: Option<TitleBarColours>) {}
+fn tint_border(_window: &WebviewWindow, _colour: Option<u32>) {}
 
 fn startup_lines() {
     log::info!(
