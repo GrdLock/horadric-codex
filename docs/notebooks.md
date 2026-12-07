@@ -35,3 +35,6 @@ Changes are saved as you type.
 - **Save as .md…** writes the Markdown file where you choose, with its pictures in a folder next to it.
 - **Posts** cuts it into pieces of at most the number of characters you set, for places that limit message length.
   Blocks stay whole where they fit, and a long one is cut at line ends with its code fence closed and reopened.
+
+All three end with a credit line in italics naming the app and the community (in posts it counts toward the length).
+**Settings → Sharing** turns it off.

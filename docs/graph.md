@@ -39,6 +39,7 @@ looks for a different chain. Tick **Use name links** to let the chain use [name 
 
 ## Save it
 
-- Save the view as a PNG or SVG, or copy it.
+- Save the view as a PNG or SVG, or copy it. The picture gets the community mark and a small credit line in its
+  bottom-left corner; **Settings → Sharing** turns it off. A picture added to a notebook has none.
 - **Save layout** keeps the positions, pins and expanded nodes for that file. They come back the next time you open
   its graph with the same settings.

@@ -82,11 +82,13 @@ index when you update the build. **Remove snapshot…** deletes it.
 
 ## Find your way around
 
-Once a build is ready, Home shows two things for getting started:
+Once a build is ready, Home shows three things for getting started:
 
 - **Start here**: four ways in (look something up, follow the links, see what a patch changed, go digging), each
   with a button, and **Take the tour** (see [Tours](#tours)). **×** on the card hides it; the **Start here** button
-  above the builds brings it back.
+  above the builds brings back any card you hid.
+- **Community**: the D4 - Not Finding A Cow Level Discord, where the app is made and findings are shared. **Join the
+  Discord** opens its invite in your browser, and **Share a finding** opens [Notebooks](notebooks.md). **×** hides it.
 - **Leads to follow**: a few counts worked out from your own index of the picked build: text nothing sends, links into
   encrypted files, files nothing uses, variables nothing reads, and placed things that can't be met yet. Each
   **Show them** opens the [Detective](detective.md) tool that lists them. They're counted one after another in the
@@ -124,12 +126,14 @@ builds are skipped with a line saying so. The last card sums up the method and o
 
 The app starts in **Dark**. The brush button at the top right, next to the keyboard one, switches the theme (the
 first time the app opens, a small note points at it); **Settings → Appearance** has the same choices. **Use Windows
-setting**, **Light** and **Dark** are the plain Windows look on the window's see-through backdrop. **Grimoire** is a
+setting**, **Light** and **Dark** are the plain Windows look on the window's see-through backdrop, with the
+community's red for buttons and what's selected, and gold links and icons; the community's mark and name head the side
+menu (with the menu on top, the mark alone sits at the row's left end). **Grimoire** is a
 dark theme in the spirit of the game: charcoal panels in one steel frame on dark stone, one serif typeface (Spectral,
 which ships with the app) with tracked capitals for titles, tabs, buttons and the menu, steel buttons, and red for
-what's selected. Tables and file contents stay in the plain font, and file names keep their case. On very wide
-windows a faint arcane circle sits beside the content. Its art is drawn for the app (no game images or fonts). Pick
-any other theme to go back.
+what's selected. Tables and file contents stay in the plain font, and file names keep their case. The community's
+crest sits at the top centre of the frame, and on very wide windows a faint arcane circle sits beside the content.
+This art is drawn for the app (no game images or fonts). Pick any other theme to go back.
 
 The title bar is the app's own, so it follows the theme (in Grimoire: a gold name, steel buttons and a red close). It
 works like the Windows one: drag it to move the window or snap it to a screen edge, double-click it to maximize or
@@ -140,8 +144,8 @@ restore, and drag the window's edges to resize. Hovering over maximize doesn't o
 
 The menu sits on the left side by default. **Settings → Appearance → Menu position → Top** puts it in a row across the
 top instead, just under the title bar and above the build picker and the search box, so pages get the full width of
-the window. It works with every theme and changes at once. In a narrow window the row first shows Settings as an
-icon, and only then moves the last sections into a **More** menu. The keyboard shortcuts and the tours work the same
+the window. It works with every theme and changes at once. In a narrow window the row first drops the community mark
+(Light and Dark), then shows Settings as an icon, and only then moves the last sections into a **More** menu. The keyboard shortcuts and the tours work the same
 in both positions.
 
 Next: [Search and read files](search-and-files.md).

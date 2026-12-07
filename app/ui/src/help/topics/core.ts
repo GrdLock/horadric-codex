@@ -8,7 +8,7 @@ export const CORE_TOPICS: Record<string, HelpTopic> = {
     looking: [
       'Your [[build|builds]]: each card is one version of the game data that the app has indexed.',
       'Below them: what changed since another build, your pinned and recent files, and how many files each [[group]] has.',
-      'Start here: four ways in, plus tours of the window and of a real hunt. Leads to follow: counts that open Detective.',
+      'Start here: four ways in, plus tours. Leads to follow: counts that open Detective. Community: its Discord.',
     ],
     can: [
       'Add a build from a JSON [[export]] folder, download the community export (Get d4data) or build one from your game [[install]].',
@@ -93,16 +93,16 @@ export const CORE_TOPICS: Record<string, HelpTopic> = {
     can: [
       'Make a notebook, retitle it, write notes in Markdown and move blocks up and down.',
       'Add blocks from other screens with their Add to notebook button.',
-      'Copy as Markdown, save a .md file, or cut it into posts under Posts.',
+      'Copy as Markdown, save a .md file, or cut it into posts under Posts; each ends with a credit line unless Settings → Sharing turns it off.',
     ],
     tells: ['Everything you collected about one finding, in one place.', 'How it will read when shared, under Markdown.'],
     tryThis: { text: 'Click New notebook, give it a title, then click Add a note.', target: 'notebooks-new' },
   },
   'page.settings': {
     title: 'Settings',
-    looking: ['Settings for the whole app: Appearance, Enum names, Compare noise rules, Map, Storage, Updates and About.'],
+    looking: ['Settings for the whole app: Appearance, Sharing, Enum names, Compare noise rules, Map, Storage, Updates and About.'],
     can: [
-      'Pick a theme: light, dark, or Grimoire (dark stone, red and gold); the brush button at the top right switches it too. Menu position puts the menu on the left or across the top.',
+      'Pick a theme: light, dark, or Grimoire (dark stone, red and gold); the brush button at the top right switches it too. Menu position puts the menu on the left or across the top. Sharing turns the credit line on posts and pictures off or on.',
       'Rename [[enum]] values, change what Compare treats as [[noise]], and choose the game [[install]] each build uses.',
       'Remove what removed builds left behind, and turn the daily checks for a new version or d4data commit off or on.',
     ],

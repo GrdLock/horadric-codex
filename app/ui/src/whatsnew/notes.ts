@@ -42,6 +42,8 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       'Themes: the app starts in Dark, and a brush button at the top right (a small note points at it the first time) switches between light, dark and Grimoire, a charcoal and steel theme in the spirit of the game with its own serif typeface (also in Settings → Appearance). The title bar is the app’s own and follows the theme.',
       'd4data: the app checks once a day whether d4data has a new commit, only for copies it made itself; a copy that is behind gets Update… on Home (which asks first). Off in Settings → Updates.',
       'Graph → Name links: dashed links between files tied only by their names (a world and its layer marker sets, a file and its string list, a conversation and its voice lines), each saying why; also listed under Referenced by.',
+      'Community: the app now carries the D4 - Not Finding A Cow Level name and mark: a crest on Grimoire’s frame, the mark atop the menu in Light and Dark (now in the community’s red and gold), a line on the splash and in About, and a Community card on Home with Join the Discord and Share a finding.',
+      'Shared notebooks (Markdown, .md, posts) and graph pictures end with a small credit line; Settings → Sharing turns it off.',
     ],
     improved: [
       'Scrollbars match the app: slim, rounded and in the theme’s colours.',
