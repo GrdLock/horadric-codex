@@ -24,20 +24,28 @@ patches.
 
 <table>
   <tr>
-    <td width="50%"><img src="assets/screenshots/home.png" alt="Home page with two indexed builds and the changes between them"></td>
-    <td width="50%"><img src="assets/screenshots/how-do-i-get-in.png" alt="How do I get in? tab of a World"></td>
+    <td width="50%"><img src="assets/screenshots/home.webp" alt="Home page in the Grimoire theme with three indexed builds"></td>
+    <td width="50%"><img src="assets/screenshots/map-3d.webp" alt="3D map of an area with its layer toggles"></td>
   </tr>
   <tr>
-    <td><b>Home</b>: your builds and what changed between them.</td>
-    <td><b>How do I get in?</b>: the portals into a world and what gates them.</td>
+    <td><b>Home</b>: your builds, where to start, and leads to follow.</td>
+    <td><b>Map</b>: any area in 3D, built from your own install.</td>
   </tr>
   <tr>
-    <td><img src="assets/screenshots/graph.png" alt="Reference graph around an item"></td>
-    <td><img src="assets/screenshots/map-3d.webp" alt="3D map of a town area"></td>
+    <td><img src="assets/screenshots/graph.webp" alt="Reference graph around a world"></td>
+    <td><img src="assets/screenshots/how-do-i-get-in.webp" alt="How do I get in? tab of a World"></td>
   </tr>
   <tr>
     <td><b>Graph</b>: what a file references and what references it.</td>
-    <td><b>Map</b>: any area in 3D, built from your own install.</td>
+    <td><b>How do I get in?</b>: the portals into a world and what gates them.</td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/compare.webp" alt="Compare page listing the real changes between two builds by group"></td>
+    <td><img src="assets/screenshots/quest-flow.webp" alt="Quest flow tab showing a quest's phases and what moves it on"></td>
+  </tr>
+  <tr>
+    <td><b>Compare</b>: what changed between two builds, with the noise filtered out.</td>
+    <td><b>Quest flow</b>: a quest's phases and what moves it on, in plain English.</td>
   </tr>
 </table>
 
