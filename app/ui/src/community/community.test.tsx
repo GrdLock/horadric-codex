@@ -6,8 +6,8 @@ import { createMemoryHistory } from '@tanstack/react-router';
 import { invoke } from '@tauri-apps/api/core';
 import { App } from '../App';
 import { createAppRouter } from '../router';
-import { useFakeLayout } from '../test/fixtures';
-import { COMMUNITY_HEADLINE } from './community';
+import { readyBuild, useFakeLayout } from '../test/fixtures';
+import { COMMUNITY_HEADLINE, COMMUNITY_SUBLINE } from './community';
 import { parseArt, MARK } from './mark';
 
 vi.mock('../tauri', async (importOriginal) => ({
@@ -24,7 +24,7 @@ vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
   invoke: vi.fn(),
 }));
 
-function mockBackend() {
+function mockBackend(builds: unknown[] = []) {
   vi.mocked(invoke).mockImplementation((cmd: string) => {
     switch (cmd) {
       case 'update_check':
@@ -45,7 +45,9 @@ function mockBackend() {
       case 'app_info':
         return Promise.resolve({ appVersion: '0.1.0', coreVersion: '0.1.0', appDataDir: 'C:\\data' });
       case 'list_builds':
+        return Promise.resolve(builds);
       case 'jobs_running':
+      case 'd4data_clones':
         return Promise.resolve([]);
       case 'd4data_job':
       case 'fromgame_job':
@@ -91,5 +93,42 @@ describe('Settings → About', () => {
     expect(block.querySelector('[data-community-mark]')).not.toBeNull();
     fireEvent.click(within(block).getByText('Join on Discord'));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('open_community'));
+  });
+});
+
+describe('Home: the community card', () => {
+  test('shows between the builds and the leads, hides with × and comes back with Start here', async () => {
+    mockBackend([readyBuild]);
+    renderAt('/');
+    const card = await screen.findByRole('region', { name: 'Community' });
+    expect(within(card).getByText(COMMUNITY_HEADLINE)).toBeInTheDocument();
+    expect(within(card).getByText(COMMUNITY_SUBLINE)).toBeInTheDocument();
+    const readOnly = screen.getByText(/Read-only: your JSON folders/);
+    expect(readOnly.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(within(card).getByRole('button', { name: /Hide the community card/ }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Community' })).toBeNull());
+    expect(localStorage.getItem('hc.community')).toBe('hidden');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start here' }));
+    expect(await screen.findByRole('region', { name: 'Community' })).toBeInTheDocument();
+    expect(localStorage.getItem('hc.community')).toBeNull();
+  });
+
+  test('Join the Discord opens the invite; Share a finding goes to Notebooks', async () => {
+    mockBackend([readyBuild]);
+    const router = renderAt('/');
+    const card = await screen.findByRole('region', { name: 'Community' });
+    fireEvent.click(within(card).getByRole('button', { name: 'Join the Discord' }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('open_community'));
+    fireEvent.click(within(card).getByRole('button', { name: 'Share a finding' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/notebooks'));
+  });
+
+  test('is not shown before any build is indexed (like Start here)', async () => {
+    mockBackend([]);
+    renderAt('/');
+    await screen.findAllByText(/No builds indexed yet/);
+    expect(screen.queryByRole('region', { name: 'Community' })).toBeNull();
   });
 });

@@ -36,6 +36,7 @@ import { AddBuildDialog } from './home/AddBuildDialog';
 import { ChangesSince } from './home/ChangesSince';
 import { Leads } from './home/Leads';
 import { setHomeHidden, StartHere, useHomeHidden } from './home/StartHere';
+import { Community } from './home/Community';
 import { d4dataClones, insideClone, progressText } from '../d4data/api';
 import { D4dataDialog, type D4dataMode } from '../d4data/D4dataDialog';
 import { useD4dataJob } from '../d4data/watch';
@@ -161,6 +162,7 @@ export function HomePage() {
     void navigate({ to: '/entity/$build/$sno', params: { build: e.build, sno: String(e.sno) } });
   const startHereHidden = useHomeHidden('startHere');
   const leadsHidden = useHomeHidden('leads');
+  const communityHidden = useHomeHidden('community');
   const [appDataDir, setAppDataDir] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [addFolder, setAddFolder] = useState<string | null>(null);
@@ -221,13 +223,14 @@ export function HomePage() {
           <AddButton appearance="secondary" onClick={() => addBuild(null)} />
           <GetD4dataButton appearance="secondary" onClick={() => setD4data({ kind: 'get' })} />
           <FromGameButton onClick={() => setFromGame(true)} />
-          {(startHereHidden || leadsHidden) && (
+          {(startHereHidden || leadsHidden || communityHidden) && (
             <Button
               appearance="subtle"
               icon={<SparkleRegular />}
               onClick={() => {
                 setHomeHidden('startHere', false);
                 setHomeHidden('leads', false);
+                setHomeHidden('community', false);
               }}
             >
               Start here
@@ -343,6 +346,7 @@ export function HomePage() {
           Indexes and caches are stored in <span className={styles.path}>{appDataDir ?? '%LOCALAPPDATA%\\HoradricCodex'}</span>.
         </Caption1>
       </div>
+      {builds.length > 0 && !communityHidden && <Community />}
       {selected?.state === 'ready' && inTauri() && !leadsHidden && <Leads build={selected} />}
       {selected && <ChangesSince build={selected} />}
       {(pinned.some((e) => known.has(e.build)) || recent.some((e) => known.has(e.build))) && (

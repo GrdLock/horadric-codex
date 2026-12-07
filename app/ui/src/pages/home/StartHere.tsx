@@ -1,5 +1,6 @@
 // Home's "Start here" card for newcomers: four first steps, each with a button, and the guided tour. Hidden with ×
-// (remembered in localStorage); the Start here button in Home's toolbar brings it back, with the leads.
+// (remembered in localStorage); the Start here button in Home's toolbar brings it back, with the leads and the
+// community card.
 import { useSyncExternalStore } from 'react';
 import { Body1, Button, Card, makeStyles, Subtitle2, Text, tokens } from '@fluentui/react-components';
 import {
@@ -14,7 +15,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { openTourChooser } from '../../tour/tour';
 
 /** The parts of Home a user can hide; each is remembered under `hc.<part>`. */
-export type HomePart = 'startHere' | 'leads';
+export type HomePart = 'startHere' | 'leads' | 'community';
 const listeners = new Set<() => void>();
 
 function readHidden(part: HomePart): boolean {
