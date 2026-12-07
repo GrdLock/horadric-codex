@@ -1,7 +1,7 @@
 // The help panel beside the content: four short blocks for the screen on show, and "Show me" for its Try this.
 // Data screens also have a Technical tab: where the data comes from, how it's linked and decided, and its limits.
 import { useEffect, useRef } from 'react';
-import { Body1, Button, makeStaticStyles, makeStyles, Subtitle1, Subtitle2, Tab, TabList, tokens } from '@fluentui/react-components';
+import { Body1, Button, makeStaticStyles, makeStyles, mergeClasses, Subtitle1, Subtitle2, Tab, TabList, tokens } from '@fluentui/react-components';
 import { DismissRegular, LightbulbRegular, SparkleRegular } from '@fluentui/react-icons';
 import { openTourChooser } from '../tour/tour';
 import { closeHelp, helpTab, setHelpTab, useHelpState, type HelpTab } from './store';
@@ -126,7 +126,7 @@ export function HelpPanel() {
   return (
     <aside
       ref={ref}
-      className={styles.panel}
+      className={mergeClasses('hc-help', styles.panel)}
       tabIndex={-1}
       aria-label="Explain this screen"
       onKeyDown={(e) => {
