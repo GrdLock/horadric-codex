@@ -633,6 +633,39 @@ fn cancel_index(jobs: State<Jobs>, build_id: String) -> CmdResult<()> {
     Ok(())
 }
 
+/// Renames a build (its id, and so everything the app keeps for it, stays), and the name its compares store. Not
+/// while it is being indexed or compared, since those runs write the name they started with.
+#[tauri::command]
+fn rename_build(
+    jobs: State<Jobs>,
+    compares: State<CompareJobs>,
+    build_id: String,
+    label: String,
+) -> CmdResult<registry::BuildInfo> {
+    if jobs.inner.lock().map_err(err)?.contains_key(&build_id) {
+        return Err(
+            "Wait for indexing to finish (or cancel it) before renaming this build.".into(),
+        );
+    }
+    if compares
+        .inner
+        .lock()
+        .map_err(err)?
+        .values()
+        .any(|j| j.a == build_id || j.b == build_id)
+    {
+        return Err(
+            "Wait for the field compare with this build to finish before renaming it.".into(),
+        );
+    }
+    let dir = builds_dir()?;
+    let info = registry::rename(&dir, checked_id(&build_id)?, &label).map_err(|e| e.to_string())?;
+    if let Err(e) = compare::relabel(&compare_dir()?, &info.id, &info.label) {
+        log::warn!(target: "compare", "couldn't update the build name in its compares: {e:#}");
+    }
+    Ok(info)
+}
+
 /// Deletes a build's index (never the export folder).
 #[tauri::command]
 fn remove_build(
@@ -2761,6 +2794,7 @@ pub fn run() {
             start_snapshot,
             cancel_snapshot,
             remove_snapshot,
+            rename_build,
             remove_build,
             build_log,
             search,

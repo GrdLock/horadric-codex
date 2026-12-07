@@ -336,6 +336,37 @@ impl IndexTarget {
     }
 }
 
+/// Renames a build. Only the name changes: its id (and so its folder, compares, map cache and layouts) stays.
+/// The same name rules as adding a build apply; another build's name, in any case, is refused.
+pub fn rename(builds_dir: &Path, id: &str, label: &str) -> Result<BuildInfo, TargetError> {
+    check_label(label)?;
+    let label = label.trim();
+    if !is_valid_id(id) {
+        return Err(TargetError::Invalid(format!("invalid build id '{id}'")));
+    }
+    let invalid = |e: anyhow::Error| TargetError::Invalid(format!("{e:#}"));
+    let current = info(builds_dir, id).map_err(invalid)?;
+    let builds = list(builds_dir);
+    if let Some(other) = builds.iter().find(|o| o.id != id && clashes(label, o)) {
+        return Err(TargetError::Taken(NameTaken {
+            label: other.label.clone(),
+            folder: other.root.clone(),
+            folder_missing: other.folder_missing,
+            suggestion: free_label(&builds, label),
+        }));
+    }
+    if current.label != label {
+        let write = || -> Result<()> {
+            let conn = rusqlite::Connection::open(db_path(builds_dir, id))?;
+            conn.busy_timeout(std::time::Duration::from_secs(5))?;
+            schema::set_meta(&conn, "label", label)?;
+            Ok(())
+        };
+        write().map_err(invalid)?;
+    }
+    info(builds_dir, id).map_err(invalid)
+}
+
 /// Deletes a build's index folder. Only ever touches `builds_dir/<id>`.
 pub fn remove(builds_dir: &Path, id: &str) -> Result<()> {
     if !is_valid_id(id) {
@@ -359,5 +390,55 @@ mod tests {
         assert!(!is_valid_id("../x"));
         assert!(!is_valid_id(""));
         assert!(!is_valid_id("A"));
+    }
+
+    fn make_build(dir: &Path, id: &str, label: &str) {
+        let (conn, _) = schema::open_for_write(&db_path(dir, id)).unwrap();
+        schema::set_meta(&conn, "label", label).unwrap();
+    }
+
+    #[test]
+    fn rename_keeps_the_id_and_refuses_taken_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        make_build(dir, "first", "First __synthetic__");
+        make_build(dir, "second", "Second __synthetic__");
+
+        let b = rename(dir, "first", "  Renamed __synthetic__ ").unwrap();
+        assert_eq!(
+            (b.id.as_str(), b.label.as_str()),
+            ("first", "Renamed __synthetic__")
+        );
+        assert_eq!(info(dir, "first").unwrap().label, "Renamed __synthetic__");
+        // a change of case alone is fine
+        assert_eq!(
+            rename(dir, "first", "RENAMED __synthetic__").unwrap().label,
+            "RENAMED __synthetic__"
+        );
+
+        match rename(dir, "first", "second __SYNTHETIC__") {
+            Err(TargetError::Taken(t)) => {
+                assert_eq!(t.label, "Second __synthetic__");
+                assert_eq!(t.suggestion, "second __SYNTHETIC__ (2)");
+            }
+            other => panic!("expected Taken, got {other:?}"),
+        }
+        // the other build's id counts as its name too
+        assert!(matches!(
+            rename(dir, "first", "second"),
+            Err(TargetError::Taken(_))
+        ));
+        assert!(matches!(
+            rename(dir, "first", "  "),
+            Err(TargetError::Invalid(_))
+        ));
+        assert!(matches!(
+            rename(dir, "nope", "Fine"),
+            Err(TargetError::Invalid(_))
+        ));
+        assert!(matches!(
+            rename(dir, "../x", "Fine"),
+            Err(TargetError::Invalid(_))
+        ));
     }
 }

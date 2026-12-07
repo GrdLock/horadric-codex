@@ -151,6 +151,34 @@ pub fn db_path(compare_dir: &Path, a: &str, b: &str) -> PathBuf {
     compare_dir.join(format!("{a}__{b}.sqlite"))
 }
 
+/// After build `id` was renamed: updates the build name each of its compares stores (shown by field searches).
+/// Returns how many compares were updated. Build ids hold no `_`, so the `<a>__<b>` split is exact.
+pub fn relabel(compare_dir: &Path, id: &str, label: &str) -> Result<usize> {
+    let Ok(entries) = fs::read_dir(compare_dir) else {
+        return Ok(0);
+    };
+    let mut updated = 0;
+    for entry in entries.filter_map(|e| e.ok()) {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some((a, b)) = name
+            .strip_suffix(".sqlite")
+            .and_then(|s| s.split_once("__"))
+        else {
+            continue;
+        };
+        let key = match (a == id, b == id) {
+            (true, false) => "a_label",
+            (false, true) => "b_label",
+            _ => continue,
+        };
+        let conn = Connection::open(entry.path())?;
+        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.execute("UPDATE meta SET value = ?2 WHERE key = ?1", [key, label])?;
+        updated += 1;
+    }
+    Ok(updated)
+}
+
 pub(crate) fn open_write(path: &Path) -> Result<Connection> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
@@ -1285,6 +1313,41 @@ pub fn string_diff(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn relabel_updates_the_renamed_side_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        for (a, b) in [("one", "two"), ("two", "three"), ("three", "one")] {
+            let conn = Connection::open(db_path(dir, a, b)).unwrap();
+            conn.execute_batch("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)")
+                .unwrap();
+            for (k, v) in [("a_label", a), ("b_label", b)] {
+                conn.execute("INSERT INTO meta VALUES (?1, ?2)", [k, v])
+                    .unwrap();
+            }
+        }
+        assert_eq!(relabel(dir, "one", "First __synthetic__").unwrap(), 2);
+        let labels = |a: &str, b: &str| -> (String, String) {
+            let conn = Connection::open(db_path(dir, a, b)).unwrap();
+            let get = |k: &str| {
+                conn.query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| r.get(0))
+                    .unwrap()
+            };
+            (get("a_label"), get("b_label"))
+        };
+        assert_eq!(
+            labels("one", "two"),
+            ("First __synthetic__".into(), "two".into())
+        );
+        assert_eq!(labels("two", "three"), ("two".into(), "three".into()));
+        assert_eq!(
+            labels("three", "one"),
+            ("three".into(), "First __synthetic__".into())
+        );
+        assert_eq!(relabel(&dir.join("missing"), "one", "x").unwrap(), 0);
+    }
+
     use super::*;
 
     fn key(relpath: &str, sno: i64, hash: u8) -> FileKey {
