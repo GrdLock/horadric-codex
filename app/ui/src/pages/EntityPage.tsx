@@ -7,6 +7,7 @@ import {
   Button,
   Caption1,
   makeStyles,
+  mergeClasses,
   MessageBar,
   MessageBarActions,
   MessageBarBody,
@@ -411,7 +412,7 @@ export function EntityPage() {
             />
           )}
           <span className={styles.dot} style={{ backgroundColor: groupColor(group) }} />
-          <Title2 as="h1" className={styles.title}>
+          <Title2 as="h1" className={mergeClasses('hc-name', styles.title)}>
             {titleOf(header)}
           </Title2>
           <div className={styles.actions}>

@@ -149,7 +149,7 @@ export function RefChip(props: RefChipProps) {
   return clickable ? (
     <button
       type="button"
-      className={mergeClasses(styles.chip, styles.link, ghost && styles.ghost)}
+      className={mergeClasses('hc-data', styles.chip, styles.link, ghost && styles.ghost)}
       title={title}
       onClick={open}
       data-tour-row={tourRow}
@@ -157,7 +157,7 @@ export function RefChip(props: RefChipProps) {
       {content}
     </button>
   ) : (
-    <span className={mergeClasses(styles.chip, ghost && styles.ghost)} title={title} data-tour-row={tourRow}>
+    <span className={mergeClasses('hc-data', styles.chip, ghost && styles.ghost)} title={title} data-tour-row={tourRow}>
       {content}
     </span>
   );

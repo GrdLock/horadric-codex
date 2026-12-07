@@ -1579,7 +1579,7 @@ export function MapPage() {
           </Subtitle2>
           <div className={styles.picks}>
             {biggest.map((w) => (
-              <Button key={w.sno} className={styles.pick} onClick={() => go({ world: w.sno })}>
+              <Button key={w.sno} className={mergeClasses('hc-name', styles.pick)} onClick={() => go({ world: w.sno })}>
                 <span>{w.name}</span>
                 <Caption1 className={styles.muted}>{w.scenes.toLocaleString()}</Caption1>
               </Button>

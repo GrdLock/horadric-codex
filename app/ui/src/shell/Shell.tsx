@@ -438,7 +438,7 @@ export function Shell() {
             <Button appearance="subtle" icon={<KeyboardRegular />} onClick={() => setShortcutsOpen(true)} />
           </Tooltip>
         </header>
-        <div className={styles.contentWrap}>
+        <div className={mergeClasses('hc-frame', styles.contentWrap)}>
           <main
             className={mergeClasses('hc-content', styles.content, dark ? styles.layerDark : styles.layerLight)}
             inert={busy}

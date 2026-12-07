@@ -41,19 +41,29 @@ const useStyles = makeStyles({
 const PROVIDER_STYLE = { height: '100%' } as const;
 
 /**
- * Grimoire styles buttons by appearance (a red primary, bevelled secondary), which Fluent doesn't expose as a class:
- * these hooks run after Fluent's own button styles and tag the root with `hc-btn-<appearance>` (themes/grimoire.css).
+ * Grimoire styles buttons by appearance (a red primary, steel secondary) and size, and badges by colour, none of which
+ * Fluent exposes as a class: these hooks run after Fluent's own styles and tag the root with `hc-btn-<appearance>`
+ * (+ `hc-btn-<size>`, `hc-btn-checked`) or `hc-badge-<color>` (themes/grimoire.css).
  */
+function addTags(root: { className?: string }, tags: string) {
+  root.className = root.className ? `${root.className} ${tags}` : tags;
+}
+
 function tagButton(state: unknown) {
-  const s = state as { appearance?: string; checked?: boolean; root: { className?: string } };
-  const tags = `hc-btn-${s.appearance ?? 'secondary'}${s.checked ? ' hc-btn-checked' : ''}`;
-  s.root.className = s.root.className ? `${s.root.className} ${tags}` : tags;
+  const s = state as { appearance?: string; size?: string; checked?: boolean; root: { className?: string } };
+  addTags(s.root, `hc-btn-${s.appearance ?? 'secondary'} hc-btn-${s.size ?? 'medium'}${s.checked ? ' hc-btn-checked' : ''}`);
+}
+
+function tagBadge(state: unknown) {
+  const s = state as { color?: string; root: { className?: string } };
+  addTags(s.root, `hc-badge-${s.color ?? 'brand'}`);
 }
 
 const GRIMOIRE_HOOKS = {
   useButtonStyles_unstable: tagButton,
   useToggleButtonStyles_unstable: tagButton,
   useMenuButtonStyles_unstable: tagButton,
+  useBadgeStyles_unstable: tagBadge,
 };
 
 /** The app's FluentProvider (theme, Mica transparency, full height). */

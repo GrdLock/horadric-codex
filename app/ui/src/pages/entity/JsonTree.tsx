@@ -348,7 +348,7 @@ export function JsonTree({
   };
 
   return (
-    <div className={styles.wrap}>
+    <div className={mergeClasses('hc-data', styles.wrap)}>
       {rootHidden > 0 && clean && (
         <Caption1 className={styles.muted}>{formatCount(rootHidden)} header fields (__…) hidden. Turn off “Hide technical fields” to see them.</Caption1>
       )}

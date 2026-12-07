@@ -6,6 +6,7 @@ import {
   Caption1,
   Input,
   makeStyles,
+  mergeClasses,
   MessageBar,
   MessageBarBody,
   Spinner,
@@ -156,7 +157,7 @@ export function GraphPage() {
     <div className={styles.page}>
       <div className={styles.titleRow}>
         <span className={styles.dot} style={{ backgroundColor: groupColor(group) }} />
-        <Title2 as="h1" className={styles.title}>
+        <Title2 as="h1" className={mergeClasses('hc-name', styles.title)}>
           {nameOf(header?.file?.display, name, sno)}
         </Title2>
         <Caption1 className={styles.mono}>
