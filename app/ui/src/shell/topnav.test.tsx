@@ -112,7 +112,8 @@ describe('menu position', () => {
     const row = await findRow();
     for (const { label } of MAIN_NAV) expect(within(row).getByRole('link', { name: label })).toBeInTheDocument();
     expect(within(row).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
-    expect(shown(row, 'Horadric Codex')).toHaveLength(1);
+    // the app's name is in the title bar, not repeated in the row
+    expect(shown(row, 'Horadric Codex')).toHaveLength(0);
     expect(document.querySelector('.hc-nav')).toBeNull();
 
     // and back, at once
@@ -161,12 +162,10 @@ describe('menu position', () => {
     }
   });
 
-  test('a narrow row drops the wordmark, then shows Settings as an icon, then moves the last sections into More', async () => {
+  test('a narrow row shows Settings as an icon, then moves the last sections into More', async () => {
     // the row is 800 px wide (useFakeLayout); give every measured part a width
     const widths: [string, number][] = [
-      ['[data-measure="brand-full"]', 200],
-      ['[data-measure="brand-logo"]', 30],
-      ['[data-measure="sections"] > *', 95],
+      ['[data-measure="sections"] > *', 100],
       ['[data-measure="more"]', 70],
       ['[data-measure="end-full"]', 110],
       ['[data-measure="end-icons"]', 40],
@@ -180,9 +179,8 @@ describe('menu position', () => {
     mockBackend();
     renderAt('/notebooks');
     const row = await findRow();
-    // logo 30 + 6 sections × 95 + More 70 + Settings icon 40, with the gaps, fits in 800; 7 sections don't
+    // 6 sections × 100 + More 70 + Settings icon 40, with the gaps, fits in 800; 7 sections don't
     const more = await within(row).findByRole('button', { name: /More/ });
-    expect(shown(row, 'Horadric Codex')).toHaveLength(0);
     expect(within(row).getByRole('link', { name: 'Settings' })).toBeInTheDocument();
     expect(shown(row, 'Settings')).toHaveLength(0);
     expect(within(row).queryByRole('link', { name: 'Textures' })).toBeNull();

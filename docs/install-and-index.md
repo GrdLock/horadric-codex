@@ -139,8 +139,8 @@ restore, and drag the window's edges to resize. Hovering over maximize doesn't o
 ### Menu position
 
 The menu sits on the left side by default. **Settings → Appearance → Menu position → Top** puts it in a row across the
-top instead, above the build picker and the search box, so pages get the full width of the window. It works with
-every theme and changes at once. In a narrow window the row first drops the app's name, then shows Settings as an
+top instead, just under the title bar and above the build picker and the search box, so pages get the full width of
+the window. It works with every theme and changes at once. In a narrow window the row first shows Settings as an
 icon, and only then moves the last sections into a **More** menu. The keyboard shortcuts and the tours work the same
 in both positions.
 

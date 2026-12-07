@@ -1,11 +1,11 @@
-// The main menu as a row across the top of the window (Settings → Appearance → Menu position → Top): the logo and
-// wordmark on the left, the sections in MAIN_NAV order in the middle, Update available (when there is one) and
-// Settings on the right. Same items, labels, icons and destinations as the side drawer; the current section carries
+// The main menu as a row across the top of the window (Settings → Appearance → Menu position → Top), under the title
+// bar: the sections in MAIN_NAV order in the middle, Update available (when there is one) and Settings on the right.
+// The app's icon and name are in the title bar just above, so the row doesn't repeat them. Same items, labels, icons and destinations as the side drawer; the current section carries
 // aria-current="page" (TanStack's Link sets it, matched exactly like the drawer's selectedValue).
 //
 // It must fit on one line down to the window's 960 px minimum. A hidden copy of the row measures every part, and space
-// is given up in this order: the wordmark text (the logo stays), then Settings and Update as icons with tooltips,
-// then the last sections move into a More menu. Sections in More are listed on the More button
+// is given up in this order: Settings and Update as icons with tooltips, then the last sections move into a More
+// menu. Sections in More are listed on the More button
 // (`data-tour-also`), so a tour step pointing at one rings the More button instead.
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -16,7 +16,6 @@ import {
   MenuPopover,
   MenuTrigger,
   mergeClasses,
-  Subtitle2,
   tokens,
   Tooltip,
 } from '@fluentui/react-components';
@@ -24,7 +23,6 @@ import { ArrowDownloadRegular, ChevronDownRegular } from '@fluentui/react-icons'
 import { Link as RouterLink, useNavigate, useRouterState } from '@tanstack/react-router';
 import { MAIN_NAV, SETTINGS_NAV, type NavEntry } from '../nav';
 import { openRelease, openUpdateDialog, useUpdateStatus } from '../update/update';
-import markUrl from '../../../src-tauri/icons/64x64.png';
 
 const useStyles = makeStyles({
   row: {
@@ -46,18 +44,6 @@ const useStyles = makeStyles({
   end: {
     justifyContent: 'flex-end',
     gap: '4px',
-  },
-  brand: {
-    gap: '10px',
-  },
-  logo: {
-    width: '28px',
-    height: '28px',
-    borderRadius: '6px',
-    flexShrink: 0,
-  },
-  wordmark: {
-    whiteSpace: 'nowrap',
   },
   sections: {
     flexShrink: 0,
@@ -114,19 +100,17 @@ const useStyles = makeStyles({
 
 /** How much of the row is shown in full: the first layout that fits wins. */
 interface Fit {
-  wordmark: boolean;
   /** Settings and Update with their labels (else icons with tooltips). */
   endLabels: boolean;
   /** How many of the last sections are in the More menu. */
   more: number;
 }
 
-const FULL: Fit = { wordmark: true, endLabels: true, more: 0 };
+const FULL: Fit = { endLabels: true, more: 0 };
 
 const LAYOUTS: Fit[] = [
   FULL,
-  { wordmark: false, endLabels: true, more: 0 },
-  ...Array.from({ length: MAIN_NAV.length + 1 }, (_, more) => ({ wordmark: false, endLabels: false, more })),
+  ...Array.from({ length: MAIN_NAV.length + 1 }, (_, more) => ({ endLabels: false, more })),
 ];
 
 const width = (el: Element | null | undefined) => el?.getBoundingClientRect().width ?? 0;
@@ -147,9 +131,8 @@ function measureFit(row: HTMLElement, measure: HTMLElement): Fit {
     return shown.reduce((a, b) => a + b, 0) + (inMore > 0 ? more : 0) + Math.max(0, items - 1) * sectionGap;
   };
   for (const fit of LAYOUTS) {
-    const brand = width(part(fit.wordmark ? 'brand-full' : 'brand-logo'));
     const end = width(part(fit.endLabels ? 'end-full' : 'end-icons'));
-    if (brand + sectionsWidth(fit.more) + end + 2 * gap <= room) return fit;
+    if (sectionsWidth(fit.more) + end + 2 * gap <= room) return fit;
   }
   return LAYOUTS[LAYOUTS.length - 1];
 }
@@ -180,7 +163,7 @@ export function TopNav() {
     const refit = () =>
       setFit((old) => {
         const next = measureFit(row, measure);
-        return next.wordmark === old.wordmark && next.endLabels === old.endLabels && next.more === old.more ? old : next;
+        return next.endLabels === old.endLabels && next.more === old.more ? old : next;
       });
     refit();
     if (typeof ResizeObserver === 'undefined') return;
@@ -244,10 +227,8 @@ export function TopNav() {
 
   return (
     <nav ref={rowRef} aria-label="Main menu" className={mergeClasses('hc-topnav', styles.row)}>
-      <div className={mergeClasses(styles.side, styles.brand)}>
-        <img src={markUrl} alt="" className={styles.logo} />
-        {fit.wordmark && <Subtitle2 className={mergeClasses('hc-topnav-wordmark', styles.wordmark)}>Horadric Codex</Subtitle2>}
-      </div>
+      {/* an empty left side as wide as the right one, so the sections sit in the middle */}
+      <div className={styles.side} />
 
       <div className={styles.sections}>
         {shown.map((entry) => (
@@ -300,13 +281,6 @@ export function TopNav() {
 
       {/* The hidden copy every layout is measured from. */}
       <div ref={measureRef} className={styles.measure} aria-hidden inert>
-        <div data-measure="brand-full" className={mergeClasses(styles.side, styles.brand)} style={{ flex: 'none' }}>
-          <img src={markUrl} alt="" className={styles.logo} />
-          <Subtitle2 className={mergeClasses('hc-topnav-wordmark', styles.wordmark)}>Horadric Codex</Subtitle2>
-        </div>
-        <div data-measure="brand-logo" className={mergeClasses(styles.side, styles.brand)} style={{ flex: 'none' }}>
-          <img src={markUrl} alt="" className={styles.logo} />
-        </div>
         <div data-measure="sections" className={styles.sections}>
           {MAIN_NAV.map((entry) => (
             <span key={entry.path} className={item}>
