@@ -9,6 +9,7 @@ import { StorageSettings } from './settings/StorageSettings';
 import { UpdateSettings } from './settings/UpdateSettings';
 import { D4dataCheckSettings } from './settings/D4dataCheckSettings';
 import { THEME_CHOICES, useThemeMode, type ThemeMode } from '../theme';
+import { NAV_POSITION_CHOICES, setNavPosition, useNavPosition, type NavPosition } from '../shell/navPosition';
 import { getAppInfo, inTauri, openCommunity, type AppInfo } from '../tauri';
 import { WhatsNewDialog } from '../whatsnew/WhatsNew';
 import { notesUpTo } from '../whatsnew/notes';
@@ -55,6 +56,7 @@ const useStyles = makeStyles({
 export function SettingsPage() {
   const styles = useStyles();
   const { mode, setMode } = useThemeMode();
+  const navPosition = useNavPosition();
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
 
@@ -84,6 +86,13 @@ export function SettingsPage() {
                 value={c.mode}
                 label={c.mode === 'grimoire' ? `${c.label}: ${c.hint.toLowerCase()}` : c.label}
               />
+            ))}
+          </RadioGroup>
+        </Field>
+        <Field label="Menu position" hint="The sections as a column on the left, or as a row across the top.">
+          <RadioGroup value={navPosition} onChange={(_, data) => setNavPosition(data.value as NavPosition)}>
+            {NAV_POSITION_CHOICES.map((c) => (
+              <Radio key={c.position} value={c.position} label={c.label} />
             ))}
           </RadioGroup>
         </Field>
