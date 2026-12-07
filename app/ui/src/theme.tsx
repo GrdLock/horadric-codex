@@ -1,8 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   createDarkTheme,
-  webDarkTheme,
-  webLightTheme,
+  createLightTheme,
   type BrandVariants,
   type Theme,
 } from '@fluentui/react-components';
@@ -22,10 +21,7 @@ export const THEME_CHOICES: { mode: ThemeMode; label: string; hint: string }[] =
 const STORAGE_KEY = 'hc.themeMode';
 const fontFamilyBase = "'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif";
 
-export const lightTheme: Theme = { ...webLightTheme, fontFamilyBase };
-export const darkTheme: Theme = { ...webDarkTheme, fontFamilyBase };
-
-/** Blood red, from near black to pale: Fluent's brand ramp for Grimoire (buttons, checks, focus). */
+/** Blood red, from near black to pale: the brand ramp of every theme (buttons, checks, selection, focus). */
 const GRIMOIRE_BRAND: BrandVariants = {
   10: '#0e0302',
   20: '#1d0605',
@@ -43,6 +39,71 @@ const GRIMOIRE_BRAND: BrandVariants = {
   140: '#f08874',
   150: '#f6a792',
   160: '#fbc7b6',
+};
+
+/**
+ * Light and Dark: Fluent's plain look on the same red ramp as Grimoire, with gold for links and brand-tinted text and
+ * icons (as in Grimoire). Every text and icon colour here reaches 4.5:1 on Fluent's neutral backgrounds 1–3 and the
+ * hover fill, and the red marks (selection bars, checks, outlines) 3:1 (theme.test.ts checks it). Status colours and
+ * the focus outline are Fluent's own.
+ */
+export const lightTheme: Theme = {
+  ...createLightTheme(GRIMOIRE_BRAND),
+  fontFamilyBase,
+  colorBrandForeground1: '#80560f',
+  colorBrandForeground2: '#6a470c',
+  colorBrandForeground2Hover: '#5a3c0a',
+  colorBrandForeground2Pressed: '#4a3108',
+  colorBrandForegroundLink: '#80560f',
+  colorBrandForegroundLinkHover: '#6a470c',
+  colorBrandForegroundLinkPressed: '#5a3c0a',
+  colorBrandForegroundLinkSelected: '#80560f',
+  colorNeutralForeground2BrandHover: '#80560f',
+  colorNeutralForeground2BrandPressed: '#6a470c',
+  colorNeutralForeground2BrandSelected: '#80560f',
+  colorNeutralForeground3BrandHover: '#80560f',
+  colorNeutralForeground3BrandPressed: '#6a470c',
+  colorNeutralForeground3BrandSelected: '#80560f',
+  // a pale tint for selected rows (the ramp's palest step is too strong under body text)
+  colorBrandBackground2: '#fdeee9',
+  colorBrandBackground2Hover: '#fbe0d6',
+  colorBrandBackground2Pressed: '#f5c1af',
+};
+
+export const darkTheme: Theme = {
+  ...createDarkTheme(GRIMOIRE_BRAND),
+  fontFamilyBase,
+  // primary buttons a step brighter than the ramp's default, so they read as red on the dark page (white text 7.5:1)
+  colorBrandBackground: '#a3221a',
+  colorBrandBackgroundHover: '#bb2c21',
+  colorBrandBackgroundPressed: '#741510',
+  colorBrandBackgroundSelected: '#8a1b15',
+  // marks on dark backgrounds need a lighter red to stand out (selection bar, checks, radio dots, outlines)
+  colorCompoundBrandForeground1: '#e86b5a',
+  colorCompoundBrandForeground1Hover: '#f08874',
+  colorCompoundBrandForeground1Pressed: '#dd5141',
+  colorCompoundBrandBackground: '#e86b5a',
+  colorCompoundBrandBackgroundHover: '#f08874',
+  colorCompoundBrandBackgroundPressed: '#dd5141',
+  colorCompoundBrandStroke: '#e86b5a',
+  colorCompoundBrandStrokeHover: '#f08874',
+  colorCompoundBrandStrokePressed: '#dd5141',
+  colorBrandStroke1: '#e86b5a',
+  colorNeutralStrokeAccessibleSelected: '#e86b5a',
+  colorBrandForeground1: '#dbb96d',
+  colorBrandForeground2: '#e6ca8c',
+  colorBrandForeground2Hover: '#efd9a8',
+  colorBrandForeground2Pressed: '#dbb96d',
+  colorBrandForegroundLink: '#dbb96d',
+  colorBrandForegroundLinkHover: '#e6ca8c',
+  colorBrandForegroundLinkPressed: '#c9a65a',
+  colorBrandForegroundLinkSelected: '#dbb96d',
+  colorNeutralForeground2BrandHover: '#dbb96d',
+  colorNeutralForeground2BrandPressed: '#c9a65a',
+  colorNeutralForeground2BrandSelected: '#dbb96d',
+  colorNeutralForeground3BrandHover: '#dbb96d',
+  colorNeutralForeground3BrandPressed: '#c9a65a',
+  colorNeutralForeground3BrandSelected: '#dbb96d',
 };
 
 /** Spectral (bundled, see main.tsx) for everything; data areas switch back to Segoe in themes/grimoire.css. */
