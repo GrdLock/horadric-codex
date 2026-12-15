@@ -80,7 +80,8 @@ It's shown again whenever its wording changes.
 - the install;
 - a d4data folder whose `definitions.json` and `attributeList.json` match the install's patch (the app warns when
   they don't);
-- a new or empty output folder.
+- a new or empty output folder. It can sit beside your other exports, but not inside one. Pick a folder that already
+  has things in it and the app makes a new `export-<version>` folder there.
 
 **While it runs.** Keep Diablo IV closed; the app won't start while the game is running. It reads the install's
 files the same read-only way the map does and decodes them like d4data's `parse.js`. Encrypted files are skipped,

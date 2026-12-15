@@ -85,16 +85,13 @@ fn git() -> CmdResult<PathBuf> {
         .ok_or_else(|| "Git for Windows isn't installed (or isn't on PATH).".to_owned())
 }
 
-/// Folders a clone must never go into: every build's export folder and the folder holding it, and game installs.
+/// Folders new files must never go into: every build's export folder and game installs. Not the folders around them,
+/// so exports of several patches can sit side by side.
 pub(crate) fn protected() -> CmdResult<Vec<PathBuf>> {
     let mut out = Vec::new();
     for b in registry::list(&builds_dir()?) {
         for p in [&b.folder, &b.root] {
-            let p = PathBuf::from(p);
-            if let Some(parent) = p.parent() {
-                out.push(parent.to_path_buf());
-            }
-            out.push(p);
+            out.push(PathBuf::from(p));
         }
     }
     if let Ok(settings) = install::read_settings(&home()?) {

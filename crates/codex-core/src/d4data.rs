@@ -623,11 +623,17 @@ fn is_empty_dir(path: &Path) -> bool {
 }
 
 /// What a folder is when it must never get a clone written into it, even one the app doesn't know about: an existing
-/// git working tree (another d4data clone, say), a JSON export, or a game install.
+/// git working tree (another d4data clone, say), a JSON export, or a game install. An export is the folder with `base`
+/// in it, not the one around it: that one may hold the exports of several patches.
 fn data_folder_kind(dir: &Path) -> Option<&'static str> {
     if dir.join(".git").exists() {
         Some("a git repository")
-    } else if dir.join("json").join("base").is_dir() || dir.join("base").join("meta").is_dir() {
+    } else if dir.join("base").join("meta").is_dir()
+        || (dir.join("base").is_dir()
+            && dir
+                .file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case("json")))
+    {
         Some("a JSON export")
     } else if dir.join(".build.info").is_file() {
         Some("a game install")
@@ -637,14 +643,14 @@ fn data_folder_kind(dir: &Path) -> Option<&'static str> {
 }
 
 /// Where a clone into `picked` would go, refusing folders that hold other things or that must stay untouched.
-/// `protected` lists export folders (and their parents) and game installs.
+/// `protected` lists export folders and game installs.
 pub fn clone_target(picked: &Path, protected: &[PathBuf]) -> Result<CloneTarget> {
     output_target(picked, protected, "d4data", NEEDED_BYTES)
 }
 
 /// Where the app may write new files for the user (a d4data clone, or JSON built from the install): `picked` when
 /// it's new or empty, otherwise a new `sub` folder inside it. Never inside `protected` folders (export folders and
-/// their parents, game installs), a git repository, a JSON export or a game install.
+/// game installs), a git repository, a JSON export or a game install.
 pub fn output_target(
     picked: &Path,
     protected: &[PathBuf],
@@ -679,7 +685,7 @@ pub fn output_target(
         .find(|p| crate::util::path_inside(&target, p))
     {
         bail!(
-            "{} is inside {}, which the app only reads (a build's export folder or a game install). Pick a folder elsewhere.",
+            "{} is inside {}, which the app only reads (an indexed build's folder or a game install). Pick a folder elsewhere.",
             target.display(),
             p.display()
         );
@@ -1035,7 +1041,7 @@ mod tests {
         // nor inside a git repository, an export or an install the app doesn't know about
         for (folder, marker, kind) in [
             ("repo", ".git", "a git repository"),
-            ("export", "json/base", "a JSON export"),
+            ("export/json", "base", "a JSON export"),
             ("bare-export", "base/meta", "a JSON export"),
         ] {
             std::fs::create_dir_all(root.join(folder).join(marker)).unwrap();
@@ -1043,6 +1049,20 @@ mod tests {
             assert!(err.to_string().contains(kind), "{err}");
             let err = clone_target(&root.join(folder).join("deeper/new"), &[]).unwrap_err();
             assert!(err.to_string().contains(kind), "{err}");
+        }
+        // the folder around exports is fine: the next patch can go beside the ones already there
+        let patches = root.join("patches");
+        std::fs::create_dir_all(patches.join("json/base/meta")).unwrap();
+        std::fs::create_dir_all(patches.join("json_old/base/meta")).unwrap();
+        std::fs::create_dir_all(patches.join("json_new")).unwrap();
+        let builds = [patches.join("json"), patches.join("json_old")];
+        let t = output_target(&patches.join("json_new"), &builds, "export-1", 0).unwrap();
+        assert_eq!(PathBuf::from(&t.folder), patches.join("json_new"));
+        let t = output_target(&patches, &builds, "export-1", 0).unwrap();
+        assert_eq!(PathBuf::from(&t.folder), patches.join("export-1"));
+        for b in &builds {
+            assert!(output_target(b, &builds, "export-1", 0).is_err());
+            assert!(output_target(&b.join("new"), &builds, "export-1", 0).is_err());
         }
         std::fs::create_dir_all(root.join("install")).unwrap();
         std::fs::write(root.join("install/.build.info"), "x").unwrap();

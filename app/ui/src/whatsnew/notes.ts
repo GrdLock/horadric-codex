@@ -11,6 +11,10 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '1.0.1',
+    fixed: ['Build from your install and Get d4data no longer refuse a folder that sits beside an export you already indexed.'],
+  },
+  {
     version: '1.0.0',
     new: [
       'The first full release: no longer a beta. Your builds, indexes and settings carry over.',

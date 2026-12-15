@@ -62,7 +62,7 @@ downloaded and no clone is changed; a clone that's behind gets **Update…** on 
 confirm.
 
 - A clone goes only into a new or empty folder you pick (or a new `d4data` folder inside it), never into your
-  install or an existing export folder.
+  install, a git repository or an existing export (the folder with `base` in it).
 - The app updates only clones it made itself (it lists them in `%LOCALAPPDATA%\HoradricCodex\d4data-clones.json`).
 
 The disclaimer's EULA link opens in your own browser.
@@ -72,7 +72,7 @@ The disclaimer's EULA link opens in your own browser.
 **Build from your install…** (see [Getting the data](getting-data.md#build-from-your-install)):
 
 - writes JSON only into a new or empty folder you pick (or a new `export-<version>` folder inside it), never into
-  the install, a d4data folder or an existing export;
+  the install, a git repository (such as a d4data clone) or an existing export (the folder with `base` in it);
 - starts only after you've accepted its disclaimer (your acceptance and its date are kept in
   `%LOCALAPPDATA%\HoradricCodex\disclaimers.json`);
 - refuses to start while Diablo IV is running, only reads the install, and never decrypts anything.
